@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { session_table } from "@workspace/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 
@@ -169,7 +170,7 @@ describe("PluginCanvasService security and quotas", () => {
     expect(callAuthorizedTool).toHaveBeenCalledOnce();
   });
 
-  it("enforces 8 KB per-view and 24 KB per-session caps on model context", () => {
+  it("enforces 8 KB per-view cap and LRU-evicts oldest views at the 24 KB per-session cap", () => {
     const store = new PluginModelContextStore();
     expect(
       store.set({
@@ -181,22 +182,25 @@ describe("PluginCanvasService security and quotas", () => {
     ).toBeFalsy();
 
     const chunk = "a".repeat(8000);
-    expect(
-      store.set({ sessionId: "s1", viewKey: "v1", title: "V1", content: chunk })
-        .ok
-    ).toBeTruthy();
-    expect(
-      store.set({ sessionId: "s1", viewKey: "v2", title: "V2", content: chunk })
-        .ok
-    ).toBeTruthy();
-    expect(
-      store.set({ sessionId: "s1", viewKey: "v3", title: "V3", content: chunk })
-        .ok
-    ).toBeTruthy();
-    expect(
-      store.set({ sessionId: "s1", viewKey: "v4", title: "V4", content: chunk })
-        .ok
-    ).toBeFalsy();
+    store.set({ sessionId: "s1", viewKey: "v1", title: "V1", content: chunk });
+    store.set({ sessionId: "s1", viewKey: "v2", title: "V2", content: chunk });
+    store.set({ sessionId: "s1", viewKey: "v3", title: "V3", content: chunk });
+    const fourth = store.set({
+      sessionId: "s1",
+      viewKey: "v4",
+      title: "V4",
+      content: chunk,
+    });
+    const remaining = store.list("s1");
+    expect({
+      ok: fourth.ok,
+      keys: remaining.map((entry) => entry.viewKey),
+      totalBytes: remaining.reduce((sum, entry) => sum + entry.bytes, 0),
+    }).toStrictEqual({
+      ok: true,
+      keys: ["v2", "v3", "v4"],
+      totalBytes: 24_000,
+    });
   });
 
   it("serves Sandbox Proxy HTML with strict CSP headers and rejects unknown tickets", async () => {
@@ -1374,6 +1378,133 @@ describe("Captured linked root", () => {
     } finally {
       await server.close();
       await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("ui.fileViewers runtime activation and /__file proxy", () => {
+  it("lists fileViewer descriptors, mints a file-bound ticket with tight CSP, and serves only the bound file at /__file", async () => {
+    const pluginRoot = await mkdtemp(join(tmpdir(), "aify-fileviewer-plugin-"));
+    const workspaceRoot = await mkdtemp(
+      join(tmpdir(), "aify-fileviewer-workspace-")
+    );
+    await mkdir(join(pluginRoot, "ui"), { recursive: true });
+    await writeFile(
+      join(pluginRoot, "ui", "deck.html"),
+      "<!doctype html><html><body><h1>Slides Viewer</h1></body></html>"
+    );
+    await writeFile(
+      join(workspaceRoot, "demo.slides.md"),
+      "# Slide 1\n---\n# Slide 2\n"
+    );
+
+    const server = await createTestServer("aify-fileviewer-", {
+      builtInPlugins: (registry) =>
+        registry.register({
+          canonicalId: "@aify/slides-fixture",
+          dataDir: pluginRoot,
+          rootPath: pluginRoot,
+          manifest: {
+            manifestVersion: 1,
+            name: "slides-fixture",
+            version: "1.0.0",
+            ui: {
+              fileViewers: [
+                {
+                  id: "deck",
+                  title: "Slides Deck",
+                  extensions: [".slides.md"],
+                  mediaTypes: ["text/markdown"],
+                  entry: "./ui/deck.html",
+                  trust: "untrusted-content",
+                },
+              ],
+            },
+          },
+        }),
+    });
+
+    try {
+      const project = await server.client.project.create({
+        name: "Slides Project",
+        primaryDir: workspaceRoot,
+      });
+      const sessionId = "slides-session-1";
+      await server.db.insert(session_table).values({
+        id: sessionId,
+        title: "Slides Session",
+        botId: "default",
+        projectId: project!.id,
+        kind: "main",
+        status: "idle",
+        createdAt: new Date(1000),
+        updatedAt: new Date(1000),
+      });
+
+      const views = await server.client.plugin.canvas.listSessionViews({
+        sessionId,
+      });
+      const viewer = views.items.find(
+        (item) =>
+          item.canonicalId === "@aify/slides-fixture" && item.viewId === "deck"
+      );
+      expect(viewer).toMatchObject({
+        slot: "fileViewer",
+        extensions: [".slides.md"],
+        mediaTypes: ["text/markdown"],
+      });
+
+      // File viewer tickets require a matching fileTarget.
+      await expect(
+        server.client.plugin.canvas.createRenderTicket({
+          sessionId,
+          canonicalId: "@aify/slides-fixture",
+          viewId: "deck",
+        })
+      ).rejects.toThrow(/not found/iu);
+
+      const minted = await server.client.plugin.canvas.createRenderTicket({
+        sessionId,
+        canonicalId: "@aify/slides-fixture",
+        viewId: "deck",
+        fileTarget: {
+          source: "workspace",
+          sessionId,
+          path: "demo.slides.md",
+        },
+      });
+      expect(minted.fileUrl).toBe(
+        `/api/plugin-sandbox/render/${minted.ticket}/__file`
+      );
+
+      const frameRes = await server.app.request(minted.renderUrl);
+      const csp = frameRes.headers.get("content-security-policy") ?? "";
+      const fileRes = await server.app.request(minted.fileUrl!);
+      const missingRes = await server.app.request(
+        "/api/plugin-sandbox/render/nonexistent-ticket/__file"
+      );
+
+      expect({
+        frameStatus: frameRes.status,
+        frameHasStrictConnect: csp.includes(
+          `connect-src http://localhost/api/plugin-sandbox/render/${minted.ticket}/__file`
+        ),
+        fileStatus: fileRes.status,
+        fileCors: fileRes.headers.get("access-control-allow-origin"),
+        fileBody: await fileRes.text(),
+        missingStatus: missingRes.status,
+      }).toStrictEqual({
+        frameStatus: 200,
+        frameHasStrictConnect: true,
+        fileStatus: 200,
+        fileCors: "*",
+        fileBody: "# Slide 1\n---\n# Slide 2\n",
+        missingStatus: 404,
+      });
+    } finally {
+      await server.close();
+      await rm(pluginRoot, { recursive: true, force: true });
+      await rm(workspaceRoot, { recursive: true, force: true });
     }
   });
 });

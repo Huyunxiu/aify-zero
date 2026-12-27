@@ -13,6 +13,7 @@ import type { Hono } from "hono";
 import { createApp } from "../src/app";
 import type { HonoEnv } from "../src/hono-env";
 import type { BuiltInPluginRegistry } from "../src/plugin/builtin-plugins";
+import type { PluginCanvasAiCompleteFn } from "../src/plugin/canvas/ai-complete.service";
 import type {
   GitRunnerPort,
   RegistryFetchFn,
@@ -67,6 +68,7 @@ export interface CreateTestServerOptions {
   readonly registrySkillsClient?: SkillsClientPort;
   readonly registrySecretLookup?: (key: string) => string | undefined;
   readonly builtInPlugins?: (registry: BuiltInPluginRegistry) => void;
+  readonly completeCanvasAi?: PluginCanvasAiCompleteFn;
 }
 
 /**
@@ -116,6 +118,9 @@ export async function createTestServer(
     ...(options.builtInPlugins === undefined
       ? {}
       : { builtInPlugins: options.builtInPlugins }),
+    ...(options.completeCanvasAi === undefined
+      ? {}
+      : { completeCanvasAi: options.completeCanvasAi }),
   });
   const { id: tokenId, token } =
     await runtime.auth.mintAccessToken("test-server");

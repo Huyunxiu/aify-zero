@@ -274,17 +274,14 @@ export async function buildArtifactRuntimeAssets(
   const uiSdkReactOut = path.join(reactOut, "ui-sdk-react");
   mkdirSync(uiSdkReactOut, { recursive: true });
   const uiSdkReactImportEntries: Record<string, string> = {};
-  const EXCLUDED_UI_SDK_SUBPATHS = new Set([
-    "./agent",
-    "./observe",
-    "./history",
-  ]);
+  const EXCLUDED_UI_SDK_SUBPATHS = new Set(["./history"]);
   const subpathExports = Object.entries(uiSdkReactPkg.exports ?? {}).filter(
     ([subpath]) =>
       subpath.startsWith("./") &&
       subpath !== "./package.json" &&
       !EXCLUDED_UI_SDK_SUBPATHS.has(subpath)
   );
+  const uiSdkEntryPoints: Record<string, string> = {};
   for (const [subpath, target] of subpathExports) {
     const rel =
       typeof target === "string" ? target : (target.default ?? undefined);
@@ -292,23 +289,30 @@ export async function buildArtifactRuntimeAssets(
       continue;
     }
     const name = subpath.slice(2);
-    const outfile = path.join(uiSdkReactOut, `${name}.mjs`);
-    await build({
-      entryPoints: [path.join(uiSdkReactPkg.dir, rel)],
-      bundle: true,
-      format: "esm",
-      platform: "browser",
-      minify: true,
-      target: ["es2022"],
-      define: {
-        "process.env.NODE_ENV": '"production"',
-      },
-      external: REACT_EXTERNAL,
-      outfile,
-    });
+    uiSdkEntryPoints[name] = path.join(uiSdkReactPkg.dir, rel);
     uiSdkReactImportEntries[`@ui-sdk/react/${name}`] =
       `${REACT_RUNTIME_VERSION}/ui-sdk-react/${name}.mjs`;
   }
+  // Bundle all `@ui-sdk/react/*` subpaths together with code splitting so
+  // `@ui-sdk/core` keeps one shared module-scoped component registry singleton
+  // across components and `@ui-sdk/react/agent`.
+  await build({
+    entryPoints: uiSdkEntryPoints,
+    bundle: true,
+    splitting: true,
+    format: "esm",
+    platform: "browser",
+    minify: true,
+    target: ["es2022"],
+    define: {
+      "process.env.NODE_ENV": '"production"',
+    },
+    external: REACT_EXTERNAL,
+    outdir: uiSdkReactOut,
+    entryNames: "[name]",
+    chunkNames: "chunks/[name]-[hash]",
+    outExtension: { ".js": ".mjs" },
+  });
 
   await build({
     entryPoints: [path.join(lucidePkg.dir, "dist", "esm", "lucide-react.mjs")],
@@ -433,6 +437,14 @@ export async function buildArtifactRuntimeAssets(
   for (const file of readdirSync(uiSdkReactOut)) {
     if (file.endsWith(".mjs")) {
       addReactRequireShim(path.join(uiSdkReactOut, file));
+    }
+  }
+  const uiSdkChunksDir = path.join(uiSdkReactOut, "chunks");
+  if (existsSync(uiSdkChunksDir)) {
+    for (const file of readdirSync(uiSdkChunksDir)) {
+      if (file.endsWith(".mjs")) {
+        addReactRequireShim(path.join(uiSdkChunksDir, file));
+      }
     }
   }
 

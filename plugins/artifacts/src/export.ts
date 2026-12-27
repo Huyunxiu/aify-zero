@@ -1,4 +1,12 @@
-import { loadArtifactRuntimeManifest } from "./format-registry";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { transform as sucraseTransform } from "sucrase";
+
+import {
+  ARTIFACTS_ASSETS_ROOT,
+  loadArtifactRuntimeManifest,
+} from "./format-registry";
 import type { ArtifactRuntimeManifest } from "./format-registry";
 import { DEFAULT_THEME_BRIDGE_CSS, escapeJsonForScript } from "./runtime-html";
 import type { ArtifactStoredRevision } from "./store";
@@ -157,10 +165,167 @@ function sanitizeThemeVariables(
   return lines.join("\n");
 }
 
+function escapeInlineScript(code: string): string {
+  return code.replaceAll(/<\/script/giu, "<\\/script");
+}
+
+function escapeInlineStyle(css: string): string {
+  return css.replaceAll(/<\/style/giu, "<\\/style");
+}
+
+function toJsDataUrl(code: string): string {
+  return `data:text/javascript;base64,${Buffer.from(code, "utf-8").toString("base64")}`;
+}
+
+function collectBareSpecifiers(code: string): Set<string> {
+  const found = new Set<string>();
+  const pattern =
+    /(?:(?:from|import)\s*|\bimport\s*\(\s*)["']([^"'./][^"']*)["']/gu;
+  for (const [, spec] of code.matchAll(pattern)) {
+    if (spec) {
+      found.add(spec);
+    }
+  }
+  return found;
+}
+
+function buildOfflineImportMap(input: {
+  readonly transpiledFiles: Readonly<Record<string, string>>;
+  readonly manifest: ArtifactRuntimeManifest;
+  readonly assetsRoot: string;
+}): Record<string, string> {
+  const imports: Record<string, string> = {};
+  const neededSpecifiers = new Set<string>([
+    "react",
+    "react/jsx-runtime",
+    "react-dom",
+    "react-dom/client",
+  ]);
+  for (const code of Object.values(input.transpiledFiles)) {
+    for (const spec of collectBareSpecifiers(code)) {
+      if (Object.hasOwn(input.manifest.importMap, spec)) {
+        neededSpecifiers.add(spec);
+      }
+    }
+  }
+
+  const visitedRelativePaths = new Set<string>();
+  const inlineModule = (specifier: string, relPath: string): void => {
+    if (Object.hasOwn(imports, specifier)) {
+      return;
+    }
+    const absPath = path.resolve(input.assetsRoot, relPath);
+    if (!existsSync(absPath)) {
+      return;
+    }
+    visitedRelativePaths.add(relPath);
+    const raw = readFileSync(absPath, "utf-8");
+    const relDir = path.posix.dirname(relPath);
+    const rewritten = raw.replaceAll(
+      /((?:from|import)\s*)["'](\.[^"']+)["']/gu,
+      (_match, prefix: string, relSpec: string) => {
+        const targetRel = path.posix.normalize(
+          path.posix.join(relDir, relSpec)
+        );
+        const syntheticSpec = `@aify-chunk/${targetRel}`;
+        if (!visitedRelativePaths.has(targetRel)) {
+          inlineModule(syntheticSpec, targetRel);
+        }
+        return `${prefix}${JSON.stringify(syntheticSpec)}`;
+      }
+    );
+    imports[specifier] = toJsDataUrl(rewritten);
+  };
+
+  for (const spec of neededSpecifiers) {
+    const relPath = input.manifest.importMap[spec];
+    if (relPath) {
+      inlineModule(spec, relPath);
+    }
+  }
+  return imports;
+}
+
+function inlineHtmlOfflineAssets(input: {
+  readonly html: string;
+  readonly manifest: ArtifactRuntimeManifest;
+  readonly assetsRoot: string;
+}): string {
+  const uiSdkDir = path.join(input.assetsRoot, input.manifest.uiSdkWebDir);
+  let out = input.html;
+  out = out.replaceAll(
+    /<script\b[^>]*\bsrc=["'][^"']*\/api\/plugin-sandbox\/builtin-assets\/@aify\/artifacts\/ui-sdk-web(?:@[^/"']+)?\/([^"']+)["'][^>]*>\s*<\/script>/giu,
+    (match, relFile: string) => {
+      if (relFile.includes("..") || relFile.includes("\\")) {
+        return match;
+      }
+      const abs = path.resolve(uiSdkDir, relFile);
+      if (!abs.startsWith(uiSdkDir) || !existsSync(abs)) {
+        return match;
+      }
+      const isModule = /\btype=["']module["']/iu.test(match);
+      const code = escapeInlineScript(readFileSync(abs, "utf-8"));
+      return isModule
+        ? `<script type="module">\n${code}\n</script>`
+        : `<script>\n${code}\n</script>`;
+    }
+  );
+  out = out.replaceAll(
+    /<link\b[^>]*\bhref=["'][^"']*\/api\/plugin-sandbox\/builtin-assets\/@aify\/artifacts\/ui-sdk-web(?:@[^/"']+)?\/([^"']+\.css)["'][^>]*\/?>/giu,
+    (match, relFile: string) => {
+      if (relFile.includes("..") || relFile.includes("\\")) {
+        return match;
+      }
+      const abs = path.resolve(uiSdkDir, relFile);
+      if (!abs.startsWith(uiSdkDir) || !existsSync(abs)) {
+        return match;
+      }
+      return `<style>\n${escapeInlineStyle(readFileSync(abs, "utf-8"))}\n</style>`;
+    }
+  );
+  return out;
+}
+
+function buildExportStorageBootstrap(input: {
+  readonly artifactKey: string;
+  readonly storageEnabled: boolean;
+  readonly storageSnapshot?: Readonly<Record<string, unknown>>;
+}): string {
+  if (!input.storageEnabled) {
+    return "";
+  }
+  const storageJson = escapeJsonForScript(input.storageSnapshot ?? {});
+  return `<script>
+(function () {
+  const KEY = "aify-artifact-storage:" + ${JSON.stringify(input.artifactKey)};
+  const SEED = ${storageJson};
+  const load = () => {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return { ...SEED };
+  };
+  const save = (data) => {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {}
+  };
+  window.aify = {
+    storage: {
+      async get(k) { const d = load(); return Object.hasOwn(d, k) ? d[k] : null; },
+      async set(k, v) { const d = load(); d[k] = v; save(d); return { ok: true, key: k }; },
+      async delete(k) { const d = load(); delete d[k]; save(d); return { ok: true }; },
+      async list(prefix) { const d = load(); return Object.keys(d).filter((k) => !prefix || k.startsWith(prefix)).sort(); }
+    }
+  };
+})();
+</script>`;
+}
+
 /**
- * Export an Artifact revision as either:
- * - `"portable-html"`: self-contained single-file `.html` (unmodified bytes for single HTML;
- *   bundled author source + optional storage snapshot + pinned CDN importmap for React).
+ * Export an Artifact revision as one of:
+ * - `"offline-html"`: 100% offline self-contained single-file `.html` with server-transpiled
+ *   React modules and inlined local runtime libraries (`data:` URL importmap), zero network calls.
+ * - `"portable-html"`: lightweight single-file `.html` referencing pinned CDN libraries.
  * - `"raw-source"`: exact unmodified single file or store-mode `.zip` for multi-file bundles.
  */
 export function exportArtifactRevision(input: {
@@ -168,10 +333,12 @@ export function exportArtifactRevision(input: {
   readonly title: string;
   readonly revision: ArtifactStoredRevision;
   readonly files: readonly { path: string; content: string }[];
-  readonly mode: "portable-html" | "raw-source";
+  readonly mode: "offline-html" | "portable-html" | "raw-source";
   readonly storageSnapshot?: Readonly<Record<string, unknown>>;
   readonly themeVariables?: Readonly<Record<string, string>>;
+  readonly themeMode?: "light" | "dark";
   readonly manifest?: ArtifactRuntimeManifest;
+  readonly assetsRoot?: string;
 }): ExportedArtifactFile {
   const safeBase =
     input.artifactKey.replace(/[^a-z0-9._-]/giu, "-") || "artifact";
@@ -200,28 +367,139 @@ export function exportArtifactRevision(input: {
     };
   }
 
+  const assetsRoot = input.assetsRoot ?? ARTIFACTS_ASSETS_ROOT;
+  const manifest = input.manifest ?? loadArtifactRuntimeManifest(assetsRoot);
+
   if (input.revision.format === "html" && input.files.length === 1) {
     const [only] = input.files;
+    const content =
+      input.mode === "offline-html"
+        ? inlineHtmlOfflineAssets({
+            html: only!.content,
+            manifest,
+            assetsRoot,
+          })
+        : only!.content;
     return {
       filename: `${safeBase}.html`,
       mediaType: "text/html; charset=utf-8",
       encoding: "utf-8",
-      content: only!.content,
+      content,
     };
   }
 
-  const manifest = input.manifest ?? loadArtifactRuntimeManifest();
+  const themeVars = sanitizeThemeVariables(input.themeVariables);
+  const htmlClassAttr = input.themeMode === "dark" ? ' class="dark"' : "";
+  const storageScript = buildExportStorageBootstrap({
+    artifactKey: input.artifactKey,
+    storageEnabled: input.revision.capabilities.includes("storage"),
+    ...(input.storageSnapshot === undefined
+      ? {}
+      : { storageSnapshot: input.storageSnapshot }),
+  });
+
+  if (input.mode === "offline-html") {
+    const transpiledFiles: Record<string, string> = {};
+    for (const file of input.files) {
+      transpiledFiles[file.path] = sucraseTransform(file.content, {
+        transforms: ["typescript", "jsx"],
+        jsxRuntime: "automatic",
+        production: true,
+        filePath: file.path,
+      }).code;
+    }
+    const imports = buildOfflineImportMap({
+      transpiledFiles,
+      manifest,
+      assetsRoot,
+    });
+    const tailwindPath = path.resolve(
+      assetsRoot,
+      manifest.tailwindBrowserScript
+    );
+    const tailwindScript = existsSync(tailwindPath)
+      ? `<script>\n${escapeInlineScript(readFileSync(tailwindPath, "utf-8"))}\n</script>`
+      : "";
+    const filesJson = escapeJsonForScript(transpiledFiles);
+
+    const html = `<!doctype html>
+<html lang="en"${htmlClassAttr}>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${escapeHtmlText(input.title)}</title>
+<script type="importmap">${escapeJsonForScript({ imports })}</script>
+${tailwindScript}
+${DEFAULT_THEME_BRIDGE_CSS}
+<style>
+:root {
+${themeVars}
+  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+}
+</style>
+${storageScript}
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+
+const FILES = ${filesJson};
+const ENTRY = ${JSON.stringify(input.revision.entryPath)};
+const rootEl = document.getElementById("root");
+const blobCache = new Map();
+function resolveRelative(base, spec) {
+  const parts = base.split("/").slice(0, -1);
+  for (const seg of spec.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  const joined = parts.join("/");
+  for (const c of [joined, joined + ".tsx", joined + ".ts", joined + ".jsx", joined + ".js"]) {
+    if (Object.hasOwn(FILES, c)) return c;
+  }
+  return null;
+}
+function loadModule(filePath) {
+  if (blobCache.has(filePath)) return blobCache.get(filePath);
+  const code = FILES[filePath];
+  const rewritten = code.replace(
+    /((?:import|export)\\s+(?:[\\s\\S]*?\\s+from\\s+)?)["'](\\.[^"']+)["']/gu,
+    (m, p, s) => {
+      const t = resolveRelative(filePath, s);
+      return t ? p + JSON.stringify(loadModule(t)) : m;
+    }
+  );
+  const url = URL.createObjectURL(new Blob([rewritten], { type: "text/javascript" }));
+  blobCache.set(filePath, url);
+  return url;
+}
+const mod = await import(loadModule(ENTRY));
+const Component = mod.default || mod.App;
+createRoot(rootEl).render(React.createElement(Component));
+</script>
+</body>
+</html>`;
+
+    return {
+      filename: `${safeBase}.html`,
+      mediaType: "text/html; charset=utf-8",
+      encoding: "utf-8",
+      content: html,
+    };
+  }
+
   const imports = buildPortableImportMap(manifest);
   const tailwindVer = requireManifestVersion(manifest, "tailwindcssBrowser");
   const sucraseVer = requireManifestVersion(manifest, "sucrase");
   const filesJson = escapeJsonForScript(
     Object.fromEntries(input.files.map((f) => [f.path, f.content]))
   );
-  const storageJson = escapeJsonForScript(input.storageSnapshot ?? {});
-  const themeVars = sanitizeThemeVariables(input.themeVariables);
 
   const html = `<!doctype html>
-<html lang="en">
+<html lang="en"${htmlClassAttr}>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -235,34 +513,7 @@ ${themeVars}
   font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
 }
 </style>
-${
-  input.revision.capabilities.includes("storage")
-    ? `<script>
-(function () {
-  const KEY = "aify-artifact-storage:" + ${JSON.stringify(input.artifactKey)};
-  const SEED = ${storageJson};
-  const load = () => {
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) return JSON.parse(raw);
-    } catch {}
-    return { ...SEED };
-  };
-  const save = (data) => {
-    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {}
-  };
-  window.aify = {
-    storage: {
-      async get(k) { const d = load(); return Object.hasOwn(d, k) ? d[k] : null; },
-      async set(k, v) { const d = load(); d[k] = v; save(d); return { ok: true, key: k }; },
-      async delete(k) { const d = load(); delete d[k]; save(d); return { ok: true }; },
-      async list(prefix) { const d = load(); return Object.keys(d).filter((k) => !prefix || k.startsWith(prefix)).sort(); }
-    }
-  };
-})();
-</script>`
-    : ""
-}
+${storageScript}
 </head>
 <body>
 <div id="root"></div>

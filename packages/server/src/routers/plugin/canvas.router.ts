@@ -1,9 +1,17 @@
+import path from "node:path";
+
+import {
+  fileViewerTargetSchema,
+  uiAiCompleteParamsSchema,
+} from "@workspace/shared/plugin";
 import { z } from "zod";
 
 import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
+import type { StaticDeliverableTicketBinding } from "../../plugin/canvas/render-ticket";
 import { resolvePluginViewMcpServer } from "../../plugin/canvas/tool-authorization";
 import type { ServerRuntime } from "../../runtime";
+import { resolveRegularFile } from "../workspace/workspace.paths";
 
 const listSessionViewsInputSchema = z.object({
   sessionId: z.string().min(1),
@@ -16,6 +24,7 @@ const createRenderTicketInputSchema = z.object({
   snapshotId: z.string().min(1).optional(),
   approvedDomains: z.array(z.string().min(1)).optional(),
   bindingId: z.string().min(1).optional(),
+  fileTarget: fileViewerTargetSchema.optional(),
 });
 
 const getToolSnapshotInputSchema = z.object({
@@ -50,9 +59,22 @@ const clearModelContextInputSchema = z.object({
   viewKey: z.string().min(1).optional(),
 });
 
+const getAiInfoInputSchema = z.object({
+  sessionId: z.string().min(1),
+  canonicalId: z.string().min(1),
+  scopeKey: z.string().min(1).max(120).optional(),
+});
+
+const completeAiInputSchema = z.object({
+  sessionId: z.string().min(1),
+  canonicalId: z.string().min(1),
+  viewId: z.string().min(1),
+  params: uiAiCompleteParamsSchema,
+});
+
 /** Create authenticated oRPC procedures for the Plugin Canvas (`plugin.canvas.*`). */
 export function createPluginCanvasRouter(runtime: ServerRuntime) {
-  const { pluginCanvasService } = runtime;
+  const { pluginCanvasService, pluginCanvasAiService } = runtime;
 
   const listSessionViews = publicProcedure
     .route({ method: "GET", path: "/plugins/canvas/session-views" })
@@ -94,9 +116,11 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         const allowedViews = await pluginCanvasService.listSessionViews(
           input.sessionId
         );
+        const expectedSlot =
+          input.fileTarget !== undefined ? "fileViewer" : "panelTab";
         const permitted = allowedViews.some(
           (view) =>
-            view.slot === "panelTab" &&
+            view.slot === expectedSlot &&
             view.canonicalId === input.canonicalId &&
             view.viewId === input.viewId
         );
@@ -179,11 +203,42 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         ...(serverOrigin === undefined ? {} : { serverOrigin }),
         useProxyWrapper,
       };
+      let fileViewerTarget: StaticDeliverableTicketBinding | undefined;
+      if (input.fileTarget !== undefined) {
+        if (input.sessionId !== input.fileTarget.sessionId) {
+          throw new ApiError("BAD_REQUEST", {
+            message: "File viewer target must belong to the active session.",
+          });
+        }
+        if (input.fileTarget.source === "deliverable") {
+          fileViewerTarget = {
+            kind: "deliverable",
+            sessionId: input.fileTarget.sessionId,
+            revisionId: input.fileTarget.revisionId,
+            entryPath: input.fileTarget.entryPath,
+          };
+        } else {
+          const workspace = await runtime.resolveSessionWorkspace(
+            input.fileTarget.sessionId
+          );
+          const resolvedFile = await resolveRegularFile(
+            workspace,
+            input.fileTarget.path
+          );
+          fileViewerTarget = {
+            kind: "workspace",
+            sessionId: input.fileTarget.sessionId,
+            rootPath: path.dirname(resolvedFile.realPath),
+            entryPath: path.basename(resolvedFile.realPath),
+          };
+        }
+      }
       const minted =
         input.bindingId === undefined && input.sessionId !== undefined
           ? await pluginCanvasService.createPanelTabTicket({
               ...ticketInput,
               sessionId: input.sessionId,
+              ...(fileViewerTarget === undefined ? {} : { fileViewerTarget }),
             })
           : pluginCanvasService.createRenderTicket({
               ...ticketInput,
@@ -270,6 +325,14 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         renderUrl: sandboxOrigin
           ? `${sandboxOrigin}${publicTicket.renderUrl}`
           : publicTicket.renderUrl,
+        ...("fileUrl" in publicTicket &&
+        typeof publicTicket.fileUrl === "string"
+          ? {
+              fileUrl: sandboxOrigin
+                ? `${sandboxOrigin}${publicTicket.fileUrl}`
+                : publicTicket.fileUrl,
+            }
+          : {}),
       };
     });
 
@@ -353,6 +416,25 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
       return { ok: true };
     });
 
+  const getAiInfo = publicProcedure
+    .route({ method: "GET", path: "/plugins/canvas/ai-info" })
+    .input(getAiInfoInputSchema)
+    .handler(({ input }) => pluginCanvasAiService.getInfo(input));
+
+  const completeAi = publicProcedure
+    .route({ method: "POST", path: "/plugins/canvas/ai-complete" })
+    .errors({ BAD_REQUEST: ErrorMap.BAD_REQUEST })
+    .input(completeAiInputSchema)
+    .handler(async ({ input }) => {
+      const res = await pluginCanvasAiService.complete(input);
+      if (!res.ok) {
+        throw new ApiError("BAD_REQUEST", {
+          message: res.message,
+        });
+      }
+      return res.result;
+    });
+
   return {
     listSessionViews,
     listOperatorPages,
@@ -362,5 +444,7 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
     updateModelContext,
     listModelContext,
     clearModelContext,
+    getAiInfo,
+    completeAi,
   };
 }

@@ -223,7 +223,7 @@ function buildPromptPrefixDigest(input: PromptPrefixDigestInput): string {
     .digest("hex");
 }
 
-function createModelTargetResolver(
+export function createModelTargetResolver(
   settings: UserSettings
 ): ModelTargetResolver {
   const providers = new Map(

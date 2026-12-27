@@ -23,6 +23,7 @@ export class PluginModelContextStore {
     string,
     Map<string, PluginViewModelContextEntry>
   >();
+  #clock = 0;
 
   set(input: {
     readonly sessionId: string;
@@ -47,19 +48,26 @@ export class PluginModelContextStore {
     }
 
     let otherBytes = 0;
+    const others: PluginViewModelContextEntry[] = [];
     for (const [key, entry] of sessionMap.entries()) {
       if (key !== input.viewKey) {
         otherBytes += entry.bytes;
+        others.push(entry);
       }
     }
     if (otherBytes + bytes > PLUGIN_VIEW_MODEL_CONTEXT_SESSION_MAX_BYTES) {
-      return {
-        ok: false,
-        code: "SESSION_QUOTA_EXCEEDED",
-        message: `Session plugin model context exceeds ${PLUGIN_VIEW_MODEL_CONTEXT_SESSION_MAX_BYTES} bytes.`,
-      };
+      others.sort((a, b) => a.updatedAt - b.updatedAt);
+      for (const stale of others) {
+        sessionMap.delete(stale.viewKey);
+        otherBytes -= stale.bytes;
+        if (otherBytes + bytes <= PLUGIN_VIEW_MODEL_CONTEXT_SESSION_MAX_BYTES) {
+          break;
+        }
+      }
     }
 
+    const now = Date.now();
+    this.#clock = Math.max(this.#clock + 1, now);
     const entry: PluginViewModelContextEntry = {
       viewKey: input.viewKey,
       ...(input.canonicalId === undefined
@@ -68,7 +76,7 @@ export class PluginModelContextStore {
       title: input.title,
       content: input.content,
       bytes,
-      updatedAt: Date.now(),
+      updatedAt: this.#clock,
     };
     sessionMap.set(input.viewKey, entry);
     return { ok: true, entry };

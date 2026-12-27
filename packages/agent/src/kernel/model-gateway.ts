@@ -43,7 +43,11 @@ export interface GeneratedText<OUTPUT = never> {
 export interface GenerateTextRequest<
   OUTPUT extends OutputInterface = OutputInterface,
 > {
-  readonly prompt: string;
+  readonly prompt?: string;
+  readonly messages?: readonly {
+    readonly role: "user" | "assistant";
+    readonly content: string;
+  }[];
   readonly system?: string;
   readonly temperature?: number;
   readonly maxOutputTokens?: number;

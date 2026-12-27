@@ -1179,7 +1179,9 @@
     "nextImage": "Next image",
     "stripLabel": "Outputs presented",
     "stepTitle": "Present output",
-    "stepAction": "Present"
+    "stepAction": "Present",
+    "openWith": "Open with",
+    "viewerBuiltIn": "Built-in"
   },
   "capabilities": {
     "open": "Capabilities",
@@ -1553,6 +1555,12 @@
     "prefillDismiss": "Dismiss",
     "clearContext": "Clear",
     "close": "Close",
-    "retry": "Retry"
+    "retry": "Retry",
+    "aiConsentTitle": "Allow AI completions?",
+    "aiConsentBody": "{{title}} wants to run text-only AI completions with {{model}} (no tools, up to {{perMinute}}/min, {{perScope}} calls max, {{maxTokens}} tokens per call).",
+    "sessionModel": "the session model",
+    "aiConsentAllow": "Allow AI",
+    "aiGrantStatus": "AI enabled ({{used}}/{{max}} calls)",
+    "revokeAi": "Revoke"
   }
 }

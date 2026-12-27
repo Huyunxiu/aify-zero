@@ -18,6 +18,7 @@ import {
 } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { FileViewer } from "@workspace/ui/blocks/preview/file-viewer";
+import { PluginFileViewerHost } from "@workspace/ui/blocks/preview/file-viewer-open-with";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
 import { InputCopyButton } from "@workspace/ui/components/input-copy-button";
@@ -40,7 +41,10 @@ import { Hint } from "./hint";
 import { SplitLayout, useTreePanel } from "./split-layout";
 
 export type FilesViewProps = {
+  readonly active?: boolean;
   readonly onActiveFileChange: (path: string | null) => void;
+  readonly onModelContextUpdated?: () => void;
+  readonly onPrefillComposer?: (text: string) => void;
   readonly onRootNameChange: (name: string) => void;
   readonly openRequest?: FileOpenTarget;
   readonly rootName: string | null;
@@ -75,7 +79,10 @@ function fileUrl(sessionId: string, path: string): string {
 }
 
 export function FilesView({
+  active = true,
   onActiveFileChange,
+  onModelContextUpdated,
+  onPrefillComposer,
   onRootNameChange,
   openRequest,
   rootName,
@@ -251,9 +258,12 @@ export function FilesView({
         left={
           activeFile === null ? null : (
             <FilePreview
+              active={active}
               endLine={target?.endLine}
               key={activeFile}
               line={target?.line}
+              onModelContextUpdated={onModelContextUpdated}
+              onPrefillComposer={onPrefillComposer}
               path={activeFile}
               sessionId={sessionId}
             />
@@ -282,16 +292,27 @@ export function FilesView({
 }
 
 type FilePreviewProps = {
+  readonly active?: boolean;
   readonly sessionId: string;
   readonly path: string;
   readonly endLine?: number | undefined;
   readonly line?: number | undefined;
+  readonly onModelContextUpdated?: () => void;
+  readonly onPrefillComposer?: (text: string) => void;
 };
 
 const PREVIEW_LIMIT = 400;
 const MAX_PREVIEW_LIMIT = 5000;
 
-function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
+function FilePreview({
+  active = true,
+  sessionId,
+  path,
+  line,
+  endLine,
+  onModelContextUpdated,
+  onPrefillComposer,
+}: FilePreviewProps) {
   const { t } = useTranslation();
   const { resolvedMode, themeId } = useTheme();
   const isDark = resolvedMode === "dark";
@@ -388,8 +409,27 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
   ];
   const deliverableKind = singleFileDeliverableKindOf(path, mediaType);
 
+  const workspaceTarget = { source: "workspace", sessionId, path } as const;
+  const wrapWithPluginHost = (builtInNode: React.ReactNode) => (
+    <PluginFileViewerHost
+      active={active}
+      builtIn={resolved}
+      bytes={statQuery.data?.bytes}
+      disableDefaultPlugin={line !== undefined}
+      fileTarget={workspaceTarget}
+      mediaType={mediaType}
+      name={name}
+      onModelContextUpdated={onModelContextUpdated}
+      onPrefillComposer={onPrefillComposer}
+      path={path}
+      sessionId={sessionId}
+    >
+      {builtInNode}
+    </PluginFileViewerHost>
+  );
+
   if (usesBinaryOutlet) {
-    return (
+    return wrapWithPluginHost(
       <FileViewer
         buildFileUrl={() => url}
         entryPath={path}
@@ -421,7 +461,7 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
   }
 
   if (resolved.supportsSourceToggle && line === undefined) {
-    return (
+    return wrapWithPluginHost(
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-end gap-1 border-b px-3 py-1">
           <Button
@@ -471,7 +511,7 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
           range: { end: Math.min(endLine ?? line, limit), start: line },
         };
 
-  return (
+  return wrapWithPluginHost(
     <CodeView
       className="h-full"
       items={items}

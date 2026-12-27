@@ -44,6 +44,8 @@ export interface PluginRenderTicket {
   readonly allowBuiltinAssets?: boolean;
   /** Read-only static HTML file preview served without SEP-1865 storage or runtime. */
   readonly staticDeliverable?: StaticDeliverableTicketBinding;
+  /** Single authorized file bound to a `ui.fileViewers` ticket, served at `/__file`. */
+  readonly fileViewerTarget?: StaticDeliverableTicketBinding;
   readonly createdAt: number;
   readonly expiresAt: number;
 }
@@ -101,6 +103,8 @@ export function buildPluginViewCsp(input: {
   readonly ticketBaseUrl?: string;
   readonly builtinAssetPrefix?: string;
   readonly allowBlobScripts?: boolean;
+  /** Allow `connect-src` fetch ONLY to `${ticketBaseUrl}__file` for `ui.fileViewers`. */
+  readonly allowTicketFileConnect?: boolean;
 }): string {
   const localPrefixes = [
     ...(input.ticketBaseUrl ? [input.ticketBaseUrl] : []),
@@ -109,6 +113,10 @@ export function buildPluginViewCsp(input: {
   const scriptLocal =
     localPrefixes.length > 0 ? ` ${localPrefixes.join(" ")}` : "";
   const blobScript = input.allowBlobScripts ? " blob:" : "";
+  const ticketFileUrl =
+    input.allowTicketFileConnect && input.ticketBaseUrl
+      ? `${input.ticketBaseUrl}__file`
+      : undefined;
 
   if (input.trust === "untrusted-content") {
     return [
@@ -119,7 +127,7 @@ export function buildPluginViewCsp(input: {
       `img-src data: blob: 'self'${scriptLocal}`,
       `media-src data: blob: 'self'${scriptLocal}`,
       `font-src data: 'self'${scriptLocal}`,
-      "connect-src 'none'",
+      ticketFileUrl ? `connect-src ${ticketFileUrl}` : "connect-src 'none'",
       "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'none'",
@@ -165,6 +173,10 @@ export function buildPluginViewCsp(input: {
     if (safe !== null && approvedSet.has(safe)) {
       frameOrigins.add(safe);
     }
+  }
+
+  if (ticketFileUrl) {
+    connectOrigins.add(ticketFileUrl);
   }
 
   const connectSrc =

@@ -367,8 +367,36 @@
                   key: selected.key,
                   sessionId: selected.sessionId,
                   revision: selected.activeRevision,
+                  mode: "offline-html",
+                  includeStorage: hasStorage && chk.checked,
+                  themeMode:
+                    hostContext && hostContext.theme === "dark"
+                      ? "dark"
+                      : "light",
+                  themeVariables:
+                    (hostContext &&
+                      hostContext.styles &&
+                      hostContext.styles.variables) ||
+                    {},
+                })
+              )
+            );
+          };
+          const expCdn = document.createElement("button");
+          expCdn.textContent = "CDN .html";
+          expCdn.onclick = async () => {
+            await download(
+              unwrap(
+                await callTool("artifact_export", {
+                  key: selected.key,
+                  sessionId: selected.sessionId,
+                  revision: selected.activeRevision,
                   mode: "portable-html",
                   includeStorage: hasStorage && chk.checked,
+                  themeMode:
+                    hostContext && hostContext.theme === "dark"
+                      ? "dark"
+                      : "light",
                   themeVariables:
                     (hostContext &&
                       hostContext.styles &&
@@ -392,7 +420,7 @@
               )
             );
           };
-          right.append(pBtn, sBtn, chkWrap, expHtml, expRaw);
+          right.append(pBtn, sBtn, chkWrap, expHtml, expCdn, expRaw);
           bar.append(left, right);
           const stage = document.createElement("div");
           stage.className = "stage";

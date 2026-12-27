@@ -801,18 +801,18 @@ function filterKnownKeys(
 
 function hasPhase2Fields(manifest: PluginManifest): boolean {
   const hasThemes = (manifest.themes?.length ?? 0) > 0;
-  const hasFileViewers = (manifest.ui?.fileViewers?.length ?? 0) > 0;
   const hasTemplates =
     (manifest.templates?.bots?.length ?? 0) > 0 ||
     (manifest.templates?.automations?.length ?? 0) > 0;
-  return hasThemes || hasFileViewers || hasTemplates;
+  return hasThemes || hasTemplates;
 }
 
 function hasRunnableUiViews(manifest: PluginManifest): boolean {
   return (
     (manifest.ui?.toolViews?.length ?? 0) > 0 ||
     (manifest.ui?.panelTabs?.length ?? 0) > 0 ||
-    (manifest.ui?.pages?.length ?? 0) > 0
+    (manifest.ui?.pages?.length ?? 0) > 0 ||
+    (manifest.ui?.fileViewers?.length ?? 0) > 0
   );
 }
 
@@ -981,7 +981,7 @@ export function validateAifyPluginManifest(
     warnings.push({
       code: "PHASE2_CAPABILITY_RESERVED",
       message:
-        "Declarations for themes, templates, and ui.fileViewers are validated but not yet active.",
+        "Declarations for themes and templates are validated but not yet active.",
     });
   }
 

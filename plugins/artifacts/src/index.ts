@@ -33,16 +33,23 @@ export {
   escapeJsonForScript,
 } from "./runtime-html";
 export {
+  ARTIFACT_CAPABILITY_AI,
   ARTIFACT_CAPABILITY_STORAGE,
+  ARTIFACT_COMMENT_MAX_BODY_CHARS,
+  ARTIFACT_COMMENT_MAX_COUNT,
   ARTIFACT_STORAGE_MAX_KEY_LENGTH,
   ARTIFACT_STORAGE_MAX_RECORDS,
   ARTIFACT_STORAGE_MAX_RECORD_BYTES,
   ARTIFACT_STORAGE_MAX_TOTAL_BYTES,
   ArtifactsPluginStore,
+  formatArtifactPinFeedbackMessage,
   normalizeStorageKey,
 } from "./store";
 export type {
   ArtifactCapability,
+  ArtifactCommentAnchor,
+  ArtifactCommentRecord,
+  ArtifactCommentStatus,
   ArtifactStoredFile,
   ArtifactStoredRecord,
   ArtifactStoredRevision,

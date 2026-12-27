@@ -46,6 +46,8 @@ import {
   BuiltInPluginRegistry,
 } from "./plugin/builtin-plugins";
 import { registerArtifactsBuiltInPlugin } from "./plugin/builtin/artifacts";
+import { createPluginCanvasAiService } from "./plugin/canvas/ai-complete.service";
+import type { PluginCanvasAiCompleteFn } from "./plugin/canvas/ai-complete.service";
 import { createPluginCanvasService } from "./plugin/canvas/canvas-service";
 import { PluginModelContextStore } from "./plugin/canvas/model-context-store";
 import type { PluginRenderTicketAuthority } from "./plugin/canvas/render-authority";
@@ -98,7 +100,10 @@ import type { ServerRuntimeServices } from "./runtime-canvas-host";
 import { createSandboxRegistry } from "./sandbox/registry";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
-import { createHostAssembly } from "./session/host-assembly";
+import {
+  createHostAssembly,
+  createModelTargetResolver,
+} from "./session/host-assembly";
 import { createAllowRuleRepository } from "./storage/allow-rule.repository";
 import type { AllowRuleScopeRef } from "./storage/allow-rule.repository";
 import { AutomationStore } from "./storage/automation-store";
@@ -166,6 +171,8 @@ export interface CreateServerRuntimeOptions {
   readonly registrySecretLookup?: (key: string) => string | undefined;
   /** Host-owned bundle registrations. Tests can inject an in-process fixture here. */
   readonly builtInPlugins?: (registry: BuiltInPluginRegistry) => void;
+  /** Injectable completion callback for host-mediated `ui/ai-complete` (used by tests). */
+  readonly completeCanvasAi?: PluginCanvasAiCompleteFn;
 }
 
 /**
@@ -572,6 +579,30 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         },
         scope === undefined ? callInput : { ...callInput, scope }
       );
+    },
+  });
+  const pluginCanvasAiService = createPluginCanvasAiService({
+    canvasService: pluginCanvasService,
+    ...(options.completeCanvasAi === undefined
+      ? {}
+      : { completeOverride: options.completeCanvasAi }),
+    resolveSessionModel: async (sessionId) => {
+      const session = await store.getSessionById(sessionId);
+      if (!session) {
+        return null;
+      }
+      const settings = await settingsService.getUserSettings();
+      const botRow = await botRepo.findRowById(session.botId);
+      const bot = botRow ? normalizeBotRow(botRow) : null;
+      const candidate = bot?.defaultModel ?? settings.defaultModel;
+      if (!candidate) {
+        return null;
+      }
+      const targetResolver = createModelTargetResolver(settings);
+      if (!targetResolver(candidate) && !options.completeCanvasAi) {
+        return null;
+      }
+      return { modelRef: candidate, targetResolver };
     },
   });
   pluginLaunchGate.verifyBeforeLaunch = (installId, launchTarget) =>
@@ -1256,6 +1287,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     pluginRenderTickets,
     pluginToolSnapshots,
     pluginCanvasService,
+    pluginCanvasAiService,
     pluginService,
     pluginRevisionLeases,
     pluginDiagnosticsService,

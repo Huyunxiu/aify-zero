@@ -133,6 +133,9 @@
         let selected = null;
         let mode = "preview";
         let innerFrame = null;
+        let commentMode = false;
+        let pendingAnchor = null;
+        let revisionComments = [];
 
         const callTool = (name, args) =>
           new Promise((resolve, reject) => {
@@ -311,6 +314,21 @@
           sBtn.dataset.active = String(mode === "source");
           sBtn.onclick = () => {
             mode = "source";
+            commentMode = false;
+            pendingAnchor = null;
+            render();
+          };
+          const openCount = revisionComments.filter(
+            (c) => c.status === "open"
+          ).length;
+          const cBtn = document.createElement("button");
+          cBtn.textContent =
+            openCount > 0 ? "Comment (" + openCount + ")" : "Comment";
+          cBtn.dataset.active = String(commentMode);
+          cBtn.onclick = () => {
+            mode = "preview";
+            commentMode = !commentMode;
+            if (!commentMode) pendingAnchor = null;
             render();
           };
           const chkWrap = document.createElement("label");
@@ -327,8 +345,34 @@
               await callTool("artifact_export", {
                 key: selected.key,
                 revision: selected.activeRevision,
+                mode: "offline-html",
+                includeStorage: hasStorage && chk.checked,
+                themeMode:
+                  hostContext && hostContext.theme === "dark"
+                    ? "dark"
+                    : "light",
+                themeVariables:
+                  (hostContext &&
+                    hostContext.styles &&
+                    hostContext.styles.variables) ||
+                  {},
+              })
+            );
+            download(out);
+          };
+          const expCdn = document.createElement("button");
+          expCdn.textContent = "CDN .html";
+          expCdn.onclick = async () => {
+            const out = unwrap(
+              await callTool("artifact_export", {
+                key: selected.key,
+                revision: selected.activeRevision,
                 mode: "portable-html",
                 includeStorage: hasStorage && chk.checked,
+                themeMode:
+                  hostContext && hostContext.theme === "dark"
+                    ? "dark"
+                    : "light",
                 themeVariables:
                   (hostContext &&
                     hostContext.styles &&
@@ -357,8 +401,118 @@
             selected = null;
             await loadList();
           };
-          right.append(pBtn, sBtn, chkWrap, expHtml, expRaw, delBtn);
+          right.append(
+            pBtn,
+            sBtn,
+            cBtn,
+            chkWrap,
+            expHtml,
+            expCdn,
+            expRaw,
+            delBtn
+          );
           top.append(left, right);
+
+          const commentBar = document.createElement("div");
+          commentBar.hidden = !commentMode && revisionComments.length === 0;
+          commentBar.style.cssText =
+            "padding:6px 10px;border-bottom:1px solid var(--ui-border);background:var(--ui-card);display:flex;flex-direction:column;gap:6px;";
+          const cHead = document.createElement("div");
+          cHead.style.cssText =
+            "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+          const cHint = document.createElement("span");
+          cHint.className = "meta";
+          cHint.textContent = "Click any element in the preview to drop a pin.";
+          cHead.append(cHint);
+          if (openCount > 0) {
+            const sendBtn = document.createElement("button");
+            sendBtn.textContent = "Send to chat (" + openCount + ")";
+            sendBtn.onclick = async () => {
+              const batch = unwrap(
+                await callTool("comment_format_batch", {
+                  artifactKey: selected.key,
+                  revision: selected.activeRevision,
+                })
+              );
+              if (batch && batch.message) {
+                await callHost("ui/message", {
+                  content: [{ type: "text", text: batch.message }],
+                });
+                commentMode = false;
+                await loadComments();
+              }
+            };
+            cHead.append(sendBtn);
+          }
+          commentBar.append(cHead);
+          if (pendingAnchor) {
+            const form = document.createElement("form");
+            form.style.cssText = "display:flex;gap:6px;align-items:center;";
+            const input = document.createElement("input");
+            input.placeholder = "Describe what to change here...";
+            input.style.cssText =
+              "flex:1;min-width:0;font:inherit;color:var(--ui-fg);background:var(--ui-bg);border:1px solid var(--ui-border);border-radius:6px;padding:4px 8px;";
+            const addBtn = document.createElement("button");
+            addBtn.type = "submit";
+            addBtn.textContent = "Add pin";
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.textContent = "Cancel";
+            cancelBtn.onclick = () => {
+              pendingAnchor = null;
+              render();
+            };
+            form.onsubmit = async (ev) => {
+              ev.preventDefault();
+              const body = input.value.trim();
+              if (!body) return;
+              await callTool("comment_add", {
+                artifactKey: selected.key,
+                revision: selected.activeRevision,
+                anchor: pendingAnchor,
+                body,
+              });
+              pendingAnchor = null;
+              await loadComments();
+            };
+            form.append(input, addBtn, cancelBtn);
+            commentBar.append(form);
+            setTimeout(() => input.focus(), 0);
+          }
+          for (const c of revisionComments) {
+            const row = document.createElement("div");
+            row.style.cssText =
+              "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;border:1px solid var(--ui-border);border-radius:6px;";
+            const txt = document.createElement("span");
+            txt.textContent = "#" + c.number + " [" + c.status + "] " + c.body;
+            const actions = document.createElement("span");
+            actions.style.cssText = "display:flex;gap:4px;";
+            if (c.status !== "resolved") {
+              const resBtn = document.createElement("button");
+              resBtn.textContent = "Resolve";
+              resBtn.onclick = async () => {
+                await callTool("comment_update", {
+                  artifactKey: selected.key,
+                  commentId: c.id,
+                  status: "resolved",
+                });
+                await loadComments();
+              };
+              actions.append(resBtn);
+            }
+            const rmBtn = document.createElement("button");
+            rmBtn.textContent = "Remove";
+            rmBtn.onclick = async () => {
+              await callTool("comment_delete", {
+                artifactKey: selected.key,
+                commentId: c.id,
+              });
+              await loadComments();
+            };
+            actions.append(rmBtn);
+            row.append(txt, actions);
+            commentBar.append(row);
+          }
 
           const stage = document.createElement("div");
           stage.className = "stage";
@@ -381,8 +535,47 @@
           }
           const wrap = document.createElement("div");
           wrap.className = "detail";
-          wrap.append(top, stage);
+          wrap.append(top, commentBar, stage);
           app.replaceChildren(wrap);
+        };
+        const syncPinsToInner = () => {
+          if (!innerFrame || !innerFrame.contentWindow) return;
+          innerFrame.contentWindow.postMessage(
+            {
+              jsonrpc: "2.0",
+              method: "aify/comments/set-mode",
+              params: { active: commentMode && mode === "preview" },
+            },
+            "*"
+          );
+          innerFrame.contentWindow.postMessage(
+            {
+              jsonrpc: "2.0",
+              method: "aify/comments/sync",
+              params: { comments: revisionComments },
+            },
+            "*"
+          );
+        };
+        const loadComments = async () => {
+          if (!selected) {
+            revisionComments = [];
+            render();
+            return;
+          }
+          try {
+            const res = unwrap(
+              await callTool("comment_list", {
+                artifactKey: selected.key,
+                revision: selected.activeRevision,
+              })
+            );
+            revisionComments = Array.isArray(res.comments) ? res.comments : [];
+          } catch {
+            revisionComments = [];
+          }
+          render();
+          syncPinsToInner();
         };
         const openItem = async (key, revision) => {
           selected = unwrap(
@@ -392,7 +585,8 @@
               includeHtml: true,
             })
           );
-          render();
+          pendingAnchor = null;
+          await loadComments();
         };
         const loadList = async () => {
           try {
@@ -421,6 +615,18 @@
                 },
                 "*"
               );
+              setTimeout(syncPinsToInner, 0);
+              return;
+            }
+            if (msg.method === "aify/comments/picked") {
+              pendingAnchor =
+                msg.params && msg.params.anchor ? msg.params.anchor : null;
+              render();
+              return;
+            }
+            if (msg.method === "aify/comments/select") {
+              commentMode = true;
+              render();
               return;
             }
             if (
@@ -452,6 +658,85 @@
                     "*"
                   )
               );
+            }
+            if (msg.method === "ui/update-model-context") {
+              callHost("ui/update-model-context", msg.params || {}).then(
+                (result) =>
+                  innerFrame &&
+                  innerFrame.contentWindow &&
+                  innerFrame.contentWindow.postMessage(
+                    { jsonrpc: "2.0", id: msg.id, result },
+                    "*"
+                  ),
+                (error) =>
+                  innerFrame &&
+                  innerFrame.contentWindow &&
+                  innerFrame.contentWindow.postMessage(
+                    {
+                      jsonrpc: "2.0",
+                      id: msg.id,
+                      error: {
+                        code: -32000,
+                        message: String(error.message || error),
+                      },
+                    },
+                    "*"
+                  )
+              );
+              return;
+            }
+            if (msg.method === "ui/ai-complete") {
+              const rev =
+                selected &&
+                (selected.revisions.find(
+                  (r) => r.revision === selected.activeRevision
+                ) ||
+                  selected.revisions.at(-1));
+              const aiAllowed =
+                rev &&
+                Array.isArray(rev.capabilities) &&
+                rev.capabilities.includes("ai");
+              if (!aiAllowed) {
+                innerFrame.contentWindow.postMessage(
+                  {
+                    jsonrpc: "2.0",
+                    id: msg.id,
+                    error: {
+                      code: -32001,
+                      message: 'Artifact does not declare the "ai" capability.',
+                    },
+                  },
+                  "*"
+                );
+                return;
+              }
+              callHost("ui/ai-complete", {
+                ...(msg.params || {}),
+                artifactKey: selected.key,
+              }).then(
+                (result) =>
+                  innerFrame &&
+                  innerFrame.contentWindow &&
+                  innerFrame.contentWindow.postMessage(
+                    { jsonrpc: "2.0", id: msg.id, result },
+                    "*"
+                  ),
+                (error) =>
+                  innerFrame &&
+                  innerFrame.contentWindow &&
+                  innerFrame.contentWindow.postMessage(
+                    {
+                      jsonrpc: "2.0",
+                      id: msg.id,
+                      error: {
+                        code: -32001,
+                        message: String(error.message || error),
+                      },
+                    },
+                    "*"
+                  )
+              );
+              return;
             }
             return;
           }

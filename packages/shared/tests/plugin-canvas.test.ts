@@ -91,8 +91,8 @@ describe("plugin-canvas URL and network helpers", () => {
   });
 });
 
-describe("plugin manifest UI Phase 2a declarations", () => {
-  it("accepts runnable ui views with trust tiers and reserved fileViewers", () => {
+describe("plugin manifest UI declarations", () => {
+  it("accepts runnable ui toolViews and fileViewers with trust tiers", () => {
     const result = validateAifyPluginManifest({
       manifestVersion: 1,
       name: "canvas-demo",
@@ -129,11 +129,36 @@ describe("plugin manifest UI Phase 2a declarations", () => {
       return;
     }
     expect(hasPhase1RunnableCapabilities(result.manifest)).toBeTruthy();
-    expect(result.hasPhase2Declarations).toBeTruthy();
+    expect(result.hasPhase2Declarations).toBeFalsy();
     expect(result.manifest.ui?.toolViews?.[0]?.trust).toBe("untrusted-content");
     expect(result.manifest.ui?.fileViewers?.[0]?.extensions).toStrictEqual([
       ".xlsx",
     ]);
+  });
+
+  it("treats fileViewers-only plugins as runnable with no reserved warning", () => {
+    const result = validateAifyPluginManifest({
+      manifestVersion: 1,
+      name: "slides-viewer",
+      version: "1.0.0",
+      ui: {
+        fileViewers: [
+          {
+            id: "deck",
+            title: "Deck Viewer",
+            extensions: [".slides.md"],
+            entry: "./ui/deck/index.html",
+          },
+        ],
+      },
+    });
+
+    expect(result.ok).toBeTruthy();
+    if (!result.ok) {
+      return;
+    }
+    expect(hasPhase1RunnableCapabilities(result.manifest)).toBeTruthy();
+    expect(result.hasPhase2Declarations).toBeFalsy();
   });
 
   it("treats UI-only toolViews/panelTabs/pages without fileViewers as runnable with no reserved warning", () => {

@@ -197,7 +197,7 @@ describe(TitleExtension, () => {
     const prompts: string[] = [];
     const model: ModelGateway = scriptedGateway({
       generateText: (_ref, request) => {
-        prompts.push(request.prompt);
+        prompts.push(request.prompt ?? "");
         return Promise.resolve(generated("Feishu question"));
       },
     });
@@ -246,7 +246,7 @@ describe(TitleExtension, () => {
     const prompts: string[] = [];
     const model: ModelGateway = scriptedGateway({
       generateText: (_ref, request) => {
-        prompts.push(request.prompt);
+        prompts.push(request.prompt ?? "");
         return Promise.resolve(generated("Weather in NYC"));
       },
     });

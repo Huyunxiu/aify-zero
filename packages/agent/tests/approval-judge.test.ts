@@ -37,7 +37,7 @@ function makeFakeGateway(
   return scriptedGateway({
     async generateText(_ref, request) {
       onRequest?.(request);
-      const text = await responder(request.prompt, request.system ?? "");
+      const text = await responder(request.prompt ?? "", request.system ?? "");
       if (request.output === undefined) {
         return { text, usage: JUDGE_USAGE, finishReason: "stop" };
       }

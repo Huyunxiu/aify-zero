@@ -200,6 +200,9 @@ export function registerPluginSandboxRoutes(
       ticketBaseUrl,
       ...(builtinAssetPrefix === undefined ? {} : { builtinAssetPrefix }),
       ...(ticket.allowBuiltinAssets ? { allowBlobScripts: true } : {}),
+      ...(ticket.fileViewerTarget === undefined
+        ? {}
+        : { allowTicketFileConnect: true }),
     });
 
     const headers = new Headers({
@@ -325,6 +328,53 @@ export function registerPluginSandboxRoutes(
       });
     }
     return await serveTicket(c, ticketId, null);
+  });
+
+  app.get("/api/plugin-sandbox/render/:ticket/__file", async (c) => {
+    const ticketId = c.req.param("ticket");
+    const ticket = tickets.get(ticketId);
+    const binding = ticket?.fileViewerTarget;
+    if (!ticket || !binding) {
+      return c.text("File viewer target unavailable", 404);
+    }
+    const headers = new Headers({
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "access-control-allow-origin": "*",
+    });
+    if (binding.kind === "deliverable") {
+      if (!deps.deliverableStore) {
+        return c.text("Deliverable store unavailable", 404);
+      }
+      const resolved = await deps.deliverableStore.resolveRevisionFile({
+        sessionId: binding.sessionId,
+        revisionId: binding.revisionId,
+        relativePath: binding.entryPath.replace(/^\.\/+/, ""),
+      });
+      if (!resolved) {
+        return c.text("Asset not found", 404);
+      }
+      try {
+        const bytes = readFileSync(resolved.absolutePath);
+        headers.set("content-type", resolved.mediaType);
+        return new Response(bytes, { status: 200, headers });
+      } catch {
+        return c.text("Asset not found", 404);
+      }
+    }
+    try {
+      const resolved = resolveContainedPackagePath(
+        binding.rootPath,
+        `./${binding.entryPath.replace(/^\.\/+/, "")}`,
+        { allowMissing: false }
+      );
+      const bytes = readFileSync(resolved);
+      headers.set("content-type", mediaTypeOfPath(resolved));
+      return new Response(bytes, { status: 200, headers });
+    } catch {
+      return c.text("Asset not found", 404);
+    }
   });
 
   app.get("/api/plugin-sandbox/render/:ticket/*", async (c) => {

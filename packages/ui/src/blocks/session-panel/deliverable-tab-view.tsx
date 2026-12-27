@@ -27,7 +27,9 @@ export type DeliverableTabViewProps = {
   readonly active: boolean;
   readonly deliverable: DeliverableTabState;
   readonly onCloseTab: () => void;
+  readonly onModelContextUpdated?: () => void;
   readonly onPinCleared: () => void;
+  readonly onPrefillComposer?: (text: string) => void;
   readonly sessionId: string;
 };
 
@@ -36,7 +38,9 @@ export function DeliverableTabView({
   active,
   deliverable,
   onCloseTab,
+  onModelContextUpdated,
   onPinCleared,
+  onPrefillComposer,
   sessionId,
 }: DeliverableTabViewProps) {
   const { t } = useTranslation();
@@ -87,10 +91,12 @@ export function DeliverableTabView({
     <DeliverableDetailTab
       active={active}
       deliverableId={deliverable.deliverableId}
+      onModelContextUpdated={onModelContextUpdated}
       onPinnedRevisionUnavailable={() => {
         onPinCleared();
         toast.error(t("outputs.revisionUnavailable"));
       }}
+      onPrefillComposer={onPrefillComposer}
       pinnedRevisionId={deliverable.pinnedRevisionId}
       pinnedRevisionNumber={deliverable.pinnedRevisionNumber}
       renderActions={({ activeRevision, detail, mode }) => (
