@@ -25,6 +25,16 @@ export interface BuiltInPluginDefinition {
   readonly rootPath?: string;
   /** Optional bundled static runtime asset directory served via `/api/plugin-sandbox/builtin-assets/`. */
   readonly assetsRoot?: string;
+  /**
+   * Optional asset path resolver for aliases or compatible version fallbacks.
+   * Returned paths are still validated for containment inside `assetsRoot`.
+   */
+  readonly resolveAssetPath?: (relPath: string) =>
+    | {
+        readonly relativePath: string;
+        readonly immutable: boolean;
+      }
+    | undefined;
   /** Optional persistent data directory for this Built-in Plugin. */
   readonly dataDir: string;
   /** Optional bundled skills shipped by this Built-in Plugin. */

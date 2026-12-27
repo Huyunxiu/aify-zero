@@ -2,8 +2,8 @@
 // 规则写在这里，.vite-hooks/commit-msg 调用 commitlint，不合规则就拦住这次提交。
 import { readdirSync } from "node:fs";
 
-/** 一套子目录的名字：`packages/` 或 `apps/`。 */
-const directories = (name: "apps" | "packages"): string[] =>
+/** Subdirectory names under `apps/`, `packages/`, or `plugins/`. */
+const directories = (name: "apps" | "packages" | "plugins"): string[] =>
   readdirSync(new URL(`${name}/`, import.meta.url), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
@@ -22,6 +22,7 @@ const OTHER_SCOPES = ["deps", "docs", "e2e", "repo"];
 const scopes = [
   ...new Set([
     ...directories("packages"),
+    ...directories("plugins"),
     ...directories("apps").map((name) => APP_SCOPES[name] ?? name),
     ...OTHER_SCOPES,
   ]),

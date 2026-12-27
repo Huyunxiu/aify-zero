@@ -28,8 +28,8 @@ Refs: AIFY0-78
 
 ## 范围
 
-`agent`、`agent-client`、`api`、`config`、`db`、`sandbox`、`server`、`shared`、`ui`、`web`、`desktop`
-是工作区的包名。`e2e`、`deps`、`docs`、`repo` 用来盖住没有对应包名的改动。
+`agent`、`agent-client`、`api`、`artifacts`、`config`、`db`、`sandbox`、`server`、`shared`、`ui`、`web`、`desktop`
+是工作区的包名和内置插件目录名。`e2e`、`deps`、`docs`、`repo` 用来盖住没有对应包名的改动。
 
 ## 规则
 

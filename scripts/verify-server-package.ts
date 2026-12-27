@@ -230,8 +230,25 @@ const main = async (): Promise<void> => {
         );
       }
 
+      const runtimeManifestRes = await fetch(
+        `${apiUrl}/api/plugin-sandbox/builtin-assets/@aify/artifacts/manifest.json`
+      );
+      if (!runtimeManifestRes.ok) {
+        throw new Error(
+          `the packaged server failed to serve @aify/artifacts runtime manifest: ${runtimeManifestRes.status}`
+        );
+      }
+      const runtimeManifest = (await runtimeManifestRes.json()) as {
+        reactRuntimeVersion?: string;
+      };
+      if (runtimeManifest.reactRuntimeVersion !== "react-v1") {
+        throw new Error(
+          `unexpected @aify/artifacts runtime manifest: ${JSON.stringify(runtimeManifest)}`
+        );
+      }
+
       console.log(
-        `[verify:server-package] PASS hostVersion=${desktopVersion}; rejected ${higherVersion}`
+        `[verify:server-package] PASS hostVersion=${desktopVersion}; rejected ${higherVersion}; artifacts runtime=react-v1`
       );
     } finally {
       child.kill("SIGTERM");

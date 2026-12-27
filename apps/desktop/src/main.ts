@@ -111,6 +111,15 @@ const migrationsDirectory = app.isPackaged
   : path.resolve(app.getAppPath(), "../../packages/db/src/migrations");
 
 /**
+ * Built-in Plugins directory: packaged builds read the staged copy inside
+ * `Resources/resources/builtin-plugins`, while development reads `plugins/`
+ * directly from the repository checkout.
+ */
+const builtInPluginsDirectory = app.isPackaged
+  ? path.join(process.resourcesPath, "resources", "builtin-plugins")
+  : path.resolve(app.getAppPath(), "../../plugins");
+
+/**
  * 渲染端看到的最新 server 状态。新窗口加载完成时补发一次，避免错过启动
  * 阶段的推送。
  */
@@ -157,6 +166,7 @@ const serverEnvironment = (): NodeJS.ProcessEnv => {
     // present and the outbox upgrade answers 401.
     ...startupTokenEnvironment(readShellToken()),
     AIFY_MIGRATIONS_DIR: migrationsDirectory,
+    AIFY_BUILTIN_PLUGINS_DIR: builtInPluginsDirectory,
     [HOST_VERSION_ENV]: app.getVersion(),
   };
 

@@ -139,6 +139,11 @@ export async function verifyDesktopPackage(
         "main.cjs does not set AIFY_HOST_VERSION for the built-in server"
       );
     }
+    if (!bundle.mainBundle.includes("AIFY_BUILTIN_PLUGINS_DIR")) {
+      problems.push(
+        "main.cjs does not set AIFY_BUILTIN_PLUGINS_DIR for the built-in server"
+      );
+    }
   } catch (error) {
     problems.push(
       `Failed to read app.asar: ${error instanceof Error ? error.message : String(error)}`
@@ -239,6 +244,33 @@ export async function verifyDesktopPackage(
   const migrationFiles = await listFilesRecursive(migrationsDir);
   if (!migrationFiles.some((file) => file.endsWith(".sql"))) {
     problems.push(`Missing bundled .sql migrations in ${migrationsDir}`);
+  }
+
+  // Verify bundled @aify/artifacts Built-in Plugin manifest and offline runtime.
+  const artifactsPluginDir = path.join(
+    resourcesDir,
+    "resources",
+    "builtin-plugins",
+    "artifacts"
+  );
+  const artifactsManifestPath = path.join(
+    artifactsPluginDir,
+    "aify-plugin.json"
+  );
+  const artifactsRuntimeManifestPath = path.join(
+    artifactsPluginDir,
+    "runtime",
+    "manifest.json"
+  );
+  if (!existsSync(artifactsManifestPath)) {
+    problems.push(
+      `Missing bundled @aify/artifacts manifest at ${artifactsManifestPath}`
+    );
+  }
+  if (!existsSync(artifactsRuntimeManifestPath)) {
+    problems.push(
+      `Missing bundled @aify/artifacts runtime manifest at ${artifactsRuntimeManifestPath}`
+    );
   }
 
   // Verify macOS Info.plist identity, loopback ATS key, and Mach-O architectures.

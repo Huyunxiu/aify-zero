@@ -356,7 +356,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const builtInPlugins = new BuiltInPluginRegistry();
   registerArtifactsBuiltInPlugin(
     builtInPlugins,
-    path.join(options.dataDir, "plugin-data", "builtin-artifacts")
+    path.join(options.dataDir, "plugin-data", "builtin-artifacts"),
+    env
   );
   options.builtInPlugins?.(builtInPlugins);
   const pluginToolSnapshots = new PluginToolSnapshotStore();
