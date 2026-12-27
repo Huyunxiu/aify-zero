@@ -189,9 +189,9 @@ service needs two protocols, configure two providers.
 _Avoid_: 提供商, 服务商, 渠道
 
 **Provider Preset (供应商预设)**:
-A built-in template for a provider: its name, icon, supported protocols, default protocol,
-default API URL for each protocol, console link, and default headers. A preset fills a new
-provider; a custom provider uses the values that a person enters.
+A built-in template for a provider: its name, icon, default protocol, default API URLs for the
+protocols that it knows, console link, and default headers. A preset fills a new provider. A
+person can select any protocol and can enter other values.
 _Avoid_: 模板, 渠道, 集成
 
 **Provider Key (供应商密钥)**:

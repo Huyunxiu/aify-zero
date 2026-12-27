@@ -7,6 +7,7 @@ import {
   PROVIDER_PRESETS,
   providerPresetBaseURL,
   providerPresetForURL,
+  providerPresetProtocol,
   slugifyProviderId,
 } from "@workspace/shared/model";
 import type { ModelProtocol } from "@workspace/shared/model";
@@ -460,11 +461,6 @@ function ProviderWorkbench(props: {
   const lastCount = useRef(draft.models.length);
 
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId);
-  const presetProtocols = preset?.protocols.map((entry) => entry.protocol);
-  const protocolOptions =
-    presetProtocols?.includes(draft.protocol) === true
-      ? presetProtocols
-      : MODEL_PROTOCOLS;
   const headerName = draft.name || provider?.name || "";
   const draftIcon = providerIconKey({
     name: headerName,
@@ -769,9 +765,16 @@ function ProviderWorkbench(props: {
                   </span>
                   <ProtocolPicker
                     onChange={changeProtocol}
-                    options={protocolOptions}
+                    options={MODEL_PROTOCOLS}
                     value={draft.protocol}
                   />
+                  {preset &&
+                  providerPresetProtocol(preset, draft.protocol) ===
+                    undefined ? (
+                    <p className="mt-1.5 text-muted-foreground text-xs">
+                      {t("settings.provider.protocolNoDefaultURL")}
+                    </p>
+                  ) : null}
                   {provider ? (
                     <p className="mt-1.5 text-muted-foreground text-xs">
                       {t("settings.provider.protocolScope")}

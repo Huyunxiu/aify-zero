@@ -137,6 +137,7 @@
         "interactions": "Gemini"
       },
       "protocolScope": "这个供应商下的所有模型都使用这个协议。",
+      "protocolNoDefaultURL": "这个协议没有预设默认地址，请确认 API 地址。",
       "baseURL": "API 地址",
       "apiKey": "API 密钥",
       "getKey": "获取密钥",

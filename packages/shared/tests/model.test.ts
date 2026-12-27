@@ -35,7 +35,7 @@ describe("model protocols", () => {
 });
 
 describe("provider presets", () => {
-  test("each preset supports its default protocol with one API URL", () => {
+  test("each preset gives its default protocol a default API URL", () => {
     for (const preset of PROVIDER_PRESETS) {
       const protocols = preset.protocols.map((entry) => entry.protocol);
 
@@ -154,7 +154,7 @@ describe("provider presets", () => {
     ).toBe("https://api.deepseek.com/anthropic/v1");
   });
 
-  test("has no protocol-specific URL for a protocol the preset does not support", () => {
+  test("has no default URL for a protocol without a preset endpoint", () => {
     const google = PROVIDER_PRESETS.find((preset) => preset.id === "google")!;
 
     expect(providerPresetProtocol(google, "chat-completions")).toBeUndefined();

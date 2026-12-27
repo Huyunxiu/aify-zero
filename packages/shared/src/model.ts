@@ -60,7 +60,7 @@ export function slugifyProviderId(name: string): string {
   return slug || "provider";
 }
 
-/** The API URL and request format of one protocol that a preset supports. */
+/** The API URL and request format of one protocol with a preset default. */
 export interface ProviderPresetProtocol {
   readonly protocol: ModelProtocol;
   readonly baseURL: string;
@@ -72,7 +72,7 @@ export interface ProviderPreset {
   name: string;
   /** 界面用的品牌图标键，对应 UI 里的图标表。 */
   icon: string;
-  /** The protocols that this service accepts, in the order that the screen lists them. */
+  /** The protocols with default URLs. Other protocols remain selectable. */
   protocols: readonly ProviderPresetProtocol[];
   /** The protocol that a new provider of this service selects first. */
   defaultProtocol: ModelProtocol;
@@ -82,7 +82,7 @@ export interface ProviderPreset {
   headers?: Readonly<Record<string, string>>;
 }
 
-/** The URL that a preset gives to one protocol, when it supports that protocol. */
+/** The URL that a preset gives to one protocol, when it has a default for that protocol. */
 export function providerPresetProtocol(
   preset: ProviderPreset,
   protocol: ModelProtocol

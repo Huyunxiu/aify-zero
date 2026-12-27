@@ -46,7 +46,7 @@ async function pickPresetByURL(
   await option.click();
 }
 
-test("presets limit protocols and give each protocol its API URL", async ({
+test("presets give default protocols and API URLs while every protocol stays selectable", async ({
   page,
 }) => {
   let stack: Stack | undefined;
@@ -64,10 +64,10 @@ test("presets limit protocols and give each protocol its API URL", async ({
     await expect(url).toHaveValue("https://api.anthropic.com/v1");
     await expect(
       page.getByRole("radio", { name: "Anthropic", exact: true })
-    ).toBeVisible();
+    ).toBeChecked();
     await expect(
       page.getByRole("radio", { name: "Gemini", exact: true })
-    ).toHaveCount(0);
+    ).toBeVisible();
     await page.getByRole("button", { name: "Save without models" }).click();
 
     await page.getByRole("button", { name: "Add provider" }).click();
@@ -78,16 +78,19 @@ test("presets limit protocols and give each protocol its API URL", async ({
     );
     await expect(
       page.getByRole("radio", { name: "Gemini", exact: true })
-    ).toBeVisible();
+    ).toBeChecked();
     await expect(
-      page.getByRole("radio", { name: "Chat Completions", exact: true })
-    ).toHaveCount(0);
+      page.getByRole("radio", { name: "Anthropic", exact: true })
+    ).toBeVisible();
     await page.getByRole("button", { name: "Save without models" }).click();
 
     await page.getByRole("button", { name: "Add provider" }).click();
     await pickPresetByURL(page, "deepseek.com/anthropic", "DeepSeek");
     await expect(name).toHaveValue("DeepSeek");
     await expect(url).toHaveValue("https://api.deepseek.com");
+    await expect(
+      page.getByRole("radio", { name: "Chat Completions", exact: true })
+    ).toBeChecked();
     await page.getByRole("radio", { name: "Anthropic", exact: true }).click();
     await expect(url).toHaveValue("https://api.deepseek.com/anthropic/v1");
     await expect(page.getByText("/messages", { exact: true })).toBeVisible();
@@ -126,6 +129,63 @@ test("presets limit protocols and give each protocol its API URL", async ({
   }
 });
 
+test("a preset allows a protocol without a default URL", async ({ page }) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack();
+    await openProviderSettings(page, stack.loginUrl);
+
+    await page.getByRole("button", { name: "Add provider" }).click();
+    await pickPreset(page, "OpenCode Go");
+    const url = page.getByPlaceholder("https://api.example.com/v1");
+    await expect(url).toHaveValue("https://opencode.ai/zen/go/v1");
+    await expect(
+      page.getByRole("radio", { name: "Chat Completions", exact: true })
+    ).toBeChecked();
+
+    await page.getByRole("radio", { name: "Anthropic", exact: true }).click();
+    await expect(url).toHaveValue("https://opencode.ai/zen/go/v1");
+    const noDefaultHint = page.getByText(
+      "This protocol has no preset default. Check the API URL.",
+      { exact: true }
+    );
+    await expect(noDefaultHint).toBeVisible();
+    await page
+      .getByRole("radio", { name: "Chat Completions", exact: true })
+      .click();
+    await expect(noDefaultHint).toHaveCount(0);
+    await page.getByRole("radio", { name: "Anthropic", exact: true }).click();
+    await expect(noDefaultHint).toBeVisible();
+    await expect(url).toHaveValue("https://opencode.ai/zen/go/v1");
+    await page.getByRole("button", { name: "Save without models" }).click();
+
+    await expect
+      .poll(async () => {
+        const providers = await savedProviders(stack!);
+        const saved = providers.find(
+          (provider) => provider.name === "OpenCode Go"
+        );
+        return {
+          protocol: saved?.protocol,
+          baseURL: saved?.baseURL,
+        };
+      })
+      .toEqual({
+        protocol: "messages",
+        baseURL: "https://opencode.ai/zen/go/v1",
+      });
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
 test("editing a preset provider changes its default URL with its protocol", async ({
   page,
 }) => {
@@ -146,7 +206,7 @@ test("editing a preset provider changes its default URL with its protocol", asyn
     await expect(url).toHaveValue("https://api.deepseek.com");
     await expect(
       dialog.getByRole("radio", { name: "Gemini", exact: true })
-    ).toHaveCount(0);
+    ).toBeVisible();
     await expect(
       dialog.getByText("Every model under this provider uses this protocol.", {
         exact: true,
@@ -178,12 +238,27 @@ test("editing a preset provider changes its default URL with its protocol", asyn
 
     await page.getByRole("button", { name: "DeepSeek", exact: true }).click();
     const customDialog = page.getByRole("dialog");
-    await expect(
-      customDialog.getByRole("radio", { name: "Gemini", exact: true })
-    ).toHaveCount(0);
     const customURL = customDialog.getByPlaceholder(
       "https://api.example.com/v1"
     );
+    await expect(
+      customDialog.getByRole("radio", { name: "Anthropic", exact: true })
+    ).toBeChecked();
+    await expect(
+      customDialog.getByRole("radio", { name: "Gemini", exact: true })
+    ).toBeVisible();
+    await customDialog
+      .getByRole("radio", { name: "Gemini", exact: true })
+      .click();
+    await expect(customURL).toHaveValue(
+      "https://api.deepseek.com/anthropic/v1"
+    );
+    await expect(
+      customDialog.getByText(
+        "This protocol has no preset default. Check the API URL.",
+        { exact: true }
+      )
+    ).toBeVisible();
     await customURL.fill("https://proxy.example.com/v1");
     await customDialog
       .getByRole("radio", { name: "Chat Completions", exact: true })

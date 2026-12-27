@@ -54,6 +54,7 @@ function listedModelRow(listed: ListedModel): ProviderModelRow {
     ...(listed.context === undefined
       ? {}
       : { limit: { context: listed.context } }),
+    ...(listed.reasoning === undefined ? {} : { reasoning: listed.reasoning }),
   };
 }
 

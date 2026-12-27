@@ -6,30 +6,30 @@ protocols. A provider still has one protocol only.
 
 ## Decisions
 
-| Decision               | Outcome                                                                                                                |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Data shape             | `providers[]`, with each model inside the `models[]` of its provider                                                   |
-| Model ref              | Settings, requests, events, subagents, and localStorage carry `{ providerId, modelId }`                                |
-| Provider identity      | A built-in preset or a custom provider. A preset supplies the protocols, API URLs, console URL, and key URL            |
-| Access config          | The provider holds `baseURL`, one `protocol`, `apiKey`, `apiKeyEnv`, and `headers`                                     |
-| Protocols              | `chat-completions`, `responses`, `messages`, and `interactions`                                                        |
-| Protocol ownership     | One provider has one protocol. The same service with two protocols is two providers                                    |
-| Protocol display names | The UI shows `messages` as Anthropic and `interactions` as Gemini                                                      |
-| SDK selection          | The protocol selects the SDK. The provider does not store a preset kind                                                |
-| Preset shape           | A preset lists its supported protocols, its default protocol, and one default API URL for each protocol                |
-| Create flow            | Pick a preset, pick one supported protocol, and receive that protocol's API URL. The models use the provider protocol  |
-| Edit flow              | A preset matches any of its protocol URLs. A protocol change moves a default URL and keeps a custom URL                |
-| API URL normalization  | Trim the trailing slash. Remove the path that the selected protocol appends                                            |
-| Model list             | The request includes the protocol. Each protocol uses its list URL, auth header, response shape, and pager             |
-| Tool result media      | Responses and Anthropic Messages carry files in a tool result. Chat Completions and Gemini lift them to a user message |
-| Add a model            | Fetch models and select entries. Manual input remains the fallback when a service has no list endpoint                 |
-| Capability fields      | `limit.context`, `modalities`, and `reasoning` remain the only model metadata fields                                   |
-| Capability source      | Parse what the list response gives. The user enters the rest. Do not import models.dev                                 |
-| Gateway                | The gateway selects the SDK and auth from the resolved protocol                                                        |
-| `active`               | Applies to the provider and the model. An inactive provider or model cannot be selected or called                      |
-| `defaultModel`         | The initial value for a new session. A localStorage selection has priority                                             |
-| Old provider records   | A stored provider with an old protocol name is dropped. This change does not migrate it                                |
-| Interface              | One provider page. The create and edit dialogs keep connection and model choice together                               |
+| Decision               | Outcome                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Data shape             | `providers[]`, with each model inside the `models[]` of its provider                                                     |
+| Model ref              | Settings, requests, events, subagents, and localStorage carry `{ providerId, modelId }`                                  |
+| Provider identity      | A built-in preset or a custom provider. A preset supplies the default protocol, known API URLs, console URL, and key URL |
+| Access config          | The provider holds `baseURL`, one `protocol`, `apiKey`, `apiKeyEnv`, and `headers`                                       |
+| Protocols              | `chat-completions`, `responses`, `messages`, and `interactions`                                                          |
+| Protocol ownership     | One provider has one protocol. The same service with two protocols is two providers                                      |
+| Protocol display names | The UI shows `messages` as Anthropic and `interactions` as Gemini                                                        |
+| SDK selection          | The protocol selects the SDK. The provider does not store a preset kind                                                  |
+| Preset shape           | A preset lists the protocols with default URLs and its default protocol. Other protocols stay selectable                 |
+| Create flow            | Pick a preset and one protocol. A known protocol gets its default URL; another protocol keeps the URL and shows a hint   |
+| Edit flow              | A preset matches any known URL. A protocol change moves a default URL, keeps a custom URL, or keeps the URL with a hint  |
+| API URL normalization  | Trim the trailing slash. Remove the path that the selected protocol appends                                              |
+| Model list             | The request includes the protocol. Each protocol uses its list URL, auth header, response shape, and pager               |
+| Tool result media      | Responses and Anthropic Messages carry files in a tool result. Chat Completions and Gemini lift them to a user message   |
+| Add a model            | Fetch models and select entries. Manual input remains the fallback when a service has no list endpoint                   |
+| Capability fields      | `limit.context`, `modalities`, and `reasoning` remain the only model metadata fields                                     |
+| Capability source      | Parse what the list response gives, including reasoning. The user enters the rest. Do not import models.dev              |
+| Gateway                | The gateway selects the SDK and auth from the resolved protocol                                                          |
+| `active`               | Applies to the provider and the model. An inactive provider or model cannot be selected or called                        |
+| `defaultModel`         | The initial value for a new session. A localStorage selection has priority                                               |
+| Old provider records   | A stored provider with an old protocol name is dropped. This change does not migrate it                                  |
+| Interface              | One provider page. The create and edit dialogs keep connection and model choice together                                 |
 
 ## Data structure
 
@@ -112,13 +112,15 @@ method of the Google provider. The older Gemini `generateContent` protocol is ou
 
 ## Presets
 
-A preset describes a service, not a model maker. The create dialog first selects a preset,
-then one protocol from the protocols that the preset supports. The default API URL comes from
-the selected protocol. Changing the protocol on a new provider moves the URL to that protocol's
-default. Changing the protocol on a saved provider moves the URL only when the current URL is
-still the previous protocol's preset default. A custom URL stays custom.
+A preset describes a service, not a model maker. It supplies a default protocol and, for the
+protocols that it knows, a default API URL. The user can select any of the four protocols.
+Changing the protocol on a new provider moves the URL to that protocol's default when the
+preset has one. Changing the protocol on a saved provider moves the URL only when the current
+URL is still the previous protocol's preset default. A custom URL stays custom. When the
+selected protocol has no preset default, the current URL stays and the dialog shows a hint to
+confirm it.
 
-| Service         | Supported protocols                         | Default protocol   | Default API URL per protocol                                                                       |
+| Service         | Protocols with default URLs                 | Default protocol   | Default API URL per protocol                                                                       |
 | --------------- | ------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
 | OpenRouter      | `chat-completions`, `responses`, `messages` | `chat-completions` | All: `https://openrouter.ai/api/v1`                                                                |
 | OpenCode Zen    | `chat-completions`                          | `chat-completions` | `https://opencode.ai/zen/v1`                                                                       |
@@ -152,6 +154,8 @@ the default auth header with the same name.
 - Anthropic uses `anthropic-version: 2023-06-01` and follows `has_more` with `after_id`.
 - Gemini follows `nextPageToken` with `pageToken`. It strips the `models/` prefix from a model
   id, uses `displayName` as the name, and reads `inputTokenLimit` and modality fields.
+- The list parser reads reasoning from `reasoning`, `capabilities.reasoning`, or
+  `supported_parameters`. A model row keeps that capability when the user selects it.
 - DeepSeek publishes no `/models` path under its Anthropic prefix. Refresh fails there, and
   manual model entry still works.
 - The request has a 15 second limit and a cap of ten pages.

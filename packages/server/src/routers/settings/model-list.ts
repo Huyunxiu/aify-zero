@@ -13,6 +13,7 @@ export interface ListedModel {
   context?: number;
   input?: ModalityName[];
   output?: ModalityName[];
+  reasoning?: boolean;
 }
 
 export interface FetchModelListInput {
@@ -95,6 +96,21 @@ function firstString(...candidates: unknown[]): string | undefined {
     }
   }
   return undefined;
+}
+
+function reasoningCapability(
+  item: Record<string, unknown>,
+  capabilities: Record<string, unknown>
+): boolean | undefined {
+  for (const candidate of [item.reasoning, capabilities.reasoning]) {
+    if (typeof candidate === "boolean") {
+      return candidate;
+    }
+  }
+  return Array.isArray(item.supported_parameters) &&
+    item.supported_parameters.includes("reasoning")
+    ? true
+    : undefined;
 }
 
 function pagedModelListURL(
@@ -230,6 +246,10 @@ function toListedModel(
     item.architecture && typeof item.architecture === "object"
       ? (item.architecture as Record<string, unknown>)
       : {};
+  const capabilities =
+    item.capabilities && typeof item.capabilities === "object"
+      ? (item.capabilities as Record<string, unknown>)
+      : {};
   const limit =
     item.limit && typeof item.limit === "object"
       ? (item.limit as Record<string, unknown>)
@@ -260,6 +280,7 @@ function toListedModel(
       architecture.output_modalities ??
       (item.modalities as Record<string, unknown> | undefined)?.output
   );
+  const reasoning = reasoningCapability(item, capabilities);
 
   return {
     id,
@@ -267,6 +288,7 @@ function toListedModel(
     ...(context === undefined ? {} : { context }),
     ...(input === undefined ? {} : { input }),
     ...(output === undefined ? {} : { output }),
+    ...(reasoning === undefined ? {} : { reasoning }),
   };
 }
 

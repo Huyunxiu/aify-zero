@@ -137,6 +137,7 @@
         "interactions": "Gemini"
       },
       "protocolScope": "Every model under this provider uses this protocol.",
+      "protocolNoDefaultURL": "This protocol has no preset default. Check the API URL.",
       "baseURL": "API URL",
       "apiKey": "API key",
       "getKey": "Get a key",

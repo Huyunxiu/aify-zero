@@ -120,6 +120,50 @@ describe("供应商模型列表", () => {
     ]);
   });
 
+  test("reads the reasoning capability from the list response", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        respond({
+          data: [
+            { id: "direct", name: "Direct", reasoning: true },
+            {
+              id: "capabilities",
+              name: "Capabilities",
+              capabilities: { reasoning: true },
+            },
+            {
+              id: "parameter",
+              name: "Parameter",
+              supported_parameters: ["tools", "reasoning"],
+            },
+            {
+              id: "explicit-false",
+              name: "Explicit false",
+              reasoning: false,
+              supported_parameters: ["reasoning"],
+            },
+            { id: "unknown", name: "Unknown" },
+          ],
+        })
+      )
+    );
+
+    await expect(
+      fetchModelList({
+        baseURL: "https://x.test/v1",
+        protocol: "chat-completions",
+        apiKey: "k",
+      })
+    ).resolves.toStrictEqual([
+      { id: "capabilities", name: "Capabilities", reasoning: true },
+      { id: "direct", name: "Direct", reasoning: true },
+      { id: "explicit-false", name: "Explicit false", reasoning: false },
+      { id: "parameter", name: "Parameter", reasoning: true },
+      { id: "unknown", name: "Unknown" },
+    ]);
+  });
+
   test("指名环境变量时，密钥来自环境", async () => {
     let sent: Record<string, string> | undefined;
     const fetchMock = vi.fn<
