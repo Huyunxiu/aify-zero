@@ -34,6 +34,19 @@ describe(scanDocument, () => {
     ).toStrictEqual([{ line: 1, path: "docs/one.md" }]);
   });
 
+  test("resolves a bare e2e case filename below e2e/", () => {
+    const source =
+      "See `artifacts-and-deliverables.e2e.ts` and `docs/plan.md`.";
+    const withE2e = new Set([...topLevels, "e2e"]);
+
+    expect(
+      scanDocument({ source, lines: [1], topLevels: withE2e })
+    ).toStrictEqual([
+      { line: 1, path: "e2e/artifacts-and-deliverables.e2e.ts" },
+      { line: 1, path: "docs/plan.md" },
+    ]);
+  });
+
   test("reports an exact extra path without a slash", () => {
     const source = "Old `DESIGN.md` stays.";
 

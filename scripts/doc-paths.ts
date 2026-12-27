@@ -26,6 +26,13 @@ export const normalizePathToken = (token: string): string =>
     .replace(/[.,;:)]+$/u, "")
     .replace(/\/$/u, "");
 
+/** A bare Playwright case filename names a file below the `e2e/` top level. */
+const E2E_CASE_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.e2e\.ts$/u;
+
+/** Resolve a bare e2e case filename to its path below `e2e/`. */
+const resolveRepositoryPath = (token: string): string =>
+  E2E_CASE_FILENAME.test(token) ? `e2e/${token}` : token;
+
 /** Whether a normalized token names a path below one of the repository's top levels. */
 export const isRepositoryPath = (
   token: string,
@@ -42,7 +49,8 @@ export const isRepositoryPath = (
  * The repository paths a document names on the given lines.
  *
  * The result keeps one entry for each path, at its first matching line. A path is
- * reported when it is below a top level, or when `extraPaths` names it exactly.
+ * reported when it is below a top level, when it is a bare `*.e2e.ts` case name
+ * (resolved below `e2e/`), or when `extraPaths` names it exactly.
  *
  * @param input.source - the whole document, because line numbers count from 1.
  * @param input.lines - the line numbers to read.
@@ -69,7 +77,7 @@ export function scanDocument(input: {
     }
     for (const span of inlineSpans(line)) {
       for (const raw of span.split(/[\s,;]+/u)) {
-        const path = normalizePathToken(raw);
+        const path = resolveRepositoryPath(normalizePathToken(raw));
         const candidate =
           isRepositoryPath(path, input.topLevels) ||
           input.extraPaths?.has(path) === true;
