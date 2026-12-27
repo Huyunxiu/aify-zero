@@ -18,6 +18,9 @@
       * {
         box-sizing: border-box;
       }
+      [hidden] {
+        display: none !important;
+      }
       html,
       body {
         margin: 0;
@@ -278,14 +281,14 @@
           }
           nodes.push(cHead);
           if (pendingAnchor) {
-            const form = document.createElement("form");
+            const form = document.createElement("div");
             form.style.cssText = "display:flex;gap:6px;align-items:center;";
             const input = document.createElement("input");
             input.placeholder = "Describe what to change here...";
             input.style.cssText =
               "flex:1;min-width:0;font:inherit;color:var(--ui-fg);background:var(--ui-bg);border:1px solid var(--ui-border);border-radius:6px;padding:4px 8px;";
             const addBtn = document.createElement("button");
-            addBtn.type = "submit";
+            addBtn.type = "button";
             addBtn.textContent = "Add pin";
             const cancelBtn = document.createElement("button");
             cancelBtn.type = "button";
@@ -294,8 +297,7 @@
               pendingAnchor = null;
               renderCommentsUi();
             };
-            form.onsubmit = async (ev) => {
-              ev.preventDefault();
+            const submitPin = async () => {
               const body = input.value.trim();
               if (!body || !selected) return;
               await callTool("comment_add", {
@@ -307,6 +309,14 @@
               pendingAnchor = null;
               await loadComments();
             };
+            addBtn.onclick = () => {
+              void submitPin();
+            };
+            input.addEventListener("keydown", (event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              void submitPin();
+            });
             form.append(input, addBtn, cancelBtn);
             nodes.push(form);
             setTimeout(() => input.focus(), 0);

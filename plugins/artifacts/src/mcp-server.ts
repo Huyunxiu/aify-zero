@@ -359,6 +359,7 @@ const PREVIEW_SHELL_HTML = `<!doctype html>
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--ui-bg); color: var(--ui-fg); font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; overflow: hidden; }
 .wrap { display: flex; flex-direction: column; width: 100%; height: 100%; }
+[hidden] { display: none !important; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--ui-border); background: var(--ui-muted); flex-shrink: 0; flex-wrap: wrap; }
 .group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 button, .chk { font: inherit; color: var(--ui-fg); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
@@ -390,11 +391,11 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
       <span id="comment-hint" style="color:var(--ui-muted-fg);">Click any element in the preview to drop a pin.</span>
       <button type="button" id="btn-send-comments" hidden>Send to chat</button>
     </div>
-    <form id="comment-form" hidden style="display:flex;gap:6px;align-items:center;">
+    <div id="comment-form" hidden style="display:flex;gap:6px;align-items:center;">
       <input id="comment-input" placeholder="Describe what to change here..." style="flex:1;min-width:0;font:inherit;color:var(--ui-fg);background:var(--ui-bg);border:1px solid var(--ui-border);border-radius:6px;padding:4px 8px;" />
-      <button type="submit">Add pin</button>
+      <button type="button" id="btn-add-pin">Add pin</button>
       <button type="button" id="btn-cancel-pin">Cancel</button>
-    </form>
+    </div>
     <div id="comment-list" style="display:flex;flex-direction:column;gap:4px;max-height:110px;overflow:auto;"></div>
   </div>
   <div class="stage" id="stage"><div class="empty">Loading artifact…</div></div>
@@ -596,8 +597,7 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
     renderComments();
   };
   document.getElementById("btn-cancel-pin").onclick = () => { pendingAnchor = null; renderComments(); };
-  document.getElementById("comment-form").onsubmit = async (ev) => {
-    ev.preventDefault();
+  const submitPin = async () => {
     if (!currentKey || !currentRev || !pendingAnchor) return;
     const inputEl = document.getElementById("comment-input");
     const body = inputEl.value.trim();
@@ -607,6 +607,12 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
     pendingAnchor = null;
     await loadComments();
   };
+  document.getElementById("btn-add-pin").onclick = () => { void submitPin(); };
+  document.getElementById("comment-input").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    void submitPin();
+  });
   document.getElementById("btn-send-comments").onclick = async () => {
     if (!currentKey || !currentRev || !openFeedbackMessage) return;
     await callHost("ui/message", { content: [{ type: "text", text: openFeedbackMessage }] });
