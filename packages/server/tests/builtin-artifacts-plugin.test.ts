@@ -1112,14 +1112,15 @@ describe("@aify/artifacts Built-in Plugin", () => {
 
   test("gates host-mediated ui/ai-complete via public oRPC on permission, input cap, same-tick concurrency, rate limit, and scope quota", async () => {
     let releaseFirst: (() => void) | undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
     let calls = 0;
     server = await createTestServer("aify-artifacts-ai-", {
       completeCanvasAi: async ({ prompt, messages }) => {
         calls += 1;
         if (calls === 1) {
-          await new Promise<void>((resolve) => {
-            releaseFirst = resolve;
-          });
+          await firstGate;
         }
         return `reply:${prompt ?? messages?.at(-1)?.content ?? ""}`;
       },
@@ -1317,7 +1318,7 @@ describe("@aify/artifacts Built-in Plugin", () => {
       files: [
         {
           path: "index.html",
-          content: `<!doctype html><html><head><link rel="stylesheet" href="/api/plugin-sandbox/builtin-assets/@aify/artifacts/ui-sdk-web/web.css" /><script type="module" src="/api/plugin-sandbox/builtin-assets/@aify/artifacts/${manifest.uiSdkWebDir}/web.js"></script></head><body><ui-button>Save</ui-button></body></html>`,
+          content: `<!doctype html><html><head><link rel="stylesheet" href="/api/plugin-sandbox/builtin-assets/@aify/artifacts/ui-sdk-web/web.css" /><script type="module" src="/api/plugin-sandbox/builtin-assets/@aify/artifacts/${manifest.uiSdkWebDir}/web.js"></script></head><body><ui-button>Save</ui-button><ui-drawer></ui-drawer></body></html>`,
         },
       ],
       mode: "offline-html",
@@ -1337,6 +1338,21 @@ describe("@aify/artifacts Built-in Plugin", () => {
     const drawerDecoded = drawerDataUrl
       ? Buffer.from(
           drawerDataUrl.replace("data:text/javascript;base64,", ""),
+          "base64"
+        ).toString("utf-8")
+      : "";
+
+    const htmlImportMapMatch =
+      /<script type="importmap">([\s\S]*?)<\/script>/u.exec(
+        offlineHtml.content
+      );
+    const htmlImportMap = JSON.parse(htmlImportMapMatch?.[1] ?? "{}") as {
+      imports?: Record<string, string>;
+    };
+    const webDrawerUrl = htmlImportMap.imports?.["@aify-web/drawer.js"];
+    const webDrawerDecoded = webDrawerUrl
+      ? Buffer.from(
+          webDrawerUrl.replace("data:text/javascript;base64,", ""),
           "base64"
         ).toString("utf-8")
       : "";
@@ -1361,7 +1377,11 @@ describe("@aify/artifacts Built-in Plugin", () => {
       htmlInlinedUiSdkWebComponent:
         !offlineHtml.content.includes("/api/plugin-sandbox/builtin-assets/") &&
         offlineHtml.content.includes('"@aify-web/button.js"') &&
+        offlineHtml.content.includes('"@aify-web/drawer.js"') &&
         offlineHtml.content.includes('"@aify-web/" + u + ".js"') &&
+        !offlineHtml.content.includes("t(import.meta.url)") &&
+        webDrawerDecoded.includes('"@aify-chunk/') &&
+        !webDrawerDecoded.includes("import(`./") &&
         offlineHtml.content.includes('"count":7'),
     }).toStrictEqual({
       hasNoExternalCdn: true,

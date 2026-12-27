@@ -212,8 +212,15 @@ function inlineAssetModuleTree(input: {
   const raw = readFileSync(absPath, "utf-8");
   const relDir = path.posix.dirname(input.relPath);
   const rewritten = raw.replaceAll(
-    /((?:from|import)\s*|import\s*\(\s*)["'](\.[^"']+)["']/gu,
-    (_match, prefix: string, relSpec: string) => {
+    /((?:from|import)\s*|import\s*\(\s*)(?:"(\.[^"]+)"|'(\.[^']+)'|`(\.[^`$]+)`)/gu,
+    (
+      _match,
+      prefix: string,
+      dq: string | undefined,
+      sq: string | undefined,
+      bt: string | undefined
+    ) => {
+      const relSpec = dq ?? sq ?? bt ?? "";
       const targetRel = path.posix.normalize(path.posix.join(relDir, relSpec));
       const syntheticSpec = `@aify-chunk/${targetRel}`;
       if (!input.visitedRelativePaths.has(targetRel)) {
@@ -355,10 +362,12 @@ function inlineHtmlOfflineAssets(input: {
             ),
           });
         }
-        rawCode = rawCode.replace(
-          /new URL\(`\$\{u\}\.js`,t\)\.href/u,
-          '"@aify-web/" + u + ".js"'
-        );
+        rawCode = rawCode
+          .replace(
+            /new URL\(`\$\{u\}\.js`,t\)\.href/u,
+            '"@aify-web/" + u + ".js"'
+          )
+          .replace(/n\(t\(import\.meta\.url\),/u, 'n("",');
       }
       const code = escapeInlineScript(rawCode);
       return isModule
