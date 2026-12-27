@@ -59,14 +59,14 @@ export function PluginAiConsentDialog({
           <AlertDialogDescription>
             {t(
               "pluginCanvas.aiConsentBody",
-              '"{{title}}" wants to call {{model}} for pure-text completions (no tools or file access). Limits: {{perMin}}/min, {{maxCalls}} total in this session, {{maxTokens}} max output tokens. You can revoke access at any time.',
+              "{{title}} requests text-only AI completions with {{model}} (no tools). Limits: {{perMinute}}/min, {{perScope}} calls, {{maxTokens}} tokens per call.",
               {
                 title,
                 model:
                   modelName ??
                   t("pluginCanvas.sessionModel", "the session model"),
-                perMin: maxCallsPerMinute,
-                maxCalls: maxCallsPerScope,
+                perMinute: maxCallsPerMinute,
+                perScope: maxCallsPerScope,
                 maxTokens: maxOutputTokens,
               }
             )}

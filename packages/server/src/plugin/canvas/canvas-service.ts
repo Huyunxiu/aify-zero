@@ -614,9 +614,9 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         ...(input.serverOrigin === undefined
           ? {}
           : { serverOrigin: input.serverOrigin }),
-        ...(listed.slot === "fileViewer" && input.fileViewerTarget !== undefined
-          ? { fileViewerTarget: input.fileViewerTarget }
-          : {}),
+        ...(input.fileViewerTarget === undefined
+          ? {}
+          : { fileViewerTarget: input.fileViewerTarget }),
         approvedDomains:
           descriptor.trust === "plugin" ? (input.approvedDomains ?? []) : [],
       });
@@ -624,9 +624,9 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       return {
         ...ticket,
         renderUrl: input.useProxyWrapper ? `${base}?proxy=1` : base,
-        ...(listed.slot === "fileViewer" && input.fileViewerTarget !== undefined
-          ? { fileUrl: `${base}/__file` }
-          : {}),
+        ...(input.fileViewerTarget === undefined
+          ? {}
+          : { fileUrl: `${base}/__file` }),
         bindingAuthority: `${descriptor.canonicalId}:`,
         canonicalId: ticket.canonicalId,
         viewId: ticket.viewId,

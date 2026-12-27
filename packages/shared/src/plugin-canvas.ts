@@ -399,7 +399,7 @@ export const uiAiCompleteMessageSchema = z.object({
 });
 export type UiAiCompleteMessage = z.infer<typeof uiAiCompleteMessageSchema>;
 
-/** Params for host-mediated `ui/ai-complete` pure-text model completion. */
+/** Params for host-mediated `ui/ai-complete` text-only model completion. */
 export const uiAiCompleteParamsSchema = z
   .object({
     artifactKey: z.string().min(1).max(120).optional(),

@@ -44,16 +44,14 @@ import { useOptionalTheme } from "../theme-provider";
 import { buildPluginViewHostContext } from "./host-theme";
 import { PluginAiConsentDialog } from "./plugin-ai-consent-dialog";
 
-/** In-memory session-scoped Operator consent grants for host-mediated `ui/ai-complete`. */
 const grantedAiScopes = new Set<string>();
 
-/** Clear in-memory `ui/ai-complete` consent grants (used by tests and explicit revoke). */
+/** Clear in-memory `ui/ai-complete` consent grants between tests. */
 export function clearPluginAiConsentGrants(): void {
   grantedAiScopes.clear();
 }
 
 interface PendingAiConsent {
-  readonly scopeId: string;
   readonly scopeLabel: string;
   readonly modelName: string | null;
   readonly maxCallsPerMinute: number;
@@ -281,23 +279,45 @@ export function PluginViewFrame({
         ? undefined
         : FRAMED_VIEW_MAX_HEIGHT_PX;
 
+  const fileTargetSource = fileTarget?.source;
+  const fileTargetSessionId = fileTarget?.sessionId;
+  const fileTargetRevisionId =
+    fileTarget?.source === "deliverable" ? fileTarget.revisionId : undefined;
+  const fileTargetPath =
+    fileTarget?.source === "deliverable"
+      ? fileTarget.entryPath
+      : fileTarget?.path;
+
   const rpcFileTarget = React.useMemo<FileViewerTarget | undefined>(() => {
-    if (!fileTarget) {
+    if (
+      fileTargetSource === undefined ||
+      fileTargetSessionId === undefined ||
+      fileTargetPath === undefined
+    ) {
       return;
     }
-    return fileTarget.source === "deliverable"
-      ? {
-          source: "deliverable",
-          sessionId: fileTarget.sessionId,
-          revisionId: fileTarget.revisionId,
-          entryPath: fileTarget.entryPath,
-        }
-      : {
-          source: "workspace",
-          sessionId: fileTarget.sessionId,
-          path: fileTarget.path,
-        };
-  }, [fileTarget]);
+    if (fileTargetSource === "deliverable") {
+      if (fileTargetRevisionId === undefined) {
+        return;
+      }
+      return {
+        source: "deliverable",
+        sessionId: fileTargetSessionId,
+        revisionId: fileTargetRevisionId,
+        entryPath: fileTargetPath,
+      };
+    }
+    return {
+      source: "workspace",
+      sessionId: fileTargetSessionId,
+      path: fileTargetPath,
+    };
+  }, [
+    fileTargetSource,
+    fileTargetSessionId,
+    fileTargetRevisionId,
+    fileTargetPath,
+  ]);
 
   const fileTargetKey = React.useMemo(
     () => (rpcFileTarget ? JSON.stringify(rpcFileTarget) : ""),
@@ -872,22 +892,21 @@ export function PluginViewFrame({
                 let maxCallsPerMinute = PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE;
                 let maxCallsPerScope = PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE;
                 let maxOutputTokens = PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS;
-                try {
-                  const info = await client.plugin.canvas.getAiInfo({
+                const info = await client.plugin.canvas
+                  .getAiInfo({
                     sessionId,
                     canonicalId,
                     scopeKey,
-                  });
+                  })
+                  .catch(() => null);
+                if (info) {
                   modelName = info.model;
                   ({ maxCallsPerMinute } = info.quotas);
                   ({ maxCallsPerScope } = info.quotas);
                   ({ maxOutputTokens } = info.quotas);
-                } catch {
-                  // Continue with default quota labels if info lookup fails.
                 }
                 const allowed = await new Promise<boolean>((resolve) => {
                   setPendingAiConsent({
-                    scopeId,
                     scopeLabel: parsedAi.data.artifactKey
                       ? `${title} (${parsedAi.data.artifactKey})`
                       : title,

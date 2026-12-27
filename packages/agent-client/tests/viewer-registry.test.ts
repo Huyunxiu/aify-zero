@@ -13,8 +13,6 @@ const SLIDES_VIEWER: PluginFileViewerCandidate = {
   viewId: "deck",
   title: "Slides Deck",
   extensions: [".slides.md"],
-  entry: "./ui/deck.html",
-  trust: "plugin",
 };
 
 const MD_VIEWER: PluginFileViewerCandidate = {
@@ -22,8 +20,6 @@ const MD_VIEWER: PluginFileViewerCandidate = {
   viewId: "pro",
   title: "Markdown Pro",
   extensions: [".md"],
-  entry: "./ui/md.html",
-  trust: "plugin",
 };
 
 const SHEET_VIEWER: PluginFileViewerCandidate = {
@@ -34,8 +30,6 @@ const SHEET_VIEWER: PluginFileViewerCandidate = {
   mediaTypes: [
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ],
-  entry: "./ui/sheet.html",
-  trust: "untrusted-content",
 };
 
 describe("plugin ui.fileViewers matching and default selection", () => {

@@ -16,7 +16,6 @@ import {
 import type {
   ArtifactCapability,
   ArtifactCommentAnchor,
-  ArtifactCommentStatus,
   ArtifactsPluginStore,
 } from "./store";
 
@@ -157,7 +156,7 @@ export const ARTIFACTS_UI_TOOLS = [
   {
     name: "artifact_export",
     description:
-      "Export one Artifact revision as offline self-contained HTML, lightweight CDN HTML, or raw source/ZIP.",
+      "Export one Artifact revision as offline HTML, CDN HTML, or raw source/ZIP.",
     inputSchema: {
       type: "object",
       required: ["key", "mode"],
@@ -319,7 +318,7 @@ export const ARTIFACTS_UI_TOOLS = [
   {
     name: "comment_format_batch",
     description:
-      "Mark open pinned comments on a revision as sent and return a safely wrapped Composer feedback message.",
+      "Mark open pinned comments on a revision as sent and return a Composer feedback message.",
     inputSchema: {
       type: "object",
       required: ["artifactKey", "revision"],
@@ -1256,7 +1255,7 @@ function handleToolCall(input: {
         args.status === "open" ||
         args.status === "sent" ||
         args.status === "resolved"
-          ? (args.status as ArtifactCommentStatus)
+          ? args.status
           : undefined;
       const comment = store.commentUpdate({
         sessionId,

@@ -247,7 +247,7 @@ function buildBridgeScript(input: {
     if (!el || el.nodeType !== 1) return undefined;
     const tag = el.tagName.toLowerCase();
     if (tag === "canvas" || tag === "img" || tag === "svg") return undefined;
-    if (el.id && /^[A-Za-z_][w-]*$/.test(el.id)) {
+    if (el.id && /^[A-Za-z_][\\w-]*$/.test(el.id)) {
       return "#" + CSS.escape(el.id);
     }
     const parts = [];
@@ -255,7 +255,7 @@ function buildBridgeScript(input: {
     for (let depth = 0; cur && cur.nodeType === 1 && depth < 5; depth++) {
       const t = cur.tagName.toLowerCase();
       if (t === "html" || t === "body") break;
-      if (cur.id && /^[A-Za-z_][w-]*$/.test(cur.id)) {
+      if (cur.id && /^[A-Za-z_][\\w-]*$/.test(cur.id)) {
         parts.unshift("#" + CSS.escape(cur.id));
         break;
       }

@@ -1454,7 +1454,6 @@ describe("ui.fileViewers runtime activation and /__file proxy", () => {
         mediaTypes: ["text/markdown"],
       });
 
-      // File viewer tickets require a matching fileTarget.
       await expect(
         server.client.plugin.canvas.createRenderTicket({
           sessionId,

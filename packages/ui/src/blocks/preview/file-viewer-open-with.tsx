@@ -3,10 +3,7 @@ import {
   matchPluginFileViewers,
   selectDefaultFileViewer,
 } from "@workspace/agent-client";
-import type {
-  PluginFileViewerCandidate,
-  ResolvedFileViewer,
-} from "@workspace/agent-client";
+import type { ResolvedFileViewer } from "@workspace/agent-client";
 import type {
   FileViewerTarget,
   PluginViewDescriptor,
@@ -31,40 +28,25 @@ function readViewerPreference(extensionKey: string): string | null {
   }
 }
 
-function writeViewerPreference(extensionKey: string, value: string): void {
-  if (typeof window === "undefined") {
-    return;
-  }
+function writeViewerPreference(extensionKey: string, value: string): boolean {
   try {
     window.localStorage.setItem(`${PREF_STORAGE_PREFIX}${extensionKey}`, value);
+    return true;
   } catch {
-    // Ignore storage quota or private browsing errors.
+    return false;
   }
 }
 
-function toCandidate(
+type FileViewerDescriptor = PluginViewDescriptor & {
+  readonly extensions: readonly string[];
+};
+
+function isFileViewerDescriptor(
   descriptor: PluginViewDescriptor
-): PluginFileViewerCandidate | null {
-  if (descriptor.slot !== "fileViewer" || !descriptor.extensions?.length) {
-    return null;
-  }
-  return {
-    canonicalId: descriptor.canonicalId,
-    viewId: descriptor.viewId,
-    title: descriptor.title,
-    extensions: descriptor.extensions,
-    ...(descriptor.mediaTypes === undefined
-      ? {}
-      : { mediaTypes: descriptor.mediaTypes }),
-    entry: descriptor.entry,
-    trust: descriptor.trust,
-    ...(descriptor.serverKey === undefined
-      ? {}
-      : { serverKey: descriptor.serverKey }),
-    ...(descriptor.permissions === undefined
-      ? {}
-      : { permissions: descriptor.permissions }),
-  };
+): descriptor is FileViewerDescriptor {
+  return (
+    descriptor.slot === "fileViewer" && (descriptor.extensions?.length ?? 0) > 0
+  );
 }
 
 export interface PluginFileViewerHostProps {
@@ -110,27 +92,17 @@ export function PluginFileViewerHost({
     staleTime: 30_000,
   });
 
-  const fileViewers = React.useMemo(() => {
-    const items = viewsQuery.data?.items ?? [];
-    const out: {
-      readonly candidate: PluginFileViewerCandidate;
-      readonly descriptor: PluginViewDescriptor;
-    }[] = [];
-    for (const item of items) {
-      const candidate = toCandidate(item);
-      if (candidate) {
-        out.push({ candidate, descriptor: item });
-      }
-    }
-    return out;
-  }, [viewsQuery.data?.items]);
+  const fileViewers = React.useMemo(
+    () => (viewsQuery.data?.items ?? []).filter(isFileViewerDescriptor),
+    [viewsQuery.data?.items]
+  );
 
   const matching = React.useMemo(
     () =>
       matchPluginFileViewers({
         path,
         mediaType,
-        viewers: fileViewers.map((v) => v.candidate),
+        viewers: fileViewers,
       }),
     [fileViewers, mediaType, path]
   );
@@ -163,13 +135,7 @@ export function PluginFileViewerHost({
   }
 
   const activeDescriptor =
-    chosen.kind === "plugin"
-      ? fileViewers.find(
-          (v) =>
-            v.descriptor.canonicalId === chosen.match.viewer.canonicalId &&
-            v.descriptor.viewId === chosen.match.viewer.viewId
-        )?.descriptor
-      : undefined;
+    chosen.kind === "plugin" ? chosen.match.viewer : undefined;
 
   const handleSelect = (nextKey: string) => {
     setSelectedKey(nextKey);

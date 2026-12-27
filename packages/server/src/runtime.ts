@@ -1017,6 +1017,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
     onSessionDeleted: (sessionId) => {
       pluginCanvasService.deleteSession(sessionId);
+      pluginCanvasAiService.deleteSession(sessionId);
       pluginRenderAuthority.deleteSession(sessionId);
     },
   });

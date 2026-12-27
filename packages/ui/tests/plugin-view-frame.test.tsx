@@ -826,7 +826,6 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
         expect(found).toBeTruthy();
       });
 
-      // Built-in markdown stays default; switcher shows Built-in + Slides Deck.
       expect(
         container.querySelector('[data-part="builtin-markdown"]')
       ).not.toBeNull();

@@ -73,7 +73,7 @@ function scopeIdOf(
 }
 
 /**
- * Host-mediated pure-text LLM completion service for consented Plugin Views
+ * Host-mediated text-only LLM completion service for consented Plugin Views
  * declaring `"aiComplete"` permission (for example `@aify/artifacts` revisions
  * with `capabilities: ["ai"]`).
  *
@@ -201,7 +201,7 @@ export function createPluginCanvasAiService(deps: PluginCanvasAiServiceDeps) {
         Math.max(1, input.params.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)
       );
       const framedSystem = [
-        "You are answering a pure-text completion request from an interactive sandboxed Plugin View. You have no tools or filesystem access.",
+        "You are answering a text-only completion request from an interactive sandboxed Plugin View. You have no tools or filesystem access.",
         input.params.system?.trim(),
       ]
         .filter(Boolean)
@@ -259,10 +259,7 @@ export function createPluginCanvasAiService(deps: PluginCanvasAiServiceDeps) {
             usage: {
               usedCalls: nextUsed,
               maxCalls: PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE,
-              remainingCalls: Math.max(
-                0,
-                PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE - nextUsed
-              ),
+              remainingCalls: PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE - nextUsed,
               maxCallsPerMinute: PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE,
               maxOutputTokens: PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS,
             },

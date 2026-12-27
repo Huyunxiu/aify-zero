@@ -37,14 +37,12 @@ export interface PluginFileViewerCandidate {
   readonly title: string;
   readonly extensions: readonly string[];
   readonly mediaTypes?: readonly string[];
-  readonly entry: string;
-  readonly trust: "plugin" | "untrusted-content";
-  readonly serverKey?: string;
-  readonly permissions?: readonly string[];
 }
 
-export interface MatchedPluginFileViewer {
-  readonly viewer: PluginFileViewerCandidate;
+export interface MatchedPluginFileViewer<
+  T extends PluginFileViewerCandidate = PluginFileViewerCandidate,
+> {
+  readonly viewer: T;
   readonly viewerKey: string;
   readonly matchedExtension?: string;
   readonly specificity: number;
@@ -77,14 +75,16 @@ function matchesMediaType(pattern: string, actualMime: string): boolean {
  * ranking longer compound extensions (such as `.slides.md`) ahead of shorter
  * extensions (`.md`) and MIME-only matches.
  */
-export function matchPluginFileViewers(input: {
+export function matchPluginFileViewers<
+  T extends PluginFileViewerCandidate,
+>(input: {
   readonly path: string;
   readonly mediaType?: string;
-  readonly viewers: readonly PluginFileViewerCandidate[];
-}): MatchedPluginFileViewer[] {
+  readonly viewers: readonly T[];
+}): MatchedPluginFileViewer<T>[] {
   const lowerPath = input.path.toLowerCase();
   const actualMime = baseMime(input.mediaType ?? mediaTypeOfPath(input.path));
-  const matches: MatchedPluginFileViewer[] = [];
+  const matches: MatchedPluginFileViewer<T>[] = [];
 
   for (const viewer of input.viewers) {
     let bestExt: string | undefined;
@@ -133,13 +133,15 @@ export function matchPluginFileViewers(input: {
  *   `markdown`, `table`, `static-html`), keep built-in as default while letting
  *   the Operator switch via "Open with...".
  */
-export function selectDefaultFileViewer(input: {
+export function selectDefaultFileViewer<
+  T extends PluginFileViewerCandidate,
+>(input: {
   readonly builtIn: ResolvedFileViewer;
-  readonly matchingPlugins: readonly MatchedPluginFileViewer[];
+  readonly matchingPlugins: readonly MatchedPluginFileViewer<T>[];
   readonly preferredKey?: string | null;
 }):
   | { readonly kind: "builtin" }
-  | { readonly kind: "plugin"; readonly match: MatchedPluginFileViewer } {
+  | { readonly kind: "plugin"; readonly match: MatchedPluginFileViewer<T> } {
   if (input.preferredKey === "builtin") {
     return { kind: "builtin" };
   }

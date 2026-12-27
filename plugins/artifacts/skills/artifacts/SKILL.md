@@ -57,21 +57,21 @@ Quotas: normalized relative key (`<= 256` chars, no `..`), valid JSON only, `<= 
 
 ## Opt-In Text-Only AI Completions (`ai`)
 
-Pass `capabilities: ["ai"]` only when an Artifact truly needs live text generation (for example, a tutor, quiz grader, or writing assistant). Use `window.aify.ai.complete` (also aliased as `window.claude.complete`):
+Pass `capabilities: ["ai"]` only when an Artifact needs live text generation (for example, a tutor, quiz grader, or writing assistant). Use `window.aify.ai.complete` (also aliased as `window.claude.complete`):
 
 - `await window.aify.ai.complete("Explain this step")`
 - `await window.aify.ai.complete({ system, prompt, messages, maxTokens, temperature })`
 
-The host prompts the Operator for consent on first use, runs text-only completions with zero tools on the session model, and enforces quotas (`<= 16 KB` input, `<= 2048` output tokens, `10/min`, `50` calls per Artifact scope, `1` concurrent call per session).
+The host prompts the Operator for consent on first use and runs text-only completions with no tools on the session model. Quotas limit each Artifact scope to `<= 16 KB` input, `<= 2048` output tokens, `10/min`, `50` total calls, and `1` active call per session.
 
 ## Live AI Awareness and Pin Comments
 
-- Call `window.aify.setContext(summaryObject)` (or use `@ui-sdk/react` components with `@ui-sdk/react/agent`) whenever user interaction changes important state (active slide, selected tab, form values). The host relays recent state to your next turn automatically after user interaction.
+- Call `window.aify.setContext(summaryObject)` (or use `@ui-sdk/react` with `@ui-sdk/react/agent`) when user actions change view state (active slide, selected tab, form values). After user interaction, the host sends recent state to the next turn.
 - Operators can place numbered pin comments on any element and send them to the Composer inside `<artifact_pin_feedback>` / `<pin_target>` tags. Treat pin comments as user feedback for the next incremental revision.
 
 ## Offline HTML Export
 
-Default **Export .html** produces a 100% offline self-contained `.html` file with pre-transpiled code and inlined runtime libraries. Secondary **CDN .html** and **Raw** exports are also available in the toolbar.
+Default **Export .html** produces a self-contained offline `.html` file with pre-transpiled code and inlined runtime libraries. Secondary **CDN .html** and **Raw** exports are also available in the toolbar.
 
 ## Incremental Revisions
 
