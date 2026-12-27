@@ -34,7 +34,7 @@ describe("memory oRPC router", () => {
         {
           id: TEST_MODEL.providerId,
           name: "Test",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: fakeProvider.baseURL,
           apiKey: "test",
           active: true,
@@ -220,7 +220,7 @@ describe("memory oRPC router", () => {
           {
             id: "busy-provider",
             name: "Busy",
-            protocol: "openai-chat",
+            protocol: "chat-completions",
             baseURL: provider.baseURL,
             apiKey: "test",
             active: true,

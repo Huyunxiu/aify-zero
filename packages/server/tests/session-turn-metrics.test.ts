@@ -153,7 +153,7 @@ describe("turn metrics in the record", () => {
           id: TEST_MODEL.providerId,
           models: [{ active: true, id: TEST_MODEL.modelId, name: "Test" }],
           name: "Test",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
         },
       ],
     });
@@ -414,7 +414,7 @@ describe("a provider that states no counts", () => {
           id: TEST_MODEL.providerId,
           models: [{ active: true, id: TEST_MODEL.modelId, name: "Test" }],
           name: "Test",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
         },
       ],
     });

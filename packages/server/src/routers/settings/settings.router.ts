@@ -6,7 +6,10 @@ import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import { fetchModelList, ModelListError } from "./model-list";
 import { providerKeyEnvSchema } from "./provider-key";
-import { updateUserSettingsSchema } from "./settings.schema";
+import {
+  modelProtocolSchema,
+  updateUserSettingsSchema,
+} from "./settings.schema";
 
 /** Create user settings procedures bound to one server runtime. */
 export function createSettingsRouter(runtime: ServerRuntime) {
@@ -33,6 +36,7 @@ export function createSettingsRouter(runtime: ServerRuntime) {
     .input(
       z
         .object({
+          protocol: modelProtocolSchema,
           baseURL: z.string(),
           apiKey: z.string().optional(),
           apiKeyEnv: providerKeyEnvSchema.optional(),

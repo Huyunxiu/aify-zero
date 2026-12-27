@@ -17,7 +17,7 @@ const gatewayFor = (baseURL: string): ModelGateway =>
     resolve: (ref) => ({
       ref,
       name: "Fake",
-      protocol: "openai-chat",
+      protocol: "chat-completions",
       baseURL,
       apiKey: "sk-test",
     }),

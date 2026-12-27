@@ -24,7 +24,7 @@ const provider = {
   id: "openai",
   models: [{ id: "gpt-5", name: "GPT-5" }],
   name: "OpenAI",
-  protocol: "openai-responses" as const,
+  protocol: "responses" as const,
 };
 
 describe("settings Shortcuts", () => {

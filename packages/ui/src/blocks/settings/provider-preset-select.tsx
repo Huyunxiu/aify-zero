@@ -1,4 +1,7 @@
-import { PROVIDER_PRESETS } from "@workspace/shared/model";
+import {
+  PROVIDER_PRESETS,
+  providerPresetBaseURL,
+} from "@workspace/shared/model";
 import type { ProviderPreset } from "@workspace/shared/model";
 import { ProviderLogo } from "@workspace/ui/blocks/provider-logo";
 import {
@@ -32,9 +35,9 @@ function PresetMark(props: { preset?: ProviderPreset; name: string }) {
   }
   return (
     <ProviderLogo
-      baseURL={props.preset.baseURL}
+      baseURL={providerPresetBaseURL(props.preset)}
       name={props.name}
-      protocol={props.preset.protocol}
+      protocol={props.preset.defaultProtocol}
     />
   );
 }
@@ -77,7 +80,7 @@ export function ProviderPresetSelect(props: {
       items.map((item) => ({
         keywords: [
           item.id === CUSTOM_ID ? "" : item.id,
-          item.preset?.baseURL ?? "",
+          ...(item.preset?.protocols.map((entry) => entry.baseURL) ?? []),
         ].filter(Boolean),
         label: item.name,
         value: item.id,
@@ -102,7 +105,10 @@ export function ProviderPresetSelect(props: {
           ? option.name.toLowerCase().includes(q) ||
               (option.id !== CUSTOM_ID &&
                 option.id.toLowerCase().includes(q)) ||
-              (option.preset?.baseURL.toLowerCase().includes(q) ?? false)
+              (option.preset?.protocols.some((entry) =>
+                entry.baseURL.toLowerCase().includes(q)
+              ) ??
+                false)
           : false;
       }}
       items={selectItems}

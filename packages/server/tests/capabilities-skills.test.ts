@@ -238,7 +238,7 @@ describe("Capabilities global skills and MCP assignment", () => {
         {
           id: "fake",
           name: "Fake",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: "https://fake.example.com/v1",
           apiKey: "sk-test",
           active: true,

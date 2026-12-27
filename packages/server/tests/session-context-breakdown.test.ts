@@ -231,7 +231,7 @@ describe("the session Context Breakdown API", () => {
           id: TEST_MODEL.providerId,
           models: [{ active: true, id: TEST_MODEL.modelId, name: "Test" }],
           name: "Test",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
         },
       ],
     });

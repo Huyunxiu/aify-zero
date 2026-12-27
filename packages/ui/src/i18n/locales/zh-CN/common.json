@@ -131,9 +131,13 @@
       "custom": "自定义",
       "protocol": "协议",
       "protocols": {
-        "openai-chat": "Chat Completions",
-        "openai-responses": "Responses"
+        "chat-completions": "Chat Completions",
+        "responses": "Responses",
+        "messages": "Anthropic",
+        "interactions": "Gemini"
       },
+      "protocolScope": "这个供应商下的所有模型都使用这个协议。",
+      "protocolNoDefaultURL": "这个协议没有预设默认地址，请确认 API 地址。",
       "baseURL": "API 地址",
       "apiKey": "API 密钥",
       "getKey": "获取密钥",

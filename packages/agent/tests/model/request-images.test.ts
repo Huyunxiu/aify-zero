@@ -146,7 +146,7 @@ describe("images in a request", () => {
 
   test("should keep the image in the tool result on the responses protocol", async () => {
     const messages = await messagesAfterTheRead(
-      routeWith("openai-responses", ["text", "image"])
+      routeWith("responses", ["text", "image"])
     );
 
     expect(resultParts(messages)).toStrictEqual([envelope, image]);
@@ -155,7 +155,7 @@ describe("images in a request", () => {
 
   test("should replace the image with a sentence for a model that reads none", async () => {
     const messages = await messagesAfterTheRead(
-      routeWith("openai-chat", ["text"])
+      routeWith("chat-completions", ["text"])
     );
 
     expect(resultParts(messages)).toStrictEqual([

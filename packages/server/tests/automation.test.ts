@@ -78,7 +78,7 @@ async function registerTestProvider(): Promise<void> {
       {
         id: MODEL.providerId,
         name: "Test",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: "http://127.0.0.1:1/v1",
         apiKey: "test",
         active: false,

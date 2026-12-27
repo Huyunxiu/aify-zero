@@ -121,7 +121,7 @@ function runner(): AgentRunner {
       resolveModel: (ref) => ({
         ref,
         name: "test-provider",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: provider.baseURL,
         apiKey: "test-key",
       }),

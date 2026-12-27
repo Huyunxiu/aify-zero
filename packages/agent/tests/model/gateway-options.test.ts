@@ -85,28 +85,35 @@ describe("model gateway stream options", () => {
     expect(stopWhen({ steps: [{}, {}] })).toBeFalsy();
   });
 
-  test("builds a responses model or a chat model from the target protocol", () => {
-    gateway().streamStep(testModel(), baseRequest());
-    const chat = (
-      callOptions()?.model as unknown as { provider?: string } | undefined
-    )?.provider;
-    expect(chat).toBe("test-provider.chat");
+  test("builds the SDK model for each target protocol", () => {
+    const cases = [
+      ["chat-completions", "test-provider.chat"],
+      ["responses", "test-provider.responses"],
+      ["messages", "test-provider.messages"],
+      ["interactions", "test-provider.interactions"],
+    ] as const;
 
-    const responses = createModelGateway({
-      resolve: (ref) => ({
-        ref,
-        name: "test-provider",
-        protocol: "openai-responses",
-        baseURL: "http://127.0.0.1:1",
-        apiKey: "test-key",
-      }),
-      sessionId: "session-1",
-    });
-    responses.streamStep(testModel(), baseRequest());
-    const responseModel = (
-      callOptions(1)?.model as unknown as { provider?: string } | undefined
-    )?.provider;
-    expect(responseModel).toBe("test-provider.responses");
+    for (const [index, [protocol, providerName]] of cases.entries()) {
+      const protocolGateway = createModelGateway({
+        resolve: (ref) => ({
+          ref,
+          name: "test-provider",
+          protocol,
+          baseURL: "http://127.0.0.1:1",
+          apiKey: "test-key",
+        }),
+        sessionId: "session-1",
+      });
+      protocolGateway.streamStep(testModel(), baseRequest());
+      const model = callOptions(index)?.model as
+        | { provider?: string; modelId?: string }
+        | undefined;
+
+      expect([model?.provider, model?.modelId]).toStrictEqual([
+        providerName,
+        "test-model",
+      ]);
+    }
   });
 
   test("strips tool execution before the SDK sees the tools", () => {

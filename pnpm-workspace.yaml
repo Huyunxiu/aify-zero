@@ -27,7 +27,9 @@ allowBuilds:
   macos-alias: true
   msw: true
 catalog:
+  "@ai-sdk/anthropic": 4.0.79
   "@ai-sdk/devtools": 1.0.42
+  "@ai-sdk/google": 4.0.94
   "@ai-sdk/mcp": ^2.0.74
   # 钉住 4.0.92：它依赖的 provider / provider-utils 与 ai@7.0.138 完全一致，
   # 混装会让 LanguageModelV4 出现两种互不兼容的类型。

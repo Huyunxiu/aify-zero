@@ -183,10 +183,16 @@ the Session Host and not the runner's Assembly Generation.
 _Avoid_: 会话工厂, host builder, 宿主解析器
 
 **Provider (供应商)**:
-One party that provides model invocation service; it holds the API URL, protocol, and either the key
-itself or the name of the environment variable that provides it. One provider can hold multiple
-models.
+One configured access to a model service. It holds the API URL, one protocol, the credential, and
+the models that the service offers through it. One provider has one protocol only; if the same
+service needs two protocols, configure two providers.
 _Avoid_: 提供商, 服务商, 渠道
+
+**Provider Preset (供应商预设)**:
+A built-in template for a provider: its name, icon, default protocol, default API URLs for the
+protocols that it knows, console link, and default headers. A preset fills a new provider. A
+person can select any protocol and can enter other values.
+_Avoid_: 模板, 渠道, 集成
 
 **Provider Key (供应商密钥)**:
 The credential a model call carries to its provider. It is either stored with the provider
@@ -211,13 +217,15 @@ thing as the display name in the UI.
 _Avoid_: 上游模型名, wire 名
 
 **API URL (API 地址)**:
-The root URL of a provider service. The protocol picks the path that the SDK appends:
-`/chat/completions` or `/responses`. The UI collects only the root URL, not the full endpoint.
+The root URL of a provider service. The protocol picks the path that the SDK appends, such as
+`/chat/completions`, `/responses`, `/messages`, or `/interactions`. The UI collects only the root
+URL, not the full endpoint.
 _Avoid_: 基地址, 接口根地址, 服务地址
 
 **Protocol (协议)**:
-The request format that a provider accepts. One provider has one protocol only; if the same party
-needs two protocols, configure two providers.
+The request format that a provider accepts, such as `chat-completions` or `messages`; it selects
+the SDK and does not name a provider or a credential. One provider has one protocol only; if the
+same service needs two protocols, configure two providers.
 _Avoid_: 兼容类型, 接口类型
 
 **Time Zone (时区)**:

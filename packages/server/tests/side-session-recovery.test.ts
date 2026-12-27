@@ -103,7 +103,7 @@ function runner(): AgentRunner {
         apiKey: "test-key",
         baseURL: provider.baseURL,
         name: "test-provider",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         ref,
       }),
       sandbox: createHostSandbox({

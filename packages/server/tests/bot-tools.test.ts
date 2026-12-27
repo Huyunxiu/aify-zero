@@ -146,7 +146,7 @@ async function useProvider(scenario: Scenario): Promise<FakeProvider> {
       {
         id: MODEL.providerId,
         name: "Test",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: provider.baseURL,
         apiKey: "test",
         active: true,

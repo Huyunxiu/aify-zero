@@ -263,7 +263,7 @@ const seedProvider = async (input: {
           {
             id: "fake",
             name: "Fake",
-            protocol: "openai-chat",
+            protocol: "chat-completions",
             baseURL: input.baseURL,
             apiKey: "sk-test",
             active: true,

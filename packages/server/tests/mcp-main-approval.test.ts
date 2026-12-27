@@ -104,7 +104,7 @@ async function startScene(rules: Rule[]) {
         id: MODEL.providerId,
         models: [{ active: true, id: MODEL.modelId, name: "Test" }],
         name: "Test",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
       },
     ],
   });

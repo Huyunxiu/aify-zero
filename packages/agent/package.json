@@ -31,8 +31,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "catalog:",
+    "@ai-sdk/google": "catalog:",
     "@ai-sdk/mcp": "catalog:",
     "@ai-sdk/openai": "catalog:",
+    "@ai-sdk/openai-compatible": "catalog:",
     "@vscode/ripgrep": "catalog:",
     "@workspace/agent-client": "workspace:*",
     "@workspace/sandbox": "workspace:*",

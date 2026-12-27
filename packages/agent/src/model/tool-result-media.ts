@@ -1,10 +1,11 @@
 /**
  * Where a tool result's files go when its protocol will not carry them.
  *
- * A protocol decides the shapes of a request, and one shape differs: the Responses
- * protocol accepts media inside a tool result, and the chat protocol accepts text
- * only. A chat provider given a file in a tool result sends the bytes as text, which
- * the model reads as characters of base64 and never as an image.
+ * A protocol decides the shapes of a request, and the shapes differ: the Responses and
+ * Anthropic Messages protocols accept files inside a tool result, while the chat and
+ * Gemini Interactions protocols do not accept every media kind there. A provider given
+ * a file that its shape cannot carry either sends the bytes as text, which the model
+ * reads as characters of base64, or drops the part.
  *
  * So the files move to a user message directly after the tool message, which every
  * protocol accepts, and that message names the call they answer: the tool result keeps
@@ -12,7 +13,8 @@
  * belongs to when one step read two files.
  *
  * This is a request rule only: the stored history keeps the file in the tool result, as
- * it was recorded, and a later step on the Responses protocol reads it from there.
+ * it was recorded, and a later step on a protocol that carries files reads it from
+ * there.
  *
  * @module
  */
@@ -34,8 +36,10 @@ type UserContentPart = Exclude<
 
 /** The protocols that accept a file inside a tool result. */
 const CARRIES_TOOL_RESULT_FILES: Record<ModelProtocol, boolean> = {
-  "openai-responses": true,
-  "openai-chat": false,
+  responses: true,
+  messages: true,
+  "chat-completions": false,
+  interactions: false,
 };
 
 /**

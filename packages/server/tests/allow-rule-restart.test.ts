@@ -38,7 +38,7 @@ async function configureProvider(server: TestServer): Promise<void> {
       {
         id: MAIN_MODEL.providerId,
         name: "Test",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: provider.baseURL,
         apiKey: "test",
         active: true,

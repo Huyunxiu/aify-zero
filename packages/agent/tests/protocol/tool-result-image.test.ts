@@ -81,7 +81,7 @@ const messagesAfterTheRead = async (): Promise<{
   const resolveModel: ModelTargetResolver = (ref) => ({
     ref,
     name: "Fake",
-    protocol: "openai-chat",
+    protocol: "chat-completions",
     baseURL: provider.baseURL,
     apiKey: "sk-test",
     inputKinds: ["text", "image"],

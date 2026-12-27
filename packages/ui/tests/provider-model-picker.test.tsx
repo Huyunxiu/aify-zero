@@ -143,6 +143,7 @@ describe(ProviderModelPicker, () => {
           input: ["text", "image"],
           name: "Capable",
           output: ["text"],
+          reasoning: true,
         },
         {
           id: "partial",
@@ -166,6 +167,7 @@ describe(ProviderModelPicker, () => {
         limit: { context: 128_000 },
         modalities: { input: ["text", "image"], output: ["text"] },
         name: "Capable",
+        reasoning: true,
       },
     ]);
 

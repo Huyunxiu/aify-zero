@@ -20,7 +20,7 @@ describe("settings patch", () => {
         {
           id: "openai",
           name: "OpenAI",
-          protocol: "openai-responses",
+          protocol: "responses",
           baseURL: "https://api.example.com",
           apiKey: "sk-test",
           active: true,

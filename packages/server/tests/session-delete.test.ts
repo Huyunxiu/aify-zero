@@ -98,7 +98,7 @@ const provider = (baseURL: string) => ({
     {
       id: "test-provider",
       name: "Test",
-      protocol: "openai-chat" as const,
+      protocol: "chat-completions" as const,
       baseURL,
       apiKey: "test",
       active: true,
