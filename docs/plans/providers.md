@@ -154,8 +154,10 @@ the default auth header with the same name.
 - Anthropic uses `anthropic-version: 2023-06-01` and follows `has_more` with `after_id`.
 - Gemini follows `nextPageToken` with `pageToken`. It strips the `models/` prefix from a model
   id, uses `displayName` as the name, and reads `inputTokenLimit` and modality fields.
-- The list parser reads reasoning from `reasoning`, `capabilities.reasoning`, or
-  `supported_parameters`. A model row keeps that capability when the user selects it.
+- The list parser reads reasoning from `reasoning`, `capabilities.reasoning`,
+  `supported_parameters`, `reasoning_levels`, or `supported_reasoning_levels`. It reads
+  context from common fields, including `max_input_tokens`. A model row keeps these
+  capabilities when the user selects it.
 - DeepSeek publishes no `/models` path under its Anthropic prefix. Refresh fails there, and
   manual model entry still works.
 - The request has a 15 second limit and a cap of ten pages.

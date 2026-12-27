@@ -143,6 +143,16 @@ describe("供应商模型列表", () => {
               reasoning: false,
               supported_parameters: ["reasoning"],
             },
+            {
+              id: "levels",
+              name: "Levels",
+              reasoning_levels: ["low", "high"],
+            },
+            {
+              id: "supported-levels",
+              name: "Supported levels",
+              supported_reasoning_levels: [{ effort: "high" }],
+            },
             { id: "unknown", name: "Unknown" },
           ],
         })
@@ -159,8 +169,41 @@ describe("供应商模型列表", () => {
       { id: "capabilities", name: "Capabilities", reasoning: true },
       { id: "direct", name: "Direct", reasoning: true },
       { id: "explicit-false", name: "Explicit false", reasoning: false },
+      { id: "levels", name: "Levels", reasoning: true },
       { id: "parameter", name: "Parameter", reasoning: true },
+      {
+        id: "supported-levels",
+        name: "Supported levels",
+        reasoning: true,
+      },
       { id: "unknown", name: "Unknown" },
+    ]);
+  });
+
+  test("reads context from max_input_tokens when other context fields are absent", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        respond({
+          data: [
+            {
+              id: "max-input",
+              name: "Max input",
+              max_input_tokens: 128_000,
+            },
+          ],
+        })
+      )
+    );
+
+    await expect(
+      fetchModelList({
+        baseURL: "https://x.test/v1",
+        protocol: "chat-completions",
+        apiKey: "k",
+      })
+    ).resolves.toStrictEqual([
+      { id: "max-input", name: "Max input", context: 128_000 },
     ]);
   });
 

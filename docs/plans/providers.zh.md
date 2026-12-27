@@ -148,8 +148,9 @@ OpenRouter 的三种协议共用同一个 API 地址。要同时使用两种 Ope
 - Anthropic 使用 `anthropic-version: 2023-06-01`，并按 `has_more` 和 `after_id` 翻页。
 - Gemini 按 `nextPageToken` 和 `pageToken` 翻页。模型 id 去掉 `models/` 前缀，名字取
   `displayName`，上下文取 `inputTokenLimit`，模态取对应的模态字段。
-- 列表解析器从 `reasoning`、`capabilities.reasoning` 或 `supported_parameters` 读取推理
-  能力。用户选中模型后，模型行保留这个能力。
+- 列表解析器从 `reasoning`、`capabilities.reasoning`、`supported_parameters`、
+  `reasoning_levels` 或 `supported_reasoning_levels` 读取推理能力，并从包括
+  `max_input_tokens` 在内的常见字段读取上下文窗口。用户选中模型后，模型行保留这些能力。
 - DeepSeek 的 Anthropic 前缀下没有 `/models`。那里刷新模型列表会失败，手动填写模型 id
   仍然可用。
 - 请求最多等 15 秒，最多翻十页。

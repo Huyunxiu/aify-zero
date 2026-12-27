@@ -107,8 +107,15 @@ function reasoningCapability(
       return candidate;
     }
   }
-  return Array.isArray(item.supported_parameters) &&
+  if (
+    Array.isArray(item.supported_parameters) &&
     item.supported_parameters.includes("reasoning")
+  ) {
+    return true;
+  }
+  return [item.reasoning_levels, item.supported_reasoning_levels].some(
+    (levels) => Array.isArray(levels) && levels.length > 0
+  )
     ? true
     : undefined;
 }
@@ -262,6 +269,7 @@ function toListedModel(
   const context = numberOf(
     item.context_length,
     item.context_window,
+    item.max_input_tokens,
     item.max_context_length,
     item.inputTokenLimit,
     item.input_token_limit,
