@@ -312,6 +312,10 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
           params: { ...validDownload, filename: "../escape.html" },
         },
         {
+          name: "bare parent traversal",
+          params: { ...validDownload, filename: "a..b.html" },
+        },
+        {
           name: "path separator",
           params: { ...validDownload, filename: "dir/app.html" },
         },
@@ -395,5 +399,59 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
         return Promise.resolve();
       });
     }
+  });
+
+  test("reports one mount state across re-renders with a new callback identity", async () => {
+    vi.spyOn(link, "call").mockImplementation((path) => {
+      if (path.at(-1) === "createRenderTicket") {
+        return Promise.resolve({
+          ticket: "t-mount",
+          renderUrl: "/api/plugin-sandbox/render/t-mount",
+          trust: "untrusted-content",
+          entry: "ui://aify-artifacts/preview",
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    const onMountState = vi.fn<(active: boolean) => void>();
+    const root = createRoot(container);
+    const renderFrame = (title: string) =>
+      root.render(
+        <PluginViewFrame
+          canonicalId="@aify/artifacts"
+          displayMode="inline"
+          entry="ui://aify-artifacts/preview"
+          onMountState={(active) => onMountState(active)}
+          title={title}
+          trust="untrusted-content"
+          viewId="artifact-preview"
+          viewKey="@aify/artifacts:artifact-preview:snap-mount"
+        />
+      );
+    try {
+      await act(async () => {
+        renderFrame("First");
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+      expect(onMountState.mock.calls).toStrictEqual([[true]]);
+
+      await act(async () => {
+        renderFrame("Second");
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      expect(onMountState.mock.calls).toStrictEqual([[true]]);
+    } finally {
+      await act(() => {
+        root.unmount();
+        return Promise.resolve();
+      });
+    }
+    expect(onMountState.mock.calls).toStrictEqual([[true], [false]]);
   });
 });
