@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Slides Fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Slides Fixture</h1>
+      <p id="state">waiting</p>
+      <p id="file-path"></p>
+      <pre id="file-content"></pre>
+    </main>
+    <script>
+      (function () {
+        let nextId = 1;
+        const pending = new Map();
+        const state = document.getElementById("state");
+        const filePath = document.getElementById("file-path");
+        const fileContent = document.getElementById("file-content");
+
+        const send = (method, params) =>
+          new Promise((resolve, reject) => {
+            const id = nextId++;
+            pending.set(id, { resolve, reject });
+            window.parent.postMessage(
+              { jsonrpc: "2.0", id, method, params },
+              "*"
+            );
+          });
+
+        window.addEventListener("message", async (event) => {
+          const data = event.data;
+          if (!data || data.jsonrpc !== "2.0") return;
+          if (data.id !== undefined && pending.has(data.id)) {
+            const waiter = pending.get(data.id);
+            pending.delete(data.id);
+            if (data.error) {
+              waiter.reject(new Error(data.error.message || "Bridge error"));
+            } else {
+              waiter.resolve(data.result);
+            }
+            return;
+          }
+          if (data.method === "ui/notifications/file-opened") {
+            const info = data.params || {};
+            filePath.textContent = info.path || "";
+            try {
+              const response = await fetch(info.fileUrl);
+              if (!response.ok) {
+                throw new Error("file request failed: " + response.status);
+              }
+              fileContent.textContent = await response.text();
+              state.textContent = "loaded";
+            } catch (error) {
+              state.textContent =
+                "error:" +
+                (error && error.message ? error.message : String(error));
+            }
+          }
+        });
+
+        void send("ui/initialize", {
+          protocolVersion: "2026-01-26",
+          appInfo: { name: "file-viewer-fixture", version: "1.0.0" },
+        })
+          .then((result) => {
+            state.textContent = "ready:" + result.protocolVersion;
+          })
+          .catch((error) => {
+            state.textContent =
+              "error:" +
+              (error && error.message ? error.message : String(error));
+          });
+      })();
+    </script>
+  </body>
+</html>

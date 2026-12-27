@@ -147,7 +147,7 @@ test("presents static CSV, audio, and Sandbox Proxy HTML report in Outputs and k
   }
 });
 
-test("embeds interactive @aify/artifacts react-v1 view inline, persists storage across reload, isolates Fork CoW, and exports portable HTML", async ({
+test("embeds interactive @aify/artifacts react-v1 view inline, persists storage across reload, isolates Fork CoW, and exports HTML", async ({
   page,
 }) => {
   let stack: Stack | undefined;
