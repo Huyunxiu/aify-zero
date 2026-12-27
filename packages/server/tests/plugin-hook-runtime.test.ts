@@ -38,7 +38,7 @@ async function configureTestModel(server: TestServer): Promise<void> {
       {
         id: "test-provider",
         name: "Test",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: "https://model.example/v1",
         apiKey: "test-key",
         active: true,

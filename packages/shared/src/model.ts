@@ -3,14 +3,29 @@
  *
  * 一个供应商只用一种协议；同一家要用两种就配两条供应商。
  */
-export const MODEL_PROTOCOLS = ["openai-chat", "openai-responses"] as const;
+export const MODEL_PROTOCOLS = [
+  "chat-completions",
+  "responses",
+  "messages",
+  "interactions",
+] as const;
 
 export type ModelProtocol = (typeof MODEL_PROTOCOLS)[number];
 
+/** The path that each protocol adds after the API URL. */
+export const MODEL_PROTOCOL_PATHS: Record<ModelProtocol, string> = {
+  "chat-completions": "/chat/completions",
+  responses: "/responses",
+  messages: "/messages",
+  interactions: "/interactions",
+};
+
 /** The image key that each protocol gives a provider. A new protocol must add its key. */
 export const PROTOCOL_ICONS: Record<ModelProtocol, string> = {
-  "openai-chat": "openai",
-  "openai-responses": "openai",
+  "chat-completions": "openai",
+  responses: "openai",
+  messages: "claude-color",
+  interactions: "gemini-color",
 };
 
 /**
@@ -45,19 +60,67 @@ export function slugifyProviderId(name: string): string {
   return slug || "provider";
 }
 
-/** 内置的供应商预设：用户只填密钥，地址和控制台入口都已给出。 */
+/** The API URL and request format of one protocol that a preset supports. */
+export interface ProviderPresetProtocol {
+  readonly protocol: ModelProtocol;
+  readonly baseURL: string;
+}
+
+/** A built-in template for a new provider: its protocols, URLs, and links. */
 export interface ProviderPreset {
   id: string;
   name: string;
   /** 界面用的品牌图标键，对应 UI 里的图标表。 */
   icon: string;
-  protocol: ModelProtocol;
-  /** API 地址。协议决定 SDK 追加的路径。 */
-  baseURL: string;
+  /** The protocols that this service accepts, in the order that the screen lists them. */
+  protocols: readonly ProviderPresetProtocol[];
+  /** The protocol that a new provider of this service selects first. */
+  defaultProtocol: ModelProtocol;
   website: string;
   keysURL: string;
   /** 预设默认要发的请求头。 */
   headers?: Readonly<Record<string, string>>;
+}
+
+/** The URL that a preset gives to one protocol, when it supports that protocol. */
+export function providerPresetProtocol(
+  preset: ProviderPreset,
+  protocol: ModelProtocol
+): ProviderPresetProtocol | undefined {
+  return preset.protocols.find((entry) => entry.protocol === protocol);
+}
+
+/** The URL of one protocol, or of the default protocol when no protocol is given. */
+export function providerPresetBaseURL(
+  preset: ProviderPreset,
+  protocol: ModelProtocol = preset.defaultProtocol
+): string {
+  return providerPresetProtocol(preset, protocol)?.baseURL ?? "";
+}
+
+/** Remove outer spaces and trailing slashes from an API URL for comparison. */
+export function normalizeProviderURL(baseURL: string): string {
+  return baseURL.trim().replace(/\/+$/u, "");
+}
+
+/**
+ * The preset of an API URL.
+ *
+ * A service can give the same URL to more than one protocol. Any URL that a preset
+ * gives identifies that preset in the edit screen.
+ */
+export function providerPresetForURL(
+  baseURL: string
+): ProviderPreset | undefined {
+  const wanted = normalizeProviderURL(baseURL);
+  if (wanted.length === 0) {
+    return undefined;
+  }
+  return PROVIDER_PRESETS.find((preset) =>
+    preset.protocols.some(
+      (entry) => normalizeProviderURL(entry.baseURL) === wanted
+    )
+  );
 }
 
 /** 预设清单。顺序即界面上展示的顺序。 */
@@ -66,8 +129,15 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "openrouter",
     name: "OpenRouter",
     icon: "openrouter",
-    protocol: "openai-chat",
-    baseURL: "https://openrouter.ai/api/v1",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://openrouter.ai/api/v1",
+      },
+      { protocol: "responses", baseURL: "https://openrouter.ai/api/v1" },
+      { protocol: "messages", baseURL: "https://openrouter.ai/api/v1" },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://openrouter.ai",
     keysURL: "https://openrouter.ai/keys",
   },
@@ -75,8 +145,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "opencode-zen",
     name: "OpenCode Zen",
     icon: "opencode",
-    protocol: "openai-chat",
-    baseURL: "https://opencode.ai/zen/v1",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://opencode.ai/zen/v1",
+      },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://opencode.ai/docs/zen",
     keysURL: "https://opencode.ai/auth",
   },
@@ -84,8 +159,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "opencode-go",
     name: "OpenCode Go",
     icon: "opencode",
-    protocol: "openai-chat",
-    baseURL: "https://opencode.ai/zen/go/v1",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://opencode.ai/zen/go/v1",
+      },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://opencode.ai/docs/go",
     keysURL: "https://opencode.ai/auth",
   },
@@ -93,8 +173,18 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "deepseek",
     name: "DeepSeek",
     icon: "deepseek-color",
-    protocol: "openai-chat",
-    baseURL: "https://api.deepseek.com/v1",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://api.deepseek.com",
+      },
+      { protocol: "responses", baseURL: "https://api.deepseek.com" },
+      {
+        protocol: "messages",
+        baseURL: "https://api.deepseek.com/anthropic/v1",
+      },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://platform.deepseek.com",
     keysURL: "https://platform.deepseek.com/api_keys",
   },
@@ -102,8 +192,14 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "openai",
     name: "OpenAI",
     icon: "openai",
-    protocol: "openai-responses",
-    baseURL: "https://api.openai.com/v1",
+    protocols: [
+      { protocol: "responses", baseURL: "https://api.openai.com/v1" },
+      {
+        protocol: "chat-completions",
+        baseURL: "https://api.openai.com/v1",
+      },
+    ],
+    defaultProtocol: "responses",
     website: "https://platform.openai.com",
     keysURL: "https://platform.openai.com/api-keys",
   },
@@ -111,17 +207,38 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "google",
     name: "Google Gemini",
     icon: "gemini-color",
-    protocol: "openai-chat",
-    baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+    protocols: [
+      {
+        protocol: "interactions",
+        baseURL: "https://generativelanguage.googleapis.com/v1beta",
+      },
+    ],
+    defaultProtocol: "interactions",
     website: "https://ai.google.dev",
     keysURL: "https://aistudio.google.com/apikey",
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    icon: "claude-color",
+    protocols: [
+      { protocol: "messages", baseURL: "https://api.anthropic.com/v1" },
+    ],
+    defaultProtocol: "messages",
+    website: "https://docs.anthropic.com",
+    keysURL: "https://console.anthropic.com/settings/keys",
   },
   {
     id: "zhipu",
     name: "智谱 AI",
     icon: "zhipu-color",
-    protocol: "openai-chat",
-    baseURL: "https://open.bigmodel.cn/api/paas/v4",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://open.bigmodel.cn/api/paas/v4",
+      },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://open.bigmodel.cn",
     keysURL: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys",
   },
@@ -129,8 +246,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "moonshot",
     name: "Kimi",
     icon: "kimi",
-    protocol: "openai-chat",
-    baseURL: "https://api.moonshot.cn/v1",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://api.moonshot.cn/v1",
+      },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://platform.moonshot.cn",
     keysURL: "https://platform.moonshot.cn/console/api-keys",
   },
@@ -138,8 +260,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "volcengine",
     name: "火山方舟",
     icon: "volcengine-color",
-    protocol: "openai-chat",
-    baseURL: "https://ark.cn-beijing.volces.com/api/v3",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://ark.cn-beijing.volces.com/api/v3",
+      },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://www.volcengine.com/product/ark",
     keysURL: "https://ark.volcengine.com/region:cn-beijing/apikey",
   },
@@ -147,8 +274,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     id: "tencent",
     name: "腾讯云 TokenHub",
     icon: "tencentcloud-color",
-    protocol: "openai-chat",
-    baseURL: "https://tokenhub.tencentmaas.com/v1",
+    protocols: [
+      {
+        protocol: "chat-completions",
+        baseURL: "https://tokenhub.tencentmaas.com/v1",
+      },
+    ],
+    defaultProtocol: "chat-completions",
     website: "https://cloud.tencent.com/document/product/1823",
     keysURL: "https://console.cloud.tencent.com/tokenhub/apikey",
   },

@@ -29,27 +29,36 @@ describe("API 地址规范化", () => {
     expect(
       normalizeBaseURL(
         "https://api.deepseek.com/v1/chat/completions",
-        "openai-chat"
+        "chat-completions"
       )
     ).toBe("https://api.deepseek.com/v1");
     expect(
-      normalizeBaseURL(
-        "https://api.openai.com/v1/responses",
-        "openai-responses"
-      )
+      normalizeBaseURL("https://api.openai.com/v1/responses", "responses")
     ).toBe("https://api.openai.com/v1");
   });
 
   test("补上协议、去掉尾部斜杠", () => {
-    expect(normalizeBaseURL("api.example.com/v1/", "openai-chat")).toBe(
+    expect(normalizeBaseURL("api.example.com/v1/", "chat-completions")).toBe(
       "https://api.example.com/v1"
     );
   });
 
   test("路径里的 /responses 保留，只去掉结尾的那一段", () => {
+    expect(normalizeBaseURL("https://x.dev/responses-proxy", "responses")).toBe(
+      "https://x.dev/responses-proxy"
+    );
+  });
+
+  test("removes the paths of Anthropic Messages and Gemini Interactions", () => {
     expect(
-      normalizeBaseURL("https://x.dev/responses-proxy", "openai-responses")
-    ).toBe("https://x.dev/responses-proxy");
+      normalizeBaseURL("https://api.anthropic.com/v1/messages", "messages")
+    ).toBe("https://api.anthropic.com/v1");
+    expect(
+      normalizeBaseURL(
+        "https://generativelanguage.googleapis.com/v1beta/interactions",
+        "interactions"
+      )
+    ).toBe("https://generativelanguage.googleapis.com/v1beta");
   });
 });
 
@@ -143,7 +152,7 @@ describe("旧设置归一化", () => {
           {
             id: "openai",
             name: "OpenAI",
-            protocol: "openai-responses",
+            protocol: "responses",
             baseURL: "https://api.openai.com/v1/",
             apiKey: "sk-test",
             active: true,
@@ -169,6 +178,40 @@ describe("旧设置归一化", () => {
     expect(once.providers[0]?.baseURL).toBe("https://api.openai.com/v1");
   });
 
+  test("drops a provider with an old protocol name instead of migrating it", () => {
+    const settings = normalizeUserSettings(
+      {
+        providers: [
+          {
+            id: "old",
+            name: "Old",
+            protocol: "openai-chat",
+            baseURL: "https://api.example.com/v1",
+            apiKey: "sk-old",
+            active: true,
+            models: [{ id: "old-model", name: "Old Model", active: true }],
+          },
+          {
+            id: "current",
+            name: "Current",
+            protocol: "responses",
+            baseURL: "https://api.example.com/v1",
+            apiKey: "sk-current",
+            active: true,
+            models: [],
+          },
+        ],
+        defaultModel: { providerId: "old", modelId: "old-model" },
+      },
+      USER_SETTINGS_DEFAULTS
+    );
+
+    expect(settings.providers.map((provider) => provider.id)).toStrictEqual([
+      "current",
+    ]);
+    expect(settings.defaultModel).toBeNull();
+  });
+
   test("同时写着密钥和引用的行留下密钥，不整条丢掉", () => {
     const settings = normalizeUserSettings(
       {
@@ -176,7 +219,7 @@ describe("旧设置归一化", () => {
           {
             id: "openai",
             name: "OpenAI",
-            protocol: "openai-chat",
+            protocol: "chat-completions",
             baseURL: "https://api.openai.com/v1",
             apiKey: "sk-stored",
             apiKeyEnv: "AIFY_PROVIDER_KEY_OPENAI",
@@ -201,7 +244,7 @@ describe("旧设置归一化", () => {
           {
             id: "openai",
             name: "OpenAI",
-            protocol: "openai-chat",
+            protocol: "chat-completions",
             baseURL: "https://api.openai.com/v1",
             apiKey: "",
             apiKeyEnv: "AIFY_PROVIDER_KEY_OPENAI",
@@ -226,7 +269,7 @@ describe("旧设置归一化", () => {
           {
             id: "custom",
             name: "Custom",
-            protocol: "openai-chat",
+            protocol: "chat-completions",
             baseURL: "https://a.dev/v1",
             apiKey: "",
             active: true,
@@ -235,7 +278,7 @@ describe("旧设置归一化", () => {
           {
             id: "custom",
             name: "Custom",
-            protocol: "openai-chat",
+            protocol: "chat-completions",
             baseURL: "https://b.dev/v1",
             apiKey: "",
             active: true,

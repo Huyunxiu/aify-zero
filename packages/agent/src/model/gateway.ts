@@ -1,7 +1,9 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { ModelEffort } from "@workspace/shared/constants";
-import type { ModelRef } from "@workspace/shared/model";
+import type { ModelProtocol, ModelRef } from "@workspace/shared/model";
 import { generateText, isStepCount, streamText } from "ai";
 import type {
   FinishReason,
@@ -104,9 +106,16 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
       headers: headersOf(target),
     };
 
-    return target.protocol === "openai-responses"
-      ? createOpenAI(settings).responses(ref.modelId)
-      : createOpenAICompatible({
+    const languageModels: Record<ModelProtocol, () => LanguageModel> = {
+      responses: () => createOpenAI(settings).responses(ref.modelId),
+      messages: () =>
+        createAnthropic({
+          ...settings,
+          name: `${target.name}.messages`,
+        }).messages(ref.modelId),
+      interactions: () => createGoogle(settings).interactions(ref.modelId),
+      "chat-completions": () =>
+        createOpenAICompatible({
           ...settings,
           // A chat completion stream states its counts only when the request
           // asks for them. Without this flag a strict endpoint sends no usage,
@@ -116,7 +125,9 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
           // flag the provider sends the schema nowhere and the answer is plain
           // text, so a caller cannot rely on the shape it asked for.
           supportsStructuredOutputs: true,
-        }).chatModel(ref.modelId);
+        }).chatModel(ref.modelId),
+    };
+    return languageModels[target.protocol]();
   };
 
   return {

@@ -50,7 +50,7 @@ describe("a run against the fake provider", () => {
         {
           id: TEST_MODEL.providerId,
           name: "Test",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: fakeProvider.baseURL,
           apiKey: "test",
           active: true,

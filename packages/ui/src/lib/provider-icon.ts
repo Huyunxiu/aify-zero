@@ -1,4 +1,4 @@
-import { PROVIDER_PRESETS, PROTOCOL_ICONS } from "@workspace/shared/model";
+import { PROTOCOL_ICONS, providerPresetForURL } from "@workspace/shared/model";
 import type { ModelProtocol } from "@workspace/shared/model";
 
 /** Brand words in a provider name → icon key. Order is priority. */
@@ -71,9 +71,7 @@ export function providerIconKey(input: {
   baseURL: string;
   protocol?: ModelProtocol;
 }): string {
-  const preset = PROVIDER_PRESETS.find(
-    (entry) => entry.baseURL === input.baseURL
-  );
+  const preset = providerPresetForURL(input.baseURL);
   if (preset) {
     return preset.icon;
   }

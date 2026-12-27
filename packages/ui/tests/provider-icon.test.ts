@@ -2,6 +2,7 @@ import {
   MODEL_PROTOCOLS,
   PROTOCOL_ICONS,
   PROVIDER_PRESETS,
+  providerPresetBaseURL,
 } from "@workspace/shared/model";
 import { describe, expect, test } from "vitest";
 
@@ -24,8 +25,8 @@ describe("provider icon", () => {
     expect(
       providerIconKey({
         name: "DeepSeek",
-        baseURL: preset.baseURL,
-        protocol: "openai-responses",
+        baseURL: providerPresetBaseURL(preset),
+        protocol: "responses",
       })
     ).toBe(preset.icon);
   });
@@ -35,9 +36,26 @@ describe("provider icon", () => {
       providerIconKey({
         name: "DeepSeek",
         baseURL: "https://api.example.com/v1",
-        protocol: "openai-responses",
+        protocol: "responses",
       })
     ).toBe("deepseek-color");
+  });
+
+  test("a protocol-specific preset URL still gives the preset icon", () => {
+    const deepseek = PROVIDER_PRESETS.find(
+      (preset) => preset.id === "deepseek"
+    );
+    if (deepseek === undefined) {
+      throw new Error("the DeepSeek preset is required");
+    }
+
+    expect(
+      providerIconKey({
+        name: "My relay",
+        baseURL: providerPresetBaseURL(deepseek, "messages"),
+        protocol: "messages",
+      })
+    ).toBe(deepseek.icon);
   });
 
   test("the protocol is the fallback for an unknown name", () => {
@@ -45,16 +63,30 @@ describe("provider icon", () => {
       providerIconKey({
         name: "My relay",
         baseURL: "https://api.example.com/v1",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
       })
     ).toBe("openai");
     expect(
       providerIconKey({
         name: "My relay",
         baseURL: "https://api.example.com/v1",
-        protocol: "openai-responses",
+        protocol: "responses",
       })
     ).toBe("openai");
+    expect(
+      providerIconKey({
+        name: "My relay",
+        baseURL: "https://api.example.com/v1",
+        protocol: "messages",
+      })
+    ).toBe("claude-color");
+    expect(
+      providerIconKey({
+        name: "My relay",
+        baseURL: "https://api.example.com/v1",
+        protocol: "interactions",
+      })
+    ).toBe("gemini-color");
   });
 
   test("a provider with no match uses the neutral icon", () => {

@@ -82,7 +82,7 @@ async function seedDefaultProvider(server: TestServer): Promise<void> {
       {
         id: MODEL_REF.providerId,
         name: "Test Provider",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: "https://provider.example/v1",
         apiKey: "test-key",
         active: true,

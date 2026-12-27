@@ -36,7 +36,11 @@ describe("供应商模型列表", () => {
     );
 
     await expect(
-      fetchModelList({ baseURL: "https://openrouter.ai/api/v1", apiKey: "k" })
+      fetchModelList({
+        baseURL: "https://openrouter.ai/api/v1",
+        protocol: "chat-completions",
+        apiKey: "k",
+      })
     ).resolves.toStrictEqual([
       {
         id: "vendor/model",
@@ -77,7 +81,11 @@ describe("供应商模型列表", () => {
     );
 
     await expect(
-      fetchModelList({ baseURL: "https://opencode.ai/zen/go/v1", apiKey: "k" })
+      fetchModelList({
+        baseURL: "https://opencode.ai/zen/go/v1",
+        protocol: "chat-completions",
+        apiKey: "k",
+      })
     ).resolves.toStrictEqual([
       {
         id: "glm-5.3-flash",
@@ -101,7 +109,11 @@ describe("供应商模型列表", () => {
     );
 
     await expect(
-      fetchModelList({ baseURL: "https://gateway.test/v1", apiKey: "k" })
+      fetchModelList({
+        baseURL: "https://gateway.test/v1",
+        protocol: "chat-completions",
+        apiKey: "k",
+      })
     ).resolves.toStrictEqual([
       { id: "a-model", name: "a-model" },
       { id: "b-model", name: "B Model" },
@@ -122,7 +134,11 @@ describe("供应商模型列表", () => {
     vi.stubGlobal("fetch", fetchMock);
     vi.stubEnv(ENV, "env-key");
 
-    await fetchModelList({ baseURL: "https://x.test/v1", apiKeyEnv: ENV });
+    await fetchModelList({
+      baseURL: "https://x.test/v1",
+      protocol: "chat-completions",
+      apiKeyEnv: ENV,
+    });
 
     expect(sent?.Authorization).toBe("Bearer env-key");
   });
@@ -134,7 +150,301 @@ describe("供应商模型列表", () => {
     );
 
     await expect(
-      fetchModelList({ baseURL: "https://x.test/v1", apiKeyEnv: ENV })
+      fetchModelList({
+        baseURL: "https://x.test/v1",
+        protocol: "chat-completions",
+        apiKeyEnv: ENV,
+      })
     ).rejects.toThrow(ENV);
+  });
+
+  test("reads every page of the Anthropic Messages list with x-api-key", async () => {
+    const requests: { url: string; headers: Headers }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        requests.push({ url, headers: new Headers(init?.headers) });
+        return Promise.resolve(
+          Response.json(
+            requests.length === 1
+              ? {
+                  data: [{ id: "claude-a", display_name: "Claude A" }],
+                  has_more: true,
+                  last_id: "claude-a",
+                }
+              : {
+                  data: [{ id: "claude-b", display_name: "Claude B" }],
+                  has_more: false,
+                  last_id: "claude-b",
+                }
+          )
+        );
+      })
+    );
+
+    await expect(
+      fetchModelList({
+        baseURL: "https://api.anthropic.com/v1",
+        protocol: "messages",
+        apiKey: "sk-ant",
+      })
+    ).resolves.toStrictEqual([
+      { id: "claude-a", name: "Claude A" },
+      { id: "claude-b", name: "Claude B" },
+    ]);
+
+    expect(requests).toHaveLength(2);
+    expect(
+      requests.map(({ url }) => {
+        const parsed = new URL(url);
+        return {
+          path: parsed.pathname,
+          limit: parsed.searchParams.get("limit"),
+          after: parsed.searchParams.get("after_id"),
+        };
+      })
+    ).toStrictEqual([
+      { path: "/v1/models", limit: "1000", after: null },
+      { path: "/v1/models", limit: "1000", after: "claude-a" },
+    ]);
+    expect(
+      requests.map(({ headers }) => ({
+        apiKey: headers.get("x-api-key"),
+        version: headers.get("anthropic-version"),
+        authorization: headers.get("authorization"),
+      }))
+    ).toStrictEqual([
+      {
+        apiKey: "sk-ant",
+        version: "2023-06-01",
+        authorization: null,
+      },
+      {
+        apiKey: "sk-ant",
+        version: "2023-06-01",
+        authorization: null,
+      },
+    ]);
+  });
+
+  test("reads every page of the Gemini Interactions list with x-goog-api-key", async () => {
+    const requests: { url: string; headers: Headers }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        requests.push({ url, headers: new Headers(init?.headers) });
+        return Promise.resolve(
+          Response.json(
+            requests.length === 1
+              ? {
+                  models: [
+                    {
+                      name: "models/gemini-b",
+                      displayName: "Gemini B",
+                      inputTokenLimit: 1_048_576,
+                      inputModalities: ["TEXT", "IMAGE"],
+                      outputModalities: ["TEXT"],
+                    },
+                  ],
+                  nextPageToken: "page-2",
+                }
+              : {
+                  models: [
+                    {
+                      name: "models/gemini-a",
+                      displayName: "Gemini A",
+                      inputTokenLimit: 1_000_000,
+                      inputModalities: ["TEXT"],
+                      outputModalities: ["TEXT"],
+                    },
+                  ],
+                }
+          )
+        );
+      })
+    );
+
+    await expect(
+      fetchModelList({
+        baseURL: "https://generativelanguage.googleapis.com/v1beta",
+        protocol: "interactions",
+        apiKey: "AIza",
+      })
+    ).resolves.toStrictEqual([
+      {
+        id: "gemini-a",
+        name: "Gemini A",
+        context: 1_000_000,
+        input: ["text"],
+        output: ["text"],
+      },
+      {
+        id: "gemini-b",
+        name: "Gemini B",
+        context: 1_048_576,
+        input: ["text", "image"],
+        output: ["text"],
+      },
+    ]);
+
+    expect(requests).toHaveLength(2);
+    expect(
+      requests.map(({ url }) => {
+        const parsed = new URL(url);
+        return {
+          path: parsed.pathname,
+          pageSize: parsed.searchParams.get("pageSize"),
+          pageToken: parsed.searchParams.get("pageToken"),
+        };
+      })
+    ).toStrictEqual([
+      { path: "/v1beta/models", pageSize: "1000", pageToken: null },
+      { path: "/v1beta/models", pageSize: "1000", pageToken: "page-2" },
+    ]);
+    expect(
+      requests.map(({ headers }) => ({
+        apiKey: headers.get("x-goog-api-key"),
+        authorization: headers.get("authorization"),
+      }))
+    ).toStrictEqual([
+      { apiKey: "AIza", authorization: null },
+      { apiKey: "AIza", authorization: null },
+    ]);
+  });
+
+  test("uses an explicit auth header before the same default header", async () => {
+    const sent: Headers[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        sent.push(new Headers(init?.headers));
+        return Promise.resolve(
+          Response.json(
+            url.includes("generativelanguage.googleapis.com")
+              ? {
+                  models: [
+                    { name: "models/gemini-a", displayName: "Gemini A" },
+                  ],
+                }
+              : { data: [{ id: "claude-a", display_name: "Claude A" }] }
+          )
+        );
+      })
+    );
+
+    await fetchModelList({
+      baseURL: "https://api.openai.com/v1",
+      protocol: "chat-completions",
+      apiKey: "provider-key",
+      headers: { Authorization: "Bearer custom" },
+    });
+    await fetchModelList({
+      baseURL: "https://api.anthropic.com/v1",
+      protocol: "messages",
+      apiKey: "provider-key",
+      headers: {
+        "x-api-key": "custom-key",
+        "anthropic-version": "custom-version",
+      },
+    });
+    await fetchModelList({
+      baseURL: "https://generativelanguage.googleapis.com/v1beta",
+      protocol: "interactions",
+      apiKey: "provider-key",
+      headers: { "X-Goog-Api-Key": "custom-google" },
+    });
+
+    expect(
+      sent.map((headers) => ({
+        apiKey: headers.get("x-api-key"),
+        anthropicVersion: headers.get("anthropic-version"),
+        googleKey: headers.get("x-goog-api-key"),
+        authorization: headers.get("authorization"),
+      }))
+    ).toStrictEqual([
+      {
+        apiKey: null,
+        anthropicVersion: null,
+        googleKey: null,
+        authorization: "Bearer custom",
+      },
+      {
+        apiKey: "custom-key",
+        anthropicVersion: "custom-version",
+        googleKey: null,
+        authorization: null,
+      },
+      {
+        apiKey: null,
+        anthropicVersion: null,
+        googleKey: "custom-google",
+        authorization: null,
+      },
+    ]);
+  });
+
+  test("stops a Gemini list when a page token returns after another page", async () => {
+    let calls = 0;
+    const tokens = ["page-a", "page-b", "page-a"];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => {
+        calls += 1;
+        return Promise.resolve(
+          Response.json({
+            models: [
+              {
+                name: `models/gemini-${calls}`,
+                displayName: `Gemini ${calls}`,
+              },
+            ],
+            nextPageToken: tokens[calls - 1],
+          })
+        );
+      })
+    );
+
+    const models = await fetchModelList({
+      baseURL: "https://generativelanguage.googleapis.com/v1beta",
+      protocol: "interactions",
+      apiKey: "AIza",
+    });
+
+    expect(calls).toBe(3);
+    expect(models.map((model) => model.id)).toStrictEqual([
+      "gemini-1",
+      "gemini-2",
+      "gemini-3",
+    ]);
+  });
+
+  test("stops a Gemini list after ten pages", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => {
+        calls += 1;
+        return Promise.resolve(
+          Response.json({
+            models: [
+              {
+                name: `models/gemini-${calls}`,
+                displayName: `Gemini ${calls}`,
+              },
+            ],
+            nextPageToken: `page-${calls}`,
+          })
+        );
+      })
+    );
+
+    const models = await fetchModelList({
+      baseURL: "https://generativelanguage.googleapis.com/v1beta",
+      protocol: "interactions",
+      apiKey: "AIza",
+    });
+
+    expect(calls).toBe(10);
+    expect(models).toHaveLength(10);
   });
 });

@@ -95,7 +95,7 @@ async function configureDefaultModel(server: TestServer): Promise<void> {
       {
         id: "test-provider",
         name: "Test Provider",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: "https://api.example.com/v1",
         apiKey: "sk-test-key",
         active: true,

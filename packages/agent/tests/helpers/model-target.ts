@@ -12,7 +12,7 @@ export const testModel = (modelId = "test-model"): ModelRef => ({
 export const testResolveModel: ModelTargetResolver = (ref) => ({
   ref,
   name: "test-provider",
-  protocol: "openai-chat",
+  protocol: "chat-completions",
   baseURL: "http://127.0.0.1:1",
   apiKey: "test-key",
 });

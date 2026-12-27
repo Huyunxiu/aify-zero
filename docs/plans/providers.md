@@ -1,38 +1,44 @@
 # Provider-first model configuration
 
-This plan takes the model layer out of the access config. A provider holds the API URL, the
-protocol, the key, and the request headers. A model describes only the model itself, and it
-belongs to a provider. Adding a provider no longer means that the user enters the same key and
-the same URL in each of its models.
+A provider holds the access config for one request format. A model describes only the model and
+belongs to a provider. This plan adds the Anthropic Messages and Google Gemini Interactions
+protocols. A provider still has one protocol only.
 
 ## Decisions
 
-| Decision                 | Outcome                                                                                                                    |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| Data shape               | `providers[]`, with each model inside the `models[]` of its provider                                                       |
-| Model ref                | Settings, requests, events, subagents, and localStorage all carry the object `{ providerId, modelId }`                     |
-| Provider identity        | A built-in preset or a custom provider. A preset supplies the API URL, the console URL, and the key URL                    |
-| Access config            | The provider holds `baseURL`, `protocol`, `apiKey`, and `headers`                                                          |
-| Protocol                 | `openai-chat` and `openai-responses`. Anthropic Messages is out of scope                                                   |
-| Responses implementation | `@ai-sdk/openai`. The user enters the base API URL, and the SDK appends the path                                           |
-| API URL normalization    | The code removes the trailing slash. Per protocol, it removes a mistaken `/chat/completions` or `/responses`               |
-| Add a model              | Fetch `GET {baseURL}/models` and select entries. Manual input is the fallback, and the fetch tests the connection          |
-| Capability fields        | The code wires `limit.context`, `modalities`, and `reasoning`                                                              |
-| Capability source        | The code parses what it can from the list response, and the user enters the rest. There is no models.dev                   |
-| Capability validation    | The interface hides the entry. The server rejects an unsupported value. It ignores the level for a model without reasoning |
-| Gateway                  | The gateway resolves a model ref. A patch that selects another provider changes the URL and the key                        |
-| `active`                 | It applies to the provider and to the model. A provider or model that is off does not appear and cannot be called          |
-| `defaultModel`           | The initial value for a new session. A selection in localStorage has priority                                              |
-| Key input                | A password field. When a key is stored, the field shows a mask, and an empty field means no change                         |
-| Old data                 | The code normalizes it at read time and writes it to the database at the next save                                         |
-| Identity drift           | Normalization rebuilds from the `provider` field and does not trust an old id prefix                                       |
-| Interface                | One provider page. Each provider expands its models in the row                                                             |
-| Tracking                 | A step event keeps the model id and adds `providerId`                                                                      |
+| Decision               | Outcome                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Data shape             | `providers[]`, with each model inside the `models[]` of its provider                                                   |
+| Model ref              | Settings, requests, events, subagents, and localStorage carry `{ providerId, modelId }`                                |
+| Provider identity      | A built-in preset or a custom provider. A preset supplies the protocols, API URLs, console URL, and key URL            |
+| Access config          | The provider holds `baseURL`, one `protocol`, `apiKey`, `apiKeyEnv`, and `headers`                                     |
+| Protocols              | `chat-completions`, `responses`, `messages`, and `interactions`                                                        |
+| Protocol ownership     | One provider has one protocol. The same service with two protocols is two providers                                    |
+| Protocol display names | The UI shows `messages` as Anthropic and `interactions` as Gemini                                                      |
+| SDK selection          | The protocol selects the SDK. The provider does not store a preset kind                                                |
+| Preset shape           | A preset lists its supported protocols, its default protocol, and one default API URL for each protocol                |
+| Create flow            | Pick a preset, pick one supported protocol, and receive that protocol's API URL. The models use the provider protocol  |
+| Edit flow              | A preset matches any of its protocol URLs. A protocol change moves a default URL and keeps a custom URL                |
+| API URL normalization  | Trim the trailing slash. Remove the path that the selected protocol appends                                            |
+| Model list             | The request includes the protocol. Each protocol uses its list URL, auth header, response shape, and pager             |
+| Tool result media      | Responses and Anthropic Messages carry files in a tool result. Chat Completions and Gemini lift them to a user message |
+| Add a model            | Fetch models and select entries. Manual input remains the fallback when a service has no list endpoint                 |
+| Capability fields      | `limit.context`, `modalities`, and `reasoning` remain the only model metadata fields                                   |
+| Capability source      | Parse what the list response gives. The user enters the rest. Do not import models.dev                                 |
+| Gateway                | The gateway selects the SDK and auth from the resolved protocol                                                        |
+| `active`               | Applies to the provider and the model. An inactive provider or model cannot be selected or called                      |
+| `defaultModel`         | The initial value for a new session. A localStorage selection has priority                                             |
+| Old provider records   | A stored provider with an old protocol name is dropped. This change does not migrate it                                |
+| Interface              | One provider page. The create and edit dialogs keep connection and model choice together                               |
 
 ## Data structure
 
 ```ts
-type ModelProtocol = "openai-chat" | "openai-responses";
+type ModelProtocol =
+  | "chat-completions"
+  | "responses"
+  | "messages"
+  | "interactions";
 
 /** The reference that identifies one callable model. */
 type ModelRef = { providerId: string; modelId: string };
@@ -43,18 +49,30 @@ type Provider = {
   protocol: ModelProtocol;
   baseURL: string;
   apiKey: string;
+  apiKeyEnv?: string;
   headers?: Record<string, string>;
   active: boolean;
   models: ProviderModel[];
 };
 
+type ProviderPreset = {
+  id: string;
+  name: string;
+  icon: string;
+  protocols: { protocol: ModelProtocol; baseURL: string }[];
+  defaultProtocol: ModelProtocol;
+  website: string;
+  keysURL: string;
+  headers?: Record<string, string>;
+};
+
 type ProviderModel = {
-  id: string; // model id: the upstream identifies the model with it, and it may contain "/"
+  id: string; // the upstream identifies the model with it, and it can contain "/"
   name: string;
   active: boolean;
-  reasoning: boolean;
-  modalities: { input: Modality[]; output: Modality[] };
-  limit: { context: number };
+  reasoning?: boolean;
+  modalities?: { input: Modality[]; output: Modality[] };
+  limit?: { context: number };
 };
 ```
 
@@ -62,70 +80,115 @@ type ProviderModel = {
 keeps a `/` in its model id (`anthropic/claude-x`), so a join is ambiguous. Where settings
 index by model, a nested record replaces the joined string.
 
-## Old settings normalization
+## Settings normalization
 
 `user.settings` is one JSON value in the `dict` table, and the code reads it through the
-schema. Each entry of the old `models[]` carries its own `provider`, `apiUrl`, and `apiKey`.
+schema.
 
-- If `providers` exists, the code uses it and ignores the old `models`.
-- Otherwise the code groups the old records by `(provider, apiUrl, apiKey)`, and each group
-  becomes one provider.
-- The code makes the provider id from a slug of the name, and it adds a number on a repeat.
-- The model id comes from the `model` field of the old record, not from the prefix of the old
-  id. `local.db` holds drift such as `Maas/ling-3.0-flash-sante` with `provider = "AntGroup"`.
-- The old `defaultModel` is a string, so the code splits it at the first `/` and then validates
-  it. If validation fails, the value becomes `null`.
+- The schema accepts only the four current protocol names. A provider with an old name is
+  dropped on read, and model refs that point to it become `null`. The code does not migrate
+  old protocol names.
+- The older pre-provider `models[]` shape still follows its existing normalization path.
+  Those records had no protocol, so each group becomes a `chat-completions` provider.
+- `normalizeBaseURL` trims the trailing slash and removes the path of the selected protocol:
+  `/chat/completions`, `/responses`, `/messages`, or `/interactions`.
+- Normalization is pure and idempotent. It runs at read time only.
 
-Normalization is a pure function, and it is idempotent. It runs at read time only. The code
-writes the database only at the next save by the user.
-
-## Protocol
-
-The code has two adapter paths. Both paths only convert the protocol, and neither caches a
-model object.
+## Protocols
 
 | Protocol           | Dependency                  | Request path                    |
 | ------------------ | --------------------------- | ------------------------------- |
-| `openai-chat`      | `@ai-sdk/openai-compatible` | `baseURL` + `/chat/completions` |
-| `openai-responses` | `@ai-sdk/openai`            | `baseURL` + `/responses`        |
+| `chat-completions` | `@ai-sdk/openai-compatible` | `baseURL` + `/chat/completions` |
+| `responses`        | `@ai-sdk/openai`            | `baseURL` + `/responses`        |
+| `messages`         | `@ai-sdk/anthropic`         | `baseURL` + `/messages`         |
+| `interactions`     | `@ai-sdk/google`            | `baseURL` + `/interactions`     |
 
-The OpenCode gateway requires extra request headers. The gateway returns 400 for a request
-without `x-opencode-session`. When the target host is `opencode.ai` or one of its
-subdomains, the gateway adds the full header set. That set includes a session header that
-the code derives from the session id. The version number comes from a constant, and a custom
-header of the provider can override it.
+The gateway maps a protocol to its SDK factory. It keeps the same stream and generate options
+for every protocol. The OpenCode gateway adds its request headers when the host is
+`opencode.ai` or one of its subdomains. A provider header can override those defaults.
 
-## Modules
-
-| Path                                                         | Responsibility                                             |
-| ------------------------------------------------------------ | ---------------------------------------------------------- |
-| `packages/shared/src/model.ts`                               | `ModelRef`, `ModelProtocol`, and `PROVIDER_PRESETS`        |
-| `packages/server/src/routers/settings/settings.schema.ts`    | The provider and model schema, and the settings shape      |
-| `packages/server/src/routers/settings/settings.normalize.ts` | Old settings normalization and API URL normalization       |
-| `packages/server/src/routers/settings/settings.service.ts`   | Read and write settings, and find a model by its ref       |
-| `packages/server/src/routers/settings/model-list.ts`         | Fetch and parse `/models`                                  |
-| `packages/server/src/session/host-assembly.ts`               | Resolve a provider config to a gateway target              |
-| `packages/agent/src/model/gateway.ts`                        | The adapters of the two protocols and the OpenCode headers |
-| `packages/ui/src/blocks/settings/provider-settings.tsx`      | The provider page                                          |
+Anthropic uses the `messages` method of the Anthropic provider. Gemini uses the `interactions`
+method of the Google provider. The older Gemini `generateContent` protocol is out of scope.
 
 ## Presets
 
-| Provider        | API URL                                                   | Default protocol |
-| --------------- | --------------------------------------------------------- | ---------------- |
-| OpenRouter      | `https://openrouter.ai/api/v1`                            | chat             |
-| OpenCode Zen    | `https://opencode.ai/zen/v1`                              | chat             |
-| OpenCode Go     | `https://opencode.ai/zen/go/v1`                           | chat             |
-| DeepSeek        | `https://api.deepseek.com/v1`                             | chat             |
-| OpenAI          | `https://api.openai.com/v1`                               | responses        |
-| Google Gemini   | `https://generativelanguage.googleapis.com/v1beta/openai` | chat             |
-| 智谱            | `https://open.bigmodel.cn/api/paas/v4`                    | chat             |
-| Kimi            | `https://api.moonshot.cn/v1`                              | chat             |
-| 火山方舟        | `https://ark.cn-beijing.volces.com/api/v3`                | chat             |
-| 腾讯云 TokenHub | `https://tokenhub.tencentmaas.com/v1`                     | chat             |
+A preset describes a service, not a model maker. The create dialog first selects a preset,
+then one protocol from the protocols that the preset supports. The default API URL comes from
+the selected protocol. Changing the protocol on a new provider moves the URL to that protocol's
+default. Changing the protocol on a saved provider moves the URL only when the current URL is
+still the previous protocol's preset default. A custom URL stays custom.
+
+| Service         | Supported protocols                         | Default protocol   | Default API URL per protocol                                                                       |
+| --------------- | ------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| OpenRouter      | `chat-completions`, `responses`, `messages` | `chat-completions` | All: `https://openrouter.ai/api/v1`                                                                |
+| OpenCode Zen    | `chat-completions`                          | `chat-completions` | `https://opencode.ai/zen/v1`                                                                       |
+| OpenCode Go     | `chat-completions`                          | `chat-completions` | `https://opencode.ai/zen/go/v1`                                                                    |
+| DeepSeek        | `chat-completions`, `responses`, `messages` | `chat-completions` | Chat and Responses: `https://api.deepseek.com`; Anthropic: `https://api.deepseek.com/anthropic/v1` |
+| OpenAI          | `responses`, `chat-completions`             | `responses`        | Both: `https://api.openai.com/v1`                                                                  |
+| Google Gemini   | `interactions`                              | `interactions`     | `https://generativelanguage.googleapis.com/v1beta`                                                 |
+| Anthropic       | `messages`                                  | `messages`         | `https://api.anthropic.com/v1`                                                                     |
+| 智谱 AI         | `chat-completions`                          | `chat-completions` | `https://open.bigmodel.cn/api/paas/v4`                                                             |
+| Kimi            | `chat-completions`                          | `chat-completions` | `https://api.moonshot.cn/v1`                                                                       |
+| 火山方舟        | `chat-completions`                          | `chat-completions` | `https://ark.cn-beijing.volces.com/api/v3`                                                         |
+| 腾讯云 TokenHub | `chat-completions`                          | `chat-completions` | `https://tokenhub.tencentmaas.com/v1`                                                              |
+
+OpenRouter accepts the same API URL for all three protocols. To use two OpenRouter protocols
+at the same time, configure two providers with the same key and URL and different protocols.
+Gemini models are available through OpenRouter with the OpenRouter preset, not the Google
+Gemini preset.
+
+## Model list
+
+The model list request includes the protocol. An explicit provider header takes priority over
+the default auth header with the same name.
+
+| Protocol           | List request                         | Default auth header           |
+| ------------------ | ------------------------------------ | ----------------------------- |
+| `chat-completions` | `GET {baseURL}/models`               | `Authorization: Bearer {key}` |
+| `responses`        | `GET {baseURL}/models`               | `Authorization: Bearer {key}` |
+| `messages`         | `GET {baseURL}/models?limit=1000`    | `x-api-key: {key}`            |
+| `interactions`     | `GET {baseURL}/models?pageSize=1000` | `x-goog-api-key: {key}`       |
+
+- Anthropic uses `anthropic-version: 2023-06-01` and follows `has_more` with `after_id`.
+- Gemini follows `nextPageToken` with `pageToken`. It strips the `models/` prefix from a model
+  id, uses `displayName` as the name, and reads `inputTokenLimit` and modality fields.
+- DeepSeek publishes no `/models` path under its Anthropic prefix. Refresh fails there, and
+  manual model entry still works.
+- The request has a 15 second limit and a cap of ten pages.
+
+## Tool result media
+
+| Protocol           | Tool result file                              |
+| ------------------ | --------------------------------------------- |
+| `responses`        | Stays in the tool result                      |
+| `messages`         | Stays in the tool result                      |
+| `chat-completions` | Moves to a user message after the tool result |
+| `interactions`     | Moves to a user message after the tool result |
+
+The Gemini Interactions tool result accepts images only. Moving every file keeps images and
+PDFs available to the model. The move is a request rule only. The stored history keeps the
+file in its tool result.
+
+## Modules
+
+| Path                                                         | Responsibility                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `packages/shared/src/model.ts`                               | `ModelProtocol`, protocol paths, preset endpoints, and presets      |
+| `packages/server/src/routers/settings/settings.schema.ts`    | The provider and model schema, and the settings shape               |
+| `packages/server/src/routers/settings/settings.normalize.ts` | Old settings normalization and API URL normalization                |
+| `packages/server/src/routers/settings/settings.service.ts`   | Read and write settings, and find a model by its ref                |
+| `packages/server/src/routers/settings/settings.router.ts`    | Settings RPC input, including the protocol for a model list request |
+| `packages/server/src/routers/settings/model-list.ts`         | Protocol-aware model list fetch and response parsing                |
+| `packages/server/src/session/host-assembly.ts`               | Resolve a provider config to a gateway target                       |
+| `packages/agent/src/model/gateway.ts`                        | The SDK factory per protocol and the OpenCode headers               |
+| `packages/agent/src/model/tool-result-media.ts`              | Move tool result files when a protocol cannot carry them            |
+| `packages/ui/src/blocks/settings/provider-settings.tsx`      | The provider list, create dialog, edit dialog, and model editor     |
+| `packages/ui/src/blocks/settings/provider-preset-select.tsx` | The preset picker and its API URL search                            |
 
 ## Out of scope
 
-- The Anthropic Messages protocol. No provider in the list uses only that protocol.
-- The models.dev catalogue. It brings an external catalogue, a cache, and a snapshot, so it is
-  a separate subsystem.
-- The path rewrite and the tool disguise of the free OpenCode models.
+- The older Gemini `generateContent` protocol. The Google Gemini preset targets Interactions.
+- Google Vertex and AWS Bedrock presets. They need other auth flows or protocol support.
+- The models.dev catalogue and any imported model metadata.
+- A migration from the old provider protocol names.
+- A per-model protocol, automatic protocol fallback, or automatic protocol switching.

@@ -159,7 +159,7 @@ const startScene = async (rules: Rule[] = RULES): Promise<Scene> => {
         id: TEST_MODEL.providerId,
         models: [{ active: true, id: TEST_MODEL.modelId, name: "Test" }],
         name: "Test",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
       },
     ],
   });

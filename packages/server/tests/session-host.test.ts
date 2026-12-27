@@ -28,7 +28,7 @@ function configuredModel(
     provider: {
       id: MODEL_REF.providerId,
       name: "Test",
-      protocol: "openai-chat",
+      protocol: "chat-completions",
       baseURL: "https://example.test/v1",
       apiKey: "test",
       active: true,
@@ -833,7 +833,7 @@ describe("session host", () => {
           {
             id: MODEL_REF.providerId,
             name: "Test",
-            protocol: "openai-chat",
+            protocol: "chat-completions",
             baseURL: "http://127.0.0.1:9/v1",
             apiKey: "test",
             active: true,

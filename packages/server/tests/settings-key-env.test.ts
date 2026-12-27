@@ -26,7 +26,7 @@ function providerRow(overrides: Record<string, unknown> = {}) {
   return {
     id: "env-provider",
     name: "Env",
-    protocol: "openai-chat" as const,
+    protocol: "chat-completions" as const,
     baseURL: "http://127.0.0.1:9/v1",
     apiKey: "",
     active: true,

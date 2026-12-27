@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  MODEL_PROTOCOLS,
+  MODEL_PROTOCOL_PATHS,
   modelSupportsReasoning,
+  normalizeProviderURL,
   PROVIDER_PRESETS,
+  providerPresetBaseURL,
+  providerPresetForURL,
   slugifyProviderId,
 } from "@workspace/shared/model";
 import type { ModelProtocol } from "@workspace/shared/model";
@@ -87,19 +92,12 @@ const MODALITY_KEYS = {
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
-/** SDK 追加在 API 地址后的路径：换协议时地址不变，只换这一截。 */
-const PROTOCOL_PATHS = {
-  "openai-chat": "/chat/completions",
-  "openai-responses": "/responses",
+const PROTOCOL_LABEL_KEYS = {
+  "chat-completions": "settings.provider.protocols.chat-completions",
+  responses: "settings.provider.protocols.responses",
+  messages: "settings.provider.protocols.messages",
+  interactions: "settings.provider.protocols.interactions",
 } as const satisfies Record<ModelProtocol, string>;
-
-const PROTOCOLS = [
-  { value: "openai-chat", label: "settings.provider.protocols.openai-chat" },
-  {
-    value: "openai-responses",
-    label: "settings.provider.protocols.openai-responses",
-  },
-] as const satisfies readonly { value: ModelProtocol; label: string }[];
 
 type Editor = { mode: "create" } | { mode: "edit"; providerId: string };
 
@@ -170,6 +168,7 @@ function revealNode(node: HTMLElement | null) {
 }
 
 function ProtocolPicker(props: {
+  options: readonly ModelProtocol[];
   value: ModelProtocol;
   onChange: (value: ModelProtocol) => void;
 }) {
@@ -185,13 +184,13 @@ function ProtocolPicker(props: {
       size="sm"
       value={props.value}
     >
-      {PROTOCOLS.map((option) => (
+      {props.options.map((protocol) => (
         <SegmentedControlItem
           className="flex-1"
-          key={option.value}
-          value={option.value}
+          key={protocol}
+          value={protocol}
         >
-          {t(option.label)}
+          {t(PROTOCOL_LABEL_KEYS[protocol])}
         </SegmentedControlItem>
       ))}
     </SegmentedControl>
@@ -325,6 +324,9 @@ export function ProviderSettings() {
                   </SettingItemTitle>
                   <SettingItemDescription>
                     <span className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 text-muted-foreground text-xs">
+                        {t(PROTOCOL_LABEL_KEYS[provider.protocol])}
+                      </span>
                       <span className="truncate text-muted-foreground text-xs">
                         {provider.baseURL}
                       </span>
@@ -426,7 +428,7 @@ function ProviderWorkbench(props: {
         }
       : {
           name: "",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: "",
           apiKey: "",
           headersText: "",
@@ -435,8 +437,7 @@ function ProviderWorkbench(props: {
         }
   );
   const [presetId, setPresetId] = useState<string | undefined>(
-    () =>
-      PROVIDER_PRESETS.find((entry) => entry.baseURL === provider?.baseURL)?.id
+    () => providerPresetForURL(provider?.baseURL ?? "")?.id
   );
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -459,6 +460,11 @@ function ProviderWorkbench(props: {
   const lastCount = useRef(draft.models.length);
 
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId);
+  const presetProtocols = preset?.protocols.map((entry) => entry.protocol);
+  const protocolOptions =
+    presetProtocols?.includes(draft.protocol) === true
+      ? presetProtocols
+      : MODEL_PROTOCOLS;
   const headerName = draft.name || provider?.name || "";
   const draftIcon = providerIconKey({
     name: headerName,
@@ -481,12 +487,13 @@ function ProviderWorkbench(props: {
   );
   const modelSource = useMemo(
     () => ({
+      protocol: draft.protocol,
       baseURL: draft.baseURL,
       apiKey: draft.apiKey,
       ...(keyEnv === undefined ? {} : { apiKeyEnv: keyEnv }),
       ...(headers === undefined ? {} : { headers }),
     }),
-    [draft.baseURL, draft.apiKey, keyEnv, headers]
+    [draft.baseURL, draft.apiKey, draft.protocol, keyEnv, headers]
   );
   const {
     modelList,
@@ -542,10 +549,32 @@ function ProviderWorkbench(props: {
     }
     patchConnection({
       name: next.name,
-      protocol: next.protocol,
-      baseURL: next.baseURL,
+      protocol: next.defaultProtocol,
+      baseURL: providerPresetBaseURL(next),
       headersText: stringifyHeaders(next.headers),
     });
+  };
+
+  const changeProtocol = (protocol: ModelProtocol) => {
+    let { baseURL } = draft;
+    if (preset) {
+      const nextURL = providerPresetBaseURL(preset, protocol);
+      if (nextURL.length > 0) {
+        if (provider === undefined) {
+          baseURL = nextURL;
+        } else {
+          const previousURL = providerPresetBaseURL(preset, draft.protocol);
+          if (
+            previousURL.length > 0 &&
+            normalizeProviderURL(draft.baseURL) ===
+              normalizeProviderURL(previousURL)
+          ) {
+            baseURL = nextURL;
+          }
+        }
+      }
+    }
+    patchConnection({ baseURL, protocol });
   };
 
   const patchModel = (id: string, values: Partial<ProviderModelRow>) => {
@@ -728,7 +757,7 @@ function ProviderWorkbench(props: {
                     />
                     <InputGroupAddon align="inline-end">
                       <InputGroupText className="font-mono text-xs">
-                        {PROTOCOL_PATHS[draft.protocol]}
+                        {MODEL_PROTOCOL_PATHS[draft.protocol]}
                       </InputGroupText>
                     </InputGroupAddon>
                   </InputGroup>
@@ -739,9 +768,15 @@ function ProviderWorkbench(props: {
                     {t("settings.provider.protocol")}
                   </span>
                   <ProtocolPicker
-                    onChange={(protocol) => patchConnection({ protocol })}
+                    onChange={changeProtocol}
+                    options={protocolOptions}
                     value={draft.protocol}
                   />
+                  {provider ? (
+                    <p className="mt-1.5 text-muted-foreground text-xs">
+                      {t("settings.provider.protocolScope")}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div>

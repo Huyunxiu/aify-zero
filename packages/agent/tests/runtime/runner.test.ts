@@ -1292,7 +1292,7 @@ describe("AgentRunner", () => {
         resolveModel: (ref) => ({
           ref,
           name: "test-provider",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL,
           apiKey: "test-key",
         }),
@@ -1699,7 +1699,7 @@ describe("AgentRunner.stop and AgentRunner.delete", () => {
         resolveModel: (ref) => ({
           ref,
           name: "test-provider",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL,
           apiKey: "test-key",
         }),

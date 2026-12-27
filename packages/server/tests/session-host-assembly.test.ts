@@ -98,7 +98,7 @@ describe("session host assembly", () => {
         {
           id: "test-provider",
           name: "Test",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: "https://provider.test/v1",
           apiKey: "stored-key",
           headers: { "X-Trace": "on" },
@@ -124,7 +124,7 @@ describe("session host assembly", () => {
         {
           id: "env-provider",
           name: "Env",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: "https://env.test/v1",
           apiKey: "",
           apiKeyEnv: PROVIDER_KEY_ENV,
@@ -134,7 +134,7 @@ describe("session host assembly", () => {
         {
           id: "off-provider",
           name: "Off",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: "https://off.test/v1",
           apiKey: "off-key",
           active: false,
@@ -167,7 +167,7 @@ describe("session host assembly", () => {
       expect(host.resolveModel(MAIN_MODEL)).toMatchObject({
         ref: MAIN_MODEL,
         name: "test-provider",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
         baseURL: "https://provider.test/v1",
         apiKey: "stored-key",
         headers: { "X-Trace": "on" },
@@ -324,7 +324,7 @@ describe("session host assembly", () => {
         resolveModel: {
           ref: MAIN_MODEL,
           name: "test-provider",
-          protocol: "openai-chat",
+          protocol: "chat-completions",
           baseURL: "https://provider.test/v1",
           apiKey: "stored-key",
           headers: { "X-Trace": "on" },
@@ -930,7 +930,7 @@ describe("session host assembly", () => {
             {
               id: "test-provider",
               name: "Test",
-              protocol: "openai-chat",
+              protocol: "chat-completions",
               baseURL: "https://provider.test/v1",
               apiKey: "stored-key",
               active: true,

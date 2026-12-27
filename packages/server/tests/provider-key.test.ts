@@ -20,7 +20,7 @@ function row(overrides: Record<string, unknown>) {
   return {
     id: "p",
     name: "P",
-    protocol: "openai-chat",
+    protocol: "chat-completions",
     baseURL: "https://example.test/v1",
     apiKey: "stored-key",
     active: true,
@@ -33,7 +33,7 @@ function provider(overrides: Partial<Provider> = {}): Provider {
   return {
     id: "test",
     name: "Test",
-    protocol: "openai-chat",
+    protocol: "chat-completions",
     baseURL: "https://example.test/v1",
     apiKey: "stored-key",
     active: true,

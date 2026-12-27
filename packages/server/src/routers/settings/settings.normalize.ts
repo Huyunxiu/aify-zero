@@ -1,5 +1,8 @@
 import { isTimeZone } from "@workspace/agent";
-import { slugifyProviderId } from "@workspace/shared/model";
+import {
+  MODEL_PROTOCOL_PATHS,
+  slugifyProviderId,
+} from "@workspace/shared/model";
 import type { ModelProtocol } from "@workspace/shared/model";
 import { normalizeShortcutOverrides } from "@workspace/shared/shortcut";
 import z from "zod";
@@ -25,9 +28,6 @@ const legacyAiModelSchema = z.object({
   limit: z.object({ context: z.number() }).optional(),
 });
 
-const LEGACY_RESPONSE_SUFFIX = "/responses";
-const LEGACY_CHAT_SUFFIX = "/chat/completions";
-
 /**
  * 把用户粘进来的地址收敛成 API 地址。
  *
@@ -45,10 +45,7 @@ export function normalizeBaseURL(
   const withScheme = /^https?:\/\//i.test(trimmed)
     ? trimmed
     : `https://${trimmed}`;
-  const suffix =
-    protocol === "openai-responses"
-      ? LEGACY_RESPONSE_SUFFIX
-      : LEGACY_CHAT_SUFFIX;
+  const suffix = MODEL_PROTOCOL_PATHS[protocol];
   return withScheme.endsWith(suffix)
     ? withScheme.slice(0, -suffix.length)
     : withScheme;
@@ -94,7 +91,7 @@ function providersFromLegacyModels(models: unknown): Provider[] {
     }
     const entry = parsed.data;
     const key = [entry.provider, entry.apiUrl, entry.apiKey].join("\u0000");
-    const baseURL = normalizeBaseURL(entry.apiUrl, "openai-chat");
+    const baseURL = normalizeBaseURL(entry.apiUrl, "chat-completions");
     // Legacy rows have no explicit capabilities. Keep the old import defaults
     // so imported models keep the behavior they had before these fields.
     const model = {
@@ -128,7 +125,7 @@ function providersFromLegacyModels(models: unknown): Provider[] {
   return [...groups.values()].map((group) => ({
     id: uniqueId(slugifyProviderId(group.name), taken),
     name: group.name,
-    protocol: "openai-chat" as const,
+    protocol: "chat-completions" as const,
     baseURL: group.apiUrl,
     apiKey: group.apiKey,
     active: true,

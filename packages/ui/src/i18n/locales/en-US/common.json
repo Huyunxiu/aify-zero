@@ -131,9 +131,12 @@
       "custom": "Custom",
       "protocol": "Protocol",
       "protocols": {
-        "openai-chat": "Chat Completions",
-        "openai-responses": "Responses"
+        "chat-completions": "Chat Completions",
+        "responses": "Responses",
+        "messages": "Anthropic",
+        "interactions": "Gemini"
       },
+      "protocolScope": "Every model under this provider uses this protocol.",
       "baseURL": "API URL",
       "apiKey": "API key",
       "getKey": "Get a key",

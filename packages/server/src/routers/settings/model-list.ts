@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { withOpencodeHeaders } from "@workspace/agent/providers";
+import type { ModelProtocol } from "@workspace/shared/model";
 
 import { readProviderKey } from "./provider-key";
 import type { ModalityName } from "./settings.schema";
@@ -15,6 +16,8 @@ export interface ListedModel {
 }
 
 export interface FetchModelListInput {
+  /** The protocol of the provider. Each protocol has its own list endpoint and auth. */
+  protocol: ModelProtocol;
   baseURL: string;
   /** The key itself; empty when a variable is named instead. */
   apiKey?: string;
@@ -42,6 +45,10 @@ const KNOWN_MODALITIES = new Set<ModalityName>([
   "pdf",
 ]);
 
+const ANTHROPIC_VERSION = "2023-06-01";
+const MODEL_LIST_PAGE_SIZE = 1000;
+const MAX_MODEL_LIST_PAGES = 10;
+
 /**
  * 模态的写法有两种：直接的五个名字，或者 MIME 类型。
  *
@@ -52,10 +59,11 @@ function toModality(value: unknown): ModalityName | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
-  if (value === "application/pdf") {
+  const normalized = value.toLowerCase();
+  if (normalized === "application/pdf") {
     return "pdf";
   }
-  const [family] = value.split("/");
+  const [family] = normalized.split("/");
   return family && KNOWN_MODALITIES.has(family as ModalityName)
     ? (family as ModalityName)
     : undefined;
@@ -89,17 +97,135 @@ function firstString(...candidates: unknown[]): string | undefined {
   return undefined;
 }
 
+function pagedModelListURL(
+  baseURL: string,
+  sizeParameter: string,
+  cursorParameter: string,
+  cursor?: string
+): string {
+  const query = new URLSearchParams({
+    [sizeParameter]: String(MODEL_LIST_PAGE_SIZE),
+  });
+  if (cursor !== undefined) {
+    query.set(cursorParameter, cursor);
+  }
+  return `${baseURL}/models?${query.toString()}`;
+}
+
+function unwrap(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    for (const key of ["data", "models", "items"]) {
+      if (Array.isArray(record[key])) {
+        return record[key] as unknown[];
+      }
+    }
+  }
+  return [];
+}
+
+function hasHeader(headers: Record<string, string>, name: string): boolean {
+  const wanted = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.toLowerCase() === wanted);
+}
+
+function recordField(payload: unknown): Record<string, unknown> | undefined {
+  return payload && typeof payload === "object"
+    ? (payload as Record<string, unknown>)
+    : undefined;
+}
+
+function lastIdCursor(payload: unknown): string | undefined {
+  const record = recordField(payload);
+  return record?.has_more === true &&
+    typeof record.last_id === "string" &&
+    record.last_id.length > 0
+    ? record.last_id
+    : undefined;
+}
+
+function pageTokenCursor(payload: unknown): string | undefined {
+  const record = recordField(payload);
+  return typeof record?.nextPageToken === "string" &&
+    record.nextPageToken.length > 0
+    ? record.nextPageToken
+    : undefined;
+}
+
+function genericModelName(item: Record<string, unknown>, id: string): string {
+  return firstString(item.name, item.display_name, item.displayName, id) ?? id;
+}
+
+function interactionsModelName(
+  item: Record<string, unknown>,
+  id: string
+): string {
+  return firstString(item.displayName, item.display_name, id) ?? id;
+}
+
+interface ModelListProtocol {
+  readonly authHeader: string;
+  readonly authPrefix: string;
+  readonly extraHeaders?: Readonly<Record<string, string>>;
+  requestURL(baseURL: string, cursor?: string): string;
+  nextCursor(payload: unknown): string | undefined;
+  modelId(rawId: string): string;
+  modelName(item: Record<string, unknown>, id: string): string;
+}
+
+const BEARER_MODEL_LIST = {
+  authHeader: "Authorization",
+  authPrefix: "Bearer ",
+  requestURL: (baseURL: string) => `${baseURL}/models`,
+  nextCursor: () => undefined,
+  modelId: (rawId: string) => rawId,
+  modelName: genericModelName,
+} satisfies ModelListProtocol;
+
+const MODEL_LIST_PROTOCOLS: Record<ModelProtocol, ModelListProtocol> = {
+  "chat-completions": BEARER_MODEL_LIST,
+  responses: BEARER_MODEL_LIST,
+  messages: {
+    authHeader: "x-api-key",
+    authPrefix: "",
+    extraHeaders: { "anthropic-version": ANTHROPIC_VERSION },
+    requestURL: (baseURL, cursor) =>
+      pagedModelListURL(baseURL, "limit", "after_id", cursor),
+    nextCursor: lastIdCursor,
+    modelId: (rawId) => rawId,
+    modelName: genericModelName,
+  },
+  interactions: {
+    authHeader: "x-goog-api-key",
+    authPrefix: "",
+    requestURL: (baseURL, cursor) =>
+      pagedModelListURL(baseURL, "pageSize", "pageToken", cursor),
+    nextCursor: pageTokenCursor,
+    modelId: (rawId) =>
+      rawId.startsWith("models/") ? rawId.slice("models/".length) : rawId,
+    modelName: interactionsModelName,
+  },
+};
+
 /** 供应商之间的差别就在这里：同样是 `/models`，字段名各不相同。 */
-function toListedModel(raw: unknown): ListedModel | undefined {
+function toListedModel(
+  raw: unknown,
+  protocol: ModelProtocol
+): ListedModel | undefined {
   if (!raw || typeof raw !== "object") {
     return undefined;
   }
   const item = raw as Record<string, unknown>;
   // 有的服务商把模型名放在 id，有的放在 name。
-  const id = firstString(item.id, item.model, item.name);
-  if (!id) {
+  const rawId = firstString(item.id, item.model, item.name);
+  if (!rawId) {
     return undefined;
   }
+  const list = MODEL_LIST_PROTOCOLS[protocol];
+  const id = list.modelId(rawId);
   const architecture =
     item.architecture && typeof item.architecture === "object"
       ? (item.architecture as Record<string, unknown>)
@@ -117,42 +243,72 @@ function toListedModel(raw: unknown): ListedModel | undefined {
     item.context_length,
     item.context_window,
     item.max_context_length,
+    item.inputTokenLimit,
+    item.input_token_limit,
     limit.context,
     topProvider.context_length
   );
   const input = modalityList(
     item.input_modalities ??
+      item.inputModalities ??
       architecture.input_modalities ??
       (item.modalities as Record<string, unknown> | undefined)?.input
   );
   const output = modalityList(
     item.output_modalities ??
+      item.outputModalities ??
       architecture.output_modalities ??
       (item.modalities as Record<string, unknown> | undefined)?.output
   );
 
   return {
     id,
-    name: firstString(item.name, item.display_name, id) ?? id,
+    name: list.modelName(item, id),
     ...(context === undefined ? {} : { context }),
     ...(input === undefined ? {} : { input }),
     ...(output === undefined ? {} : { output }),
   };
 }
 
-function unwrap(payload: unknown): unknown[] {
-  if (Array.isArray(payload)) {
-    return payload;
+function addProtocolHeaders(
+  headers: Record<string, string>,
+  protocol: ModelProtocol,
+  key: string
+): void {
+  const list = MODEL_LIST_PROTOCOLS[protocol];
+  if (key && !hasHeader(headers, list.authHeader)) {
+    headers[list.authHeader] = `${list.authPrefix}${key}`;
   }
-  if (payload && typeof payload === "object") {
-    const record = payload as Record<string, unknown>;
-    for (const key of ["data", "models", "items"]) {
-      if (Array.isArray(record[key])) {
-        return record[key] as unknown[];
-      }
+  for (const [name, value] of Object.entries(list.extraHeaders ?? {})) {
+    if (!hasHeader(headers, name)) {
+      headers[name] = value;
     }
   }
-  return [];
+}
+
+async function requestPage(
+  url: string,
+  headers: Record<string, string>,
+  signal: AbortSignal
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, { headers, signal });
+  } catch (error) {
+    throw new ModelListError(
+      error instanceof Error ? error.message : "the request failed"
+    );
+  }
+
+  if (!response.ok) {
+    throw new ModelListError(`the provider answered ${response.status}`);
+  }
+
+  try {
+    return await response.json();
+  } catch {
+    throw new ModelListError("the answer is not JSON");
+  }
 }
 
 /**
@@ -177,10 +333,6 @@ export async function fetchModelList(
       headers: input.headers,
     }),
   };
-  // 用户显式配了 Authorization 就照他的来；密钥只是默认值。
-  const hasAuthorization = Object.keys(headers).some(
-    (name) => name.toLowerCase() === "authorization"
-  );
   // The form can name an environment variable; the value is put there by whoever runs
   // this process. Stop before the request when it is unreadable: an empty key only earns
   // a 401, and that answer tells nobody which variable to set.
@@ -191,35 +343,32 @@ export async function fetchModelList(
   if (!read.ok) {
     throw new ModelListError(`the environment variable ${read.env} is empty`);
   }
-  if (read.key && !hasAuthorization) {
-    headers.Authorization = `Bearer ${read.key}`;
-  }
+  addProtocolHeaders(headers, input.protocol, read.key);
 
-  let response: Response;
-  try {
-    response = await fetch(`${baseURL}/models`, {
+  const list = MODEL_LIST_PROTOCOLS[input.protocol];
+  const signal = AbortSignal.timeout(15_000);
+  const payloads: unknown[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_MODEL_LIST_PAGES; page += 1) {
+    const payload = await requestPage(
+      list.requestURL(baseURL, cursor),
       headers,
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (error) {
-    throw new ModelListError(
-      error instanceof Error ? error.message : "the request failed"
+      signal
     );
+    payloads.push(payload);
+
+    const next = list.nextCursor(payload);
+    if (next === undefined || seenCursors.has(next)) {
+      break;
+    }
+    seenCursors.add(next);
+    cursor = next;
   }
 
-  if (!response.ok) {
-    throw new ModelListError(`the provider answered ${response.status}`);
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new ModelListError("the answer is not JSON");
-  }
-
-  const models = unwrap(payload)
-    .map(toListedModel)
+  const models = payloads
+    .flatMap(unwrap)
+    .map((raw) => toListedModel(raw, input.protocol))
     .filter((model): model is ListedModel => model !== undefined)
     .toSorted((left, right) => left.id.localeCompare(right.id));
 

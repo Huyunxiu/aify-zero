@@ -30,7 +30,7 @@ export interface ModelRoute {
  * gateway cannot build a model for it.
  */
 const NARROWEST_ROUTE: ModelRoute = {
-  protocol: "openai-chat",
+  protocol: "chat-completions",
   inputKinds: TEXT_ONLY_INPUT_KINDS,
 };
 

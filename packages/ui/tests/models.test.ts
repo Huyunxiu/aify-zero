@@ -11,7 +11,7 @@ describe(flattenModels, () => {
         id: "provider",
         models: [{ active: true, id: "model", name: "Model" }],
         name: "Provider",
-        protocol: "openai-chat",
+        protocol: "chat-completions",
       },
     ]);
 
@@ -44,7 +44,7 @@ describe(flattenModels, () => {
           },
         ],
         name: "Provider",
-        protocol: "openai-responses",
+        protocol: "responses",
       },
     ]);
 
