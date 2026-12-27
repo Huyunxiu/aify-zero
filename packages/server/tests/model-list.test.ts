@@ -207,6 +207,239 @@ describe("供应商模型列表", () => {
     ]);
   });
 
+  test("keeps only models that declare the selected protocol in native_endpoints", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        respond({
+          data: [
+            {
+              id: "all",
+              name: "All",
+              native_endpoints: [
+                "/v1/chat/completions",
+                "/v1/responses",
+                "/v1/messages",
+              ],
+            },
+            {
+              id: "responses-only",
+              name: "Responses only",
+              native_endpoints: ["/v1/responses"],
+            },
+            {
+              id: "messages-only",
+              name: "Messages only",
+              native_endpoints: ["/v1/messages"],
+            },
+            { id: "unknown", name: "Unknown" },
+          ],
+        })
+      )
+    );
+
+    const chat = await fetchModelList({
+      baseURL: "https://x.test/v1",
+      protocol: "chat-completions",
+      apiKey: "k",
+    });
+    const responses = await fetchModelList({
+      baseURL: "https://x.test/v1",
+      protocol: "responses",
+      apiKey: "k",
+    });
+    const messages = await fetchModelList({
+      baseURL: "https://x.test/v1",
+      protocol: "messages",
+      apiKey: "k",
+    });
+
+    expect(chat.map((model) => model.id)).toStrictEqual(["all", "unknown"]);
+    expect(responses.map((model) => model.id)).toStrictEqual([
+      "all",
+      "responses-only",
+      "unknown",
+    ]);
+    expect(messages.map((model) => model.id)).toStrictEqual([
+      "all",
+      "messages-only",
+      "unknown",
+    ]);
+  });
+
+  test("reads OpenRouter endpoints and drops models without the selected protocol", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        respond({
+          data: [
+            {
+              id: "openrouter-chat",
+              name: "OpenRouter chat",
+              endpoints: ["/api/v1/chat/completions", "/api/v1/messages"],
+            },
+            {
+              id: "openrouter-responses",
+              name: "OpenRouter responses",
+              endpoints: ["/api/v1/responses"],
+            },
+            {
+              id: "openrouter-batch",
+              name: "OpenRouter batch",
+              endpoints: ["/api/v1/batches"],
+            },
+            {
+              id: "openrouter-legacy",
+              name: "OpenRouter legacy",
+              endpoints: ["/api/v1/completions"],
+            },
+          ],
+        })
+      )
+    );
+
+    const chat = await fetchModelList({
+      baseURL: "https://openrouter.ai/api/v1",
+      protocol: "chat-completions",
+      apiKey: "k",
+    });
+    const responses = await fetchModelList({
+      baseURL: "https://openrouter.ai/api/v1",
+      protocol: "responses",
+      apiKey: "k",
+    });
+
+    expect(chat.map((model) => model.id)).toStrictEqual(["openrouter-chat"]);
+    expect(responses.map((model) => model.id)).toStrictEqual([
+      "openrouter-responses",
+    ]);
+  });
+
+  test("reads OpenCode api keys, model types, and nested reasoning", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        respond({
+          data: [
+            {
+              id: "chat-only",
+              name: "Chat only",
+              type: "chat",
+              api: { "chat-completions": { base_url: "https://x.test/v1" } },
+              capabilities: {
+                reasoning: { supported: true, effort: ["high"] },
+              },
+              limit: { context: 1_000_000 },
+            },
+            {
+              id: "both",
+              name: "Both",
+              type: "chat",
+              api: {
+                "chat-completions": { base_url: "https://x.test/v1" },
+                messages: { base_url: "https://x.test/anthropic" },
+              },
+            },
+            {
+              id: "responses-only",
+              name: "Responses only",
+              type: "chat",
+              api: { responses: { base_url: "https://x.test/v1" } },
+              capabilities: { reasoning: { supported: false } },
+              supported_parameters: ["reasoning"],
+            },
+            {
+              id: "embedding",
+              name: "Embedding",
+              type: "embedding",
+              api: { "chat-completions": { base_url: "https://x.test/v1" } },
+            },
+            {
+              id: "decision",
+              name: "Decision",
+              type: "decision",
+              api: { "chat-completions": { base_url: "https://x.test/v1" } },
+            },
+            {
+              id: "gemini",
+              displayName: "Gemini",
+              type: "chat",
+              api: {
+                "generate-content": { base_url: "https://x.test/google" },
+                interactions: { base_url: "https://x.test/google" },
+              },
+              capabilities: { reasoning: { supported: true } },
+            },
+          ],
+        })
+      )
+    );
+
+    await expect(
+      fetchModelList({
+        baseURL: "https://x.test/v1",
+        protocol: "chat-completions",
+        apiKey: "k",
+      })
+    ).resolves.toStrictEqual([
+      { id: "both", name: "Both" },
+      {
+        id: "chat-only",
+        name: "Chat only",
+        context: 1_000_000,
+        reasoning: true,
+      },
+    ]);
+    await expect(
+      fetchModelList({
+        baseURL: "https://x.test/v1",
+        protocol: "responses",
+        apiKey: "k",
+      })
+    ).resolves.toStrictEqual([
+      {
+        id: "responses-only",
+        name: "Responses only",
+        reasoning: false,
+      },
+    ]);
+    await expect(
+      fetchModelList({
+        baseURL: "https://x.test/v1beta",
+        protocol: "interactions",
+        apiKey: "k",
+      })
+    ).resolves.toStrictEqual([
+      { id: "gemini", name: "Gemini", reasoning: true },
+    ]);
+  });
+
+  test("reports when no model supports the selected protocol", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        respond({
+          data: [
+            {
+              id: "embedding",
+              name: "Embedding",
+              type: "embedding",
+              api: { "chat-completions": { base_url: "https://x.test/v1" } },
+            },
+          ],
+        })
+      )
+    );
+
+    await expect(
+      fetchModelList({
+        baseURL: "https://x.test/v1",
+        protocol: "chat-completions",
+        apiKey: "k",
+      })
+    ).rejects.toThrow("no models for this protocol");
+  });
+
   test("指名环境变量时，密钥来自环境", async () => {
     let sent: Record<string, string> | undefined;
     const fetchMock = vi.fn<

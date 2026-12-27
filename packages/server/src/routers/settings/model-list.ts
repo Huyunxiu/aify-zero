@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { withOpencodeHeaders } from "@workspace/agent/providers";
+import { MODEL_PROTOCOLS } from "@workspace/shared/model";
 import type { ModelProtocol } from "@workspace/shared/model";
 
 import { readProviderKey } from "./provider-key";
@@ -49,6 +50,24 @@ const KNOWN_MODALITIES = new Set<ModalityName>([
 const ANTHROPIC_VERSION = "2023-06-01";
 const MODEL_LIST_PAGE_SIZE = 1000;
 const MAX_MODEL_LIST_PAGES = 10;
+const NON_CHAT_MODEL_TYPES = new Set([
+  "audio",
+  "decision",
+  "embedding",
+  "embeddings",
+  "image",
+  "images",
+  "live",
+  "moderation",
+  "realtime",
+  "rerank",
+  "reranking",
+  "speech",
+  "transcription",
+  "transcriptions",
+  "video",
+  "videos",
+]);
 
 /**
  * 模态的写法有两种：直接的五个名字，或者 MIME 类型。
@@ -98,13 +117,27 @@ function firstString(...candidates: unknown[]): string | undefined {
   return undefined;
 }
 
+function declaredBoolean(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const { supported } = value as Record<string, unknown>;
+    if (typeof supported === "boolean") {
+      return supported;
+    }
+  }
+  return undefined;
+}
+
 function reasoningCapability(
   item: Record<string, unknown>,
   capabilities: Record<string, unknown>
 ): boolean | undefined {
   for (const candidate of [item.reasoning, capabilities.reasoning]) {
-    if (typeof candidate === "boolean") {
-      return candidate;
+    const declared = declaredBoolean(candidate);
+    if (declared !== undefined) {
+      return declared;
     }
   }
   if (
@@ -118,6 +151,78 @@ function reasoningCapability(
   )
     ? true
     : undefined;
+}
+
+function endpointProtocol(endpoint: string): ModelProtocol | undefined {
+  const path = endpoint
+    .trim()
+    .replace(/[?#].*$/u, "")
+    .replace(/\/+$/u, "");
+  const parts = path.split("/").filter(Boolean);
+  const last = parts.at(-1);
+  if (parts.at(-2) === "chat" && last === "completions") {
+    return "chat-completions";
+  }
+  return last === "responses" || last === "messages" || last === "interactions"
+    ? last
+    : undefined;
+}
+
+function endpointProtocols(value: unknown): ModelProtocol[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const endpoints = value.filter(
+    (entry): entry is string =>
+      typeof entry === "string" && entry.trim().length > 0
+  );
+  if (endpoints.length === 0) {
+    return undefined;
+  }
+  const protocols: ModelProtocol[] = [];
+  for (const endpoint of endpoints) {
+    const protocol = endpointProtocol(endpoint);
+    if (protocol !== undefined) {
+      protocols.push(protocol);
+    }
+  }
+  return protocols;
+}
+
+function apiProtocols(value: unknown): ModelProtocol[] | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const keys = Object.keys(value);
+  if (keys.length === 0) {
+    return undefined;
+  }
+  return keys.filter((key): key is ModelProtocol =>
+    MODEL_PROTOCOLS.some((protocol) => protocol === key)
+  );
+}
+
+function declaredProtocols(
+  item: Record<string, unknown>
+): Set<ModelProtocol> | undefined {
+  const groups = [
+    endpointProtocols(item.native_endpoints),
+    endpointProtocols(item.endpoints),
+    apiProtocols(item.api),
+  ].filter((group): group is ModelProtocol[] => group !== undefined);
+  return groups.length === 0 ? undefined : new Set(groups.flat());
+}
+
+function supportsProtocol(
+  item: Record<string, unknown>,
+  protocol: ModelProtocol
+): boolean {
+  const type = typeof item.type === "string" ? item.type.toLowerCase() : "";
+  if (NON_CHAT_MODEL_TYPES.has(type)) {
+    return false;
+  }
+  const declared = declaredProtocols(item);
+  return declared === undefined || declared.has(protocol);
 }
 
 function pagedModelListURL(
@@ -242,6 +347,9 @@ function toListedModel(
     return undefined;
   }
   const item = raw as Record<string, unknown>;
+  if (!supportsProtocol(item, protocol)) {
+    return undefined;
+  }
   // 有的服务商把模型名放在 id，有的放在 name。
   const rawId = firstString(item.id, item.model, item.name);
   if (!rawId) {
@@ -396,14 +504,18 @@ export async function fetchModelList(
     cursor = next;
   }
 
-  const models = payloads
-    .flatMap(unwrap)
+  const items = payloads.flatMap(unwrap);
+  const models = items
     .map((raw) => toListedModel(raw, input.protocol))
     .filter((model): model is ListedModel => model !== undefined)
     .toSorted((left, right) => left.id.localeCompare(right.id));
 
   if (models.length === 0) {
-    throw new ModelListError("the list is empty");
+    throw new ModelListError(
+      items.length === 0
+        ? "the list is empty"
+        : "the list has no models for this protocol"
+    );
   }
   return models;
 }
