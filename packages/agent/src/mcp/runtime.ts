@@ -36,6 +36,7 @@ export type McpRuntimeMeta = {
   readonly canonicalId?: string;
   readonly installId?: string;
   readonly serverKey?: string;
+  readonly rootPath?: string;
   /** Runtime-only key identifying an in-process MCP transport owned by a Built-in Plugin. */
   readonly inProcessTransportKey?: string;
 };

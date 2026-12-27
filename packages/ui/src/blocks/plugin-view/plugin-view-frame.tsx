@@ -114,6 +114,10 @@ export function PluginViewFrame({
     clampInlineViewHeight(initialHeight ?? 320)
   );
   const [showRaw, setShowRaw] = React.useState(false);
+  const onMountStateRef = React.useRef(onMountState);
+  React.useLayoutEffect(() => {
+    onMountStateRef.current = onMountState;
+  });
 
   const isDesktopApp = React.useMemo(
     () => typeof window !== "undefined" && isAppUrl(window.location.href),
@@ -210,10 +214,14 @@ export function PluginViewFrame({
   }, [isDesktopApp, renderUrl]);
 
   React.useEffect(() => {
-    onMountState?.(true);
-    return () => onMountState?.(false);
-    // Release the active frame when the view unmounts.
-  }, [onMountState]);
+    // A frame is mounted only once it has a render URL. The initial effect
+    // cycle, including React's development replay, has no frame to own.
+    if (renderUrl === null) {
+      return;
+    }
+    onMountStateRef.current?.(true);
+    return () => onMountStateRef.current?.(false);
+  }, [renderUrl]);
 
   React.useEffect(() => {
     if (renderUrl !== null && !isDesktopApp) {

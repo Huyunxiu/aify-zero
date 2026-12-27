@@ -39,6 +39,7 @@ export interface BuildManagedRuntimeMcpServerInput {
   readonly credentialScope: McpCredentialScopeRef;
   /** Reuses `placeholder-engine` fingerprint when resolved; falls back to per-server config fingerprint. */
   readonly effectiveConfigFingerprint?: string;
+  readonly rootPath?: string;
 }
 
 /**
@@ -76,6 +77,7 @@ export function buildManagedRuntimeMcpServer(
       canonicalId: input.canonicalId,
       ...(input.isRepoLocal ? {} : { installId: input.serverOwnerId }),
       serverKey: input.serverKey,
+      ...(input.rootPath === undefined ? {} : { rootPath: input.rootPath }),
     },
   };
 }

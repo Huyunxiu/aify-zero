@@ -465,6 +465,7 @@ export function createSessionPluginResolver(
         const credentialScope = toCredentialScope(entry.activeScope, input);
         rootPathsByCanonical.set(entry.canonicalId, entry.rootPath);
 
+        const { rootPath } = entry;
         for (const spec of runtime.readyMcpServers) {
           const serverId = pluginMcpServerId(
             entry.serverOwnerId,
@@ -484,6 +485,7 @@ export function createSessionPluginResolver(
               transport: spec.transport,
               credentialScope,
               effectiveConfigFingerprint: runtime.effectiveConfigFingerprint,
+              rootPath,
             })
           );
         }
@@ -605,6 +607,7 @@ export function createSessionPluginResolver(
                 canonicalId: def.canonicalId,
                 installId,
                 serverKey,
+                rootPath: def.rootPath ?? def.dataDir,
                 inProcessTransportKey: transportKey,
               },
             });

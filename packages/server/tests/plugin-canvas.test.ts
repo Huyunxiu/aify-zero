@@ -652,26 +652,198 @@ describe("Plugin Canvas browser-facing security boundaries", () => {
       snapshotId: ref.snapshotId,
       bindingId: ref.bindingId!,
     })!;
-    expect(ticket.bindingAuthority).toContain(ref.bindingId!);
-    expect(
-      service.createRenderTicket({
-        sessionId: "s1",
-        canonicalId: ref.canonicalId,
-        viewId: ref.viewId,
-        snapshotId: ref.snapshotId,
-        bindingId: "attacker-id",
-      })
-    ).toBeNull();
-    expect(
-      service.createRenderTicket({
-        sessionId: "s2",
-        canonicalId: ref.canonicalId,
-        viewId: ref.viewId,
-        snapshotId: ref.snapshotId,
-        bindingId: ref.bindingId,
-      })
-    ).toBeNull();
+    const again = service.createRenderTicket({
+      sessionId: "s1",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      snapshotId: ref.snapshotId,
+      bindingId: ref.bindingId!,
+    })!;
+    expect({
+      authorityContainsBinding: ticket.bindingAuthority.includes(
+        ref.bindingId!
+      ),
+      distinctTicketUrls: again.renderUrl !== ticket.renderUrl,
+      againResourceUri: again.resourceUri,
+      invalidGrants: [
+        service.createRenderTicket({
+          sessionId: "s1",
+          canonicalId: ref.canonicalId,
+          viewId: ref.viewId,
+          snapshotId: ref.snapshotId,
+          bindingId: "attacker-id",
+        }),
+        service.createRenderTicket({
+          sessionId: "s2",
+          canonicalId: ref.canonicalId,
+          viewId: ref.viewId,
+          snapshotId: ref.snapshotId,
+          bindingId: ref.bindingId,
+        }),
+      ],
+    }).toStrictEqual({
+      authorityContainsBinding: true,
+      distinctTicketUrls: true,
+      againResourceUri: "ui://capture/graph",
+      invalidGrants: [null, null],
+    });
     void callAuthorized;
+  });
+
+  it("renders a captured MCP resource instead of the manifest's static entry", () => {
+    const registry = new BuiltInPluginRegistry();
+    registry.register({
+      canonicalId: "@aify/capture-resource",
+      dataDir: "/tmp/capture-resource",
+      manifest: {
+        manifestVersion: 1,
+        name: "capture-resource",
+        version: "1.0.0",
+        ui: {
+          toolViews: [
+            {
+              id: "card",
+              title: "Card",
+              server: "main",
+              tools: ["render"],
+              entry: "./ui/fallback.html",
+            },
+          ],
+        },
+      },
+    });
+    const service = createPluginCanvasService({
+      pluginService: { listLoadedRecords: () => [] },
+      builtInPlugins: registry,
+      snapshots: new PluginToolSnapshotStore(),
+      modelContext: new PluginModelContextStore(),
+      tickets: new PluginRenderTicketStore(),
+    });
+    const ref = service.captureToolViewSnapshot({
+      sessionId: "s1",
+      serverCanonicalId: "@aify/capture-resource",
+      serverKey: "main",
+      serverName: "capture",
+      toolName: "render",
+      toolInput: {},
+      toolMeta: { ui: { resourceUri: "ui://capture/card" } },
+      redactedResult: { content: [{ type: "text", text: "raw" }] },
+    })!;
+    expect(ref.entry).toBe("./ui/fallback.html");
+    expect(ref.resourceUri).toBe("ui://capture/card");
+    const ticket = service.createRenderTicket({
+      sessionId: "s1",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      snapshotId: ref.snapshotId,
+      bindingId: ref.bindingId!,
+      htmlContent: "<h1>captured</h1>",
+    })!;
+    expect(ticket).toMatchObject({
+      entry: "ui://capture/card",
+      resourceUri: "ui://capture/card",
+      trust: "untrusted-content",
+      htmlContent: "<h1>captured</h1>",
+    });
+  });
+
+  it("prefers the server's captured install root over a colliding registry record", () => {
+    const registry = new BuiltInPluginRegistry();
+    registry.register({
+      canonicalId: "@aify/root-collision",
+      dataDir: "/tmp/other-install",
+      manifest: {
+        manifestVersion: 1,
+        name: "root-collision",
+        version: "1.0.0",
+        ui: {
+          toolViews: [
+            {
+              id: "card",
+              title: "Card",
+              server: "main",
+              tools: ["render"],
+              entry: "./ui/view.html",
+            },
+          ],
+        },
+      },
+    });
+    const service = createPluginCanvasService({
+      pluginService: { listLoadedRecords: () => [] },
+      builtInPlugins: registry,
+      snapshots: new PluginToolSnapshotStore(),
+      modelContext: new PluginModelContextStore(),
+      tickets: new PluginRenderTicketStore(),
+    });
+    const ref = service.captureToolViewSnapshot({
+      sessionId: "s1",
+      serverCanonicalId: "@aify/root-collision",
+      serverKey: "main",
+      rootPath: "/tmp/the-captured-install",
+      serverName: "capture",
+      toolName: "render",
+      toolInput: {},
+      redactedResult: { content: [{ type: "text", text: "raw" }] },
+    })!;
+    const ticket = service.createRenderTicket({
+      sessionId: "s1",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      snapshotId: ref.snapshotId,
+      bindingId: ref.bindingId!,
+    })!;
+    expect(ticket.rootPath).toBe("/tmp/the-captured-install");
+  });
+
+  it("mints a session panel tab ticket without a captured tool result", async () => {
+    const registry = new BuiltInPluginRegistry();
+    registry.register({
+      canonicalId: "@aify/panel-tab",
+      dataDir: "/tmp/panel-tab",
+      manifest: {
+        manifestVersion: 1,
+        name: "panel-tab",
+        version: "1.0.0",
+        ui: {
+          panelTabs: [
+            {
+              id: "inspector",
+              title: "Inspector",
+              entry: "ui://panel-tab/inspector",
+              trust: "untrusted-content",
+            },
+          ],
+        },
+      },
+    });
+    const service = createPluginCanvasService({
+      pluginService: { listLoadedRecords: () => [] },
+      builtInPlugins: registry,
+      snapshots: new PluginToolSnapshotStore(),
+      modelContext: new PluginModelContextStore(),
+      tickets: new PluginRenderTicketStore(),
+    });
+    const ticket = await service.createPanelTabTicket({
+      sessionId: "s1",
+      canonicalId: "@aify/panel-tab",
+      viewId: "inspector",
+      htmlContent: "<h1>inspector</h1>",
+    });
+    expect(ticket).toMatchObject({
+      sessionId: "s1",
+      canonicalId: "@aify/panel-tab",
+      viewId: "inspector",
+      resourceUri: "ui://panel-tab/inspector",
+      htmlContent: "<h1>inspector</h1>",
+    });
+    await expect(
+      service.createPanelTabTicket({
+        sessionId: "s1",
+        canonicalId: "@aify/panel-tab",
+        viewId: "missing",
+      })
+    ).resolves.toBeNull();
   });
 
   it("cleans tool snapshots and bound render tickets when a session is deleted", () => {
