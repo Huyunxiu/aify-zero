@@ -54,8 +54,23 @@ does not run e2e.
 Run `vp run ready` once, after code freeze and before you mark the PR Ready. Or use a green
 CI run at the same HEAD. Do not run it after each fix.
 
-A UI change can also need the e2e cases that cover it. Start one case with
-`vp run e2e e2e/<file>.e2e.ts`. E2E is not in `verify:changed` or `ready`.
+### UI changes: run the e2e cases before Audit
+
+When a change touches a UI surface, run its e2e case before the Audit gate. The
+"Cases by surface" table in `docs/testing/e2e.md` names a starting case for each surface.
+Start one case with `vp run e2e e2e/<file>.e2e.ts`.
+
+The final `N passed` line is part of the Audit evidence. A green `verify:changed` or
+`vp run ready` does not replace it: those commands do not start the browser or the API
+process. While the case has not run, the Audit surface table marks that row `UNEXECUTED`,
+not `PROVEN`.
+
+### Keep gate logs out of the conversation
+
+Write a gate run to a file and quote only the failing assertion and the summary line. Do
+not paste the full test, E2E, or error-context output into the conversation. For a failed
+E2E case, read its assertion and the relevant part of `error-context.md`; open `trace.zip`,
+screenshots, or the whole log only when that small view is not enough.
 
 Do not lower the final gate. The full checks, the relevant e2e cases, and live acceptance
 are all required.

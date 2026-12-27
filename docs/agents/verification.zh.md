@@ -53,8 +53,21 @@ e2e。
 只在代码冻结后、标 PR Ready 前跑一次 `vp run ready`；或者用同一 HEAD 上的绿灯 CI。不要在
 每次修复后跑。
 
-UI 改动还可能需要跑覆盖它的 e2e 用例。单条命令是 `vp run e2e e2e/<file>.e2e.ts`。e2e 不在
-`verify:changed` 或 `ready` 里。
+### UI 改动：在 Audit 前跑 e2e 用例
+
+改动涉及界面时，先跑通对应界面的 e2e 用例，再进入 Audit 门禁。`docs/testing/e2e.md` 的
+「按界面找用例」表给出每个界面的起点用例。单条命令是
+`vp run e2e e2e/<file>.e2e.ts`。
+
+最终输出里的 `N passed` 行是 Audit 证据的一部分。`verify:changed` 或 `vp run ready`
+通过不能代替它：这两条命令不会启动浏览器或 API 进程。用例还没跑时，Audit 的界面覆盖表把
+该行标为 `UNEXECUTED`，不是 `PROVEN`。
+
+### 门禁日志不要整段进入对话
+
+把门禁输出写进文件，只引用失败的断言和最后的摘要行。不要把完整的测试、E2E 或
+error-context 输出贴进对话。E2E 用例失败时，先读断言和 `error-context.md` 的相关部分；只有
+这些不够时，才打开 `trace.zip`、截图或完整日志。
 
 不要降低最终门禁。完整检查、相关 e2e 用例和 live acceptance 都不能省。
 

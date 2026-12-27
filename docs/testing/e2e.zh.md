@@ -116,6 +116,9 @@ Playwright 会把 `--` 后面的参数从过滤条件里去掉，所以 `vp run 
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+UI 改动必须先跑通对应界面的用例，再进入 Audit 门禁。下面的「按界面找用例」表是起点，门禁规则见
+[docs/agents/verification.md](../agents/verification.md)。
+
 ### 临时探针
 
 一次性的脚本可以直接 import `e2e/harness.ts` 起现场，不必写成 spec 文件。写法要用

@@ -122,6 +122,10 @@ so `vp run e2e -- e2e/outbox.e2e.ts` also runs the whole suite. The long form is
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+A UI change must pass its surface case before the Audit gate. The "Cases by surface"
+table below is the starting point; the gate rule is in
+[docs/agents/verification.md](../agents/verification.md).
+
 ### A scratch probe
 
 A one-off script can import `e2e/harness.ts` and drive the stack without a spec file. Write it

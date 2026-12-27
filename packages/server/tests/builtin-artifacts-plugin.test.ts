@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -6,6 +6,7 @@ import {
   ARTIFACT_CAPABILITY_STORAGE,
   ARTIFACT_STORAGE_MAX_RECORD_BYTES,
   ARTIFACT_STORAGE_MAX_RECORDS,
+  ARTIFACTS_ASSETS_ROOT,
   ARTIFACTS_CANONICAL_ID,
   ARTIFACTS_PLUGIN_ROOT,
   ARTIFACTS_UI_TOOLS,
@@ -95,6 +96,56 @@ describe("@aify/artifacts Built-in Plugin", () => {
       hasStorageApi: true,
       hasInlineFence: true,
       hasBoundary: true,
+    });
+  });
+
+  test("keeps every runtime importmap target present and browser-ESM safe", () => {
+    const manifest = loadArtifactRuntimeManifest();
+    const runtimeDir = path.join(ARTIFACTS_ASSETS_ROOT, "react-v1");
+    const names = [
+      "react-jsx-runtime.mjs",
+      "react-dom.mjs",
+      "react-dom-client.mjs",
+      "recharts.mjs",
+    ];
+    const contents = Object.fromEntries(
+      names.map((name) => [
+        name,
+        readFileSync(path.join(runtimeDir, name), "utf-8"),
+      ])
+    );
+    const importsSpecifier = (file: string, specifier: string) =>
+      new RegExp(
+        `from\\s*["']${specifier.replaceAll("/", "\\/")}["']`,
+        "u"
+      ).test(contents[file] ?? "");
+
+    expect({
+      jsxRuntimeSelfImport: importsSpecifier(
+        "react-jsx-runtime.mjs",
+        "react/jsx-runtime"
+      ),
+      domSelfImport: importsSpecifier("react-dom.mjs", "react-dom"),
+      domClientSelfImport: importsSpecifier(
+        "react-dom-client.mjs",
+        "react-dom/client"
+      ),
+      rechartsSelfImport: importsSpecifier("recharts.mjs", "recharts"),
+      everyDynamicRequireHasShim: names
+        .filter((name) => contents[name]?.includes("Dynamic require"))
+        .every((name) =>
+          contents[name]?.includes("function require(specifier)")
+        ),
+      missingTargets: Object.values(manifest.importMap).filter(
+        (target) => !existsSync(path.join(ARTIFACTS_ASSETS_ROOT, target))
+      ),
+    }).toStrictEqual({
+      jsxRuntimeSelfImport: false,
+      domSelfImport: false,
+      domClientSelfImport: false,
+      rechartsSelfImport: false,
+      everyDynamicRequireHasShim: true,
+      missingTargets: [],
     });
   });
 
