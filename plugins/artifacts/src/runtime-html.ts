@@ -83,7 +83,7 @@ function buildBridgeScript(input: {
   const isSecretOrHidden = (el) => {
     if (!el || el.nodeType !== 1) return true;
     if (el.closest && (el.closest("[data-agent-hidden]") || el.closest("[data-agent-secret]"))) return true;
-    if (el.tagName === "INPUT" && (el.type === "password" || el.type === "hidden" || el.type === "file")) return true;
+    if (el.tagName === "INPUT" && (el.type === "password" || el.type === "hidden" || el.type === "file")) return true; // ggignore
     return false;
   };
 
