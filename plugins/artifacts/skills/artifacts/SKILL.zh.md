@@ -33,7 +33,7 @@ v-1234abcd
 
 - `react`
 - `react-dom`
-- `@ui-sdk/react`（按子路径导入，如 `@ui-sdk/react/tabs`、`@ui-sdk/react/dialog`）
+- `@ui-sdk/react`（按子路径导入，如 `@ui-sdk/react/tabs`、`@ui-sdk/react/dialog`、`@ui-sdk/react/agent`）
 - `lucide-react`
 - `recharts`
 - `d3`
@@ -54,6 +54,24 @@ v-1234abcd
 - `await window.aify.storage.list(prefix?)`
 
 配额：规范化相对键（`<= 256` 字符，禁止 `..`）、仅限合法 JSON、单条 `<= 256 KB`、单个产物最多 `200` 条、总计 `<= 4 MB`。
+
+## 按需纯文本 AI 补全（`ai`）
+
+仅在产物确实需要实时文本生成（例如交互式导师、测验批改或写作助手）时传入 `capabilities: ["ai"]`，并使用 `window.aify.ai.complete`（兼容别名 `window.claude.complete`）：
+
+- `await window.aify.ai.complete("解释这一步")`
+- `await window.aify.ai.complete({ system, prompt, messages, maxTokens, temperature })`
+
+首次调用会由宿主弹出授权确认框，随后使用当前会话模型执行零工具纯文本补全，并强制配额（输入 `<= 16 KB`、输出 `<= 2048` tokens、每分钟 `10` 次、单产物作用域最多 `50` 次、单会话并发 `1` 次）。
+
+## 实时 AI 感知与元素图钉批注
+
+- 当用户交互改变关键状态（当前幻灯片页、选中标签页、表单输入）时，可调用 `window.aify.setContext(summaryObject)`（或结合 `@ui-sdk/react` 与 `@ui-sdk/react/agent`）。宿主会在用户交互后自动将最新状态同步到下一轮对话。
+- 操作者可以在任意元素上添加编号图钉批注，并通过 `<artifact_pin_feedback>` / `<pin_target>` 边界块发送到输入框；下一轮请将其作为修订反馈处理。
+
+## 离线 HTML 导出
+
+默认 **Export .html** 会导出离线自包含 `.html` 文件（代码已预转译、运行时库已内联）。工具栏也提供次级的 **CDN .html** 和 **Raw** 导出。
 
 ## 增量修订
 

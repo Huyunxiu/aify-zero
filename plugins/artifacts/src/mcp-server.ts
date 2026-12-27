@@ -8,8 +8,16 @@ import {
   loadArtifactRuntimeManifest,
 } from "./format-registry";
 import { buildArtifactRuntimeHtml } from "./runtime-html";
-import { ARTIFACT_CAPABILITY_STORAGE } from "./store";
-import type { ArtifactCapability, ArtifactsPluginStore } from "./store";
+import {
+  ARTIFACT_CAPABILITY_AI,
+  ARTIFACT_CAPABILITY_STORAGE,
+  formatArtifactPinFeedbackMessage,
+} from "./store";
+import type {
+  ArtifactCapability,
+  ArtifactCommentAnchor,
+  ArtifactsPluginStore,
+} from "./store";
 
 export const ARTIFACTS_CANONICAL_ID = "@aify/artifacts";
 export const ARTIFACTS_PREVIEW_URI = "ui://aify-artifacts/preview";
@@ -64,7 +72,7 @@ export const PRESENT_ARTIFACT_TOOL_DEF = {
       },
       capabilities: {
         type: "array",
-        items: { type: "string", enum: ["storage"] },
+        items: { type: "string", enum: ["storage", "ai"] },
         description: "Opt-in runtime capabilities.",
       },
       carryFromPrevious: {
@@ -148,7 +156,7 @@ export const ARTIFACTS_UI_TOOLS = [
   {
     name: "artifact_export",
     description:
-      "Export one Artifact revision as portable single-file HTML or raw source/ZIP.",
+      "Export one Artifact revision as offline HTML, CDN HTML, or raw source/ZIP.",
     inputSchema: {
       type: "object",
       required: ["key", "mode"],
@@ -157,9 +165,13 @@ export const ARTIFACTS_UI_TOOLS = [
         key: { type: "string" },
         revision: { type: "integer", minimum: 1 },
         sessionId: { type: "string" },
-        mode: { type: "string", enum: ["portable-html", "raw-source"] },
+        mode: {
+          type: "string",
+          enum: ["offline-html", "portable-html", "raw-source"],
+        },
         includeStorage: { type: "boolean" },
         themeVariables: { type: "object" },
+        themeMode: { type: "string", enum: ["light", "dark"] },
       },
     },
     annotations: { readOnlyHint: true },
@@ -229,11 +241,104 @@ export const ARTIFACTS_UI_TOOLS = [
     annotations: { readOnlyHint: true },
     _meta: UI_ONLY_META,
   },
+  {
+    name: "comment_list",
+    description: "List pinned comments for an Artifact revision.",
+    inputSchema: {
+      type: "object",
+      required: ["artifactKey"],
+      additionalProperties: false,
+      properties: {
+        artifactKey: { type: "string" },
+        revision: { type: "integer", minimum: 1 },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    _meta: UI_ONLY_META,
+  },
+  {
+    name: "comment_add",
+    description:
+      "Add one pinned comment onto an Artifact element or coordinate.",
+    inputSchema: {
+      type: "object",
+      required: ["artifactKey", "revision", "anchor", "body"],
+      additionalProperties: false,
+      properties: {
+        artifactKey: { type: "string" },
+        revision: { type: "integer", minimum: 1 },
+        anchor: {
+          type: "object",
+          required: ["xPct", "yPct"],
+          additionalProperties: false,
+          properties: {
+            selector: { type: "string" },
+            quote: { type: "string" },
+            tagName: { type: "string" },
+            xPct: { type: "number" },
+            yPct: { type: "number" },
+          },
+        },
+        body: { type: "string" },
+      },
+    },
+    _meta: UI_ONLY_META,
+  },
+  {
+    name: "comment_update",
+    description: "Update a pinned comment's body or status.",
+    inputSchema: {
+      type: "object",
+      required: ["artifactKey", "commentId"],
+      additionalProperties: false,
+      properties: {
+        artifactKey: { type: "string" },
+        commentId: { type: "string" },
+        body: { type: "string" },
+        status: { type: "string", enum: ["open", "sent", "resolved"] },
+      },
+    },
+    _meta: UI_ONLY_META,
+  },
+  {
+    name: "comment_delete",
+    description: "Delete one pinned comment from an Artifact.",
+    inputSchema: {
+      type: "object",
+      required: ["artifactKey", "commentId"],
+      additionalProperties: false,
+      properties: {
+        artifactKey: { type: "string" },
+        commentId: { type: "string" },
+      },
+    },
+    annotations: { destructiveHint: true },
+    _meta: UI_ONLY_META,
+  },
+  {
+    name: "comment_mark_sent",
+    description: "Mark open pinned comments on a revision as sent.",
+    inputSchema: {
+      type: "object",
+      required: ["artifactKey", "revision"],
+      additionalProperties: false,
+      properties: {
+        artifactKey: { type: "string" },
+        revision: { type: "integer", minimum: 1 },
+        commentIds: { type: "array", items: { type: "string" } },
+      },
+    },
+    _meta: UI_ONLY_META,
+  },
 ] as const;
 
 export const ARTIFACTS_AUTO_APPROVE_TOOLS = [
   "storage_set",
   "storage_delete",
+  "comment_add",
+  "comment_update",
+  "comment_delete",
+  "comment_mark_sent",
 ] as const;
 
 const PREVIEW_SHELL_HTML = `<!doctype html>
@@ -254,6 +359,7 @@ const PREVIEW_SHELL_HTML = `<!doctype html>
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--ui-bg); color: var(--ui-fg); font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; overflow: hidden; }
 .wrap { display: flex; flex-direction: column; width: 100%; height: 100%; }
+[hidden] { display: none !important; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--ui-border); background: var(--ui-muted); flex-shrink: 0; flex-wrap: wrap; }
 .group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 button, .chk { font: inherit; color: var(--ui-fg); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
@@ -273,10 +379,24 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
     <div class="group">
       <button type="button" id="btn-preview" data-active="true">Preview</button>
       <button type="button" id="btn-source">Source</button>
+      <button type="button" id="btn-comment">Comment</button>
       <label class="chk" id="chk-storage-wrap" hidden><input type="checkbox" id="chk-storage" /> Data</label>
       <button type="button" id="btn-export-html">Export .html</button>
+      <button type="button" id="btn-export-cdn" title="Lightweight HTML using CDN">CDN .html</button>
       <button type="button" id="btn-export-raw">Raw</button>
     </div>
+  </div>
+  <div id="comment-bar" hidden style="padding:6px 10px;border-bottom:1px solid var(--ui-border);background:var(--ui-card);display:flex;flex-direction:column;gap:6px;flex-shrink:0;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+      <span id="comment-hint" style="color:var(--ui-muted-fg);">Click any element in the preview to drop a pin.</span>
+      <button type="button" id="btn-send-comments" hidden>Send to chat</button>
+    </div>
+    <div id="comment-form" hidden style="display:flex;gap:6px;align-items:center;">
+      <input id="comment-input" placeholder="Describe what to change here..." style="flex:1;min-width:0;font:inherit;color:var(--ui-fg);background:var(--ui-bg);border:1px solid var(--ui-border);border-radius:6px;padding:4px 8px;" />
+      <button type="button" id="btn-add-pin">Add pin</button>
+      <button type="button" id="btn-cancel-pin">Cancel</button>
+    </div>
+    <div id="comment-list" style="display:flex;flex-direction:column;gap:4px;max-height:110px;overflow:auto;"></div>
   </div>
   <div class="stage" id="stage"><div class="empty">Loading artifact…</div></div>
 </div>
@@ -290,6 +410,11 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
   let currentDetail = null;
   let mode = "preview";
   let innerFrame = null;
+  let commentMode = false;
+  let pendingAnchor = null;
+  let revisionComments = [];
+  let openFeedbackMessage = "";
+  let openCommentIds = [];
 
   const callTool = (name, args) => new Promise((resolve, reject) => {
     const id = nextId++;
@@ -379,13 +504,83 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
     innerFrame = iframe;
     stage.replaceChildren(iframe);
   };
+  const syncPinsToInner = () => {
+    if (!innerFrame || !innerFrame.contentWindow) return;
+    innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", method: "aify/comments/set-mode", params: { active: commentMode && mode === "preview" } }, "*");
+    innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", method: "aify/comments/sync", params: { comments: revisionComments } }, "*");
+  };
+  const renderComments = () => {
+    const bar = document.getElementById("comment-bar");
+    const btnComment = document.getElementById("btn-comment");
+    const sendBtn = document.getElementById("btn-send-comments");
+    const form = document.getElementById("comment-form");
+    const listEl = document.getElementById("comment-list");
+    const openCount = revisionComments.filter((c) => c.status === "open").length;
+    btnComment.dataset.active = String(commentMode);
+    btnComment.textContent = openCount > 0 ? "Comment (" + openCount + ")" : "Comment";
+    bar.hidden = !commentMode && revisionComments.length === 0;
+    sendBtn.hidden = openCount === 0;
+    sendBtn.textContent = "Send to chat (" + openCount + ")";
+    form.hidden = !pendingAnchor;
+    listEl.replaceChildren(...revisionComments.map((c) => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;border:1px solid var(--ui-border);border-radius:6px;";
+      const txt = document.createElement("span");
+      txt.textContent = "#" + c.number + " [" + c.status + "] " + c.body;
+      const actions = document.createElement("span");
+      actions.style.cssText = "display:flex;gap:4px;";
+      if (c.status !== "resolved") {
+        const resBtn = document.createElement("button");
+        resBtn.type = "button";
+        resBtn.textContent = "Resolve";
+        resBtn.onclick = async () => {
+          await callTool("comment_update", { artifactKey: currentKey, commentId: c.id, status: "resolved" });
+          await loadComments();
+        };
+        actions.appendChild(resBtn);
+      }
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.textContent = "Remove";
+      delBtn.onclick = async () => {
+        await callTool("comment_delete", { artifactKey: currentKey, commentId: c.id });
+        await loadComments();
+      };
+      actions.appendChild(delBtn);
+      row.append(txt, actions);
+      return row;
+    }));
+    syncPinsToInner();
+  };
+  const loadComments = async () => {
+    if (!currentKey || !currentRev) {
+      revisionComments = [];
+      openFeedbackMessage = "";
+      openCommentIds = [];
+      renderComments();
+      return;
+    }
+    try {
+      const res = unwrap(await callTool("comment_list", { artifactKey: currentKey, revision: currentRev }));
+      revisionComments = Array.isArray(res.comments) ? res.comments : [];
+      openFeedbackMessage = typeof res.openFeedbackMessage === "string" ? res.openFeedbackMessage : "";
+      openCommentIds = Array.isArray(res.openIds) ? res.openIds : [];
+    } catch {
+      revisionComments = [];
+      openFeedbackMessage = "";
+      openCommentIds = [];
+    }
+    renderComments();
+  };
   const loadArtifact = async (key, revision) => {
     try {
       const detail = unwrap(await callTool("artifact_get", { key, ...(revision ? { revision } : {}), includeHtml: true }));
       currentKey = detail.key;
       currentRev = detail.activeRevision;
       currentDetail = detail;
+      pendingAnchor = null;
       renderStage();
+      await loadComments();
     } catch (err) {
       const div = document.createElement("div");
       div.className = "empty";
@@ -393,12 +588,48 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
       document.getElementById("stage").replaceChildren(div);
     }
   };
-  document.getElementById("btn-preview").onclick = () => { mode = "preview"; renderStage(); };
-  document.getElementById("btn-source").onclick = () => { mode = "source"; renderStage(); };
+  document.getElementById("btn-preview").onclick = () => { mode = "preview"; renderStage(); renderComments(); };
+  document.getElementById("btn-source").onclick = () => { mode = "source"; commentMode = false; pendingAnchor = null; renderStage(); renderComments(); };
+  document.getElementById("btn-comment").onclick = () => {
+    if (mode !== "preview") { mode = "preview"; renderStage(); }
+    commentMode = !commentMode;
+    if (!commentMode) pendingAnchor = null;
+    renderComments();
+  };
+  document.getElementById("btn-cancel-pin").onclick = () => { pendingAnchor = null; renderComments(); };
+  const submitPin = async () => {
+    if (!currentKey || !currentRev || !pendingAnchor) return;
+    const inputEl = document.getElementById("comment-input");
+    const body = inputEl.value.trim();
+    if (!body) return;
+    await callTool("comment_add", { artifactKey: currentKey, revision: currentRev, anchor: pendingAnchor, body });
+    inputEl.value = "";
+    pendingAnchor = null;
+    await loadComments();
+  };
+  document.getElementById("btn-add-pin").onclick = () => { void submitPin(); };
+  document.getElementById("comment-input").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    void submitPin();
+  });
+  document.getElementById("btn-send-comments").onclick = async () => {
+    if (!currentKey || !currentRev || !openFeedbackMessage) return;
+    await callHost("ui/message", { content: [{ type: "text", text: openFeedbackMessage }] });
+    await callTool("comment_mark_sent", { artifactKey: currentKey, revision: currentRev, commentIds: openCommentIds });
+    commentMode = false;
+    await loadComments();
+  };
   document.getElementById("btn-export-html").onclick = async () => {
     if (!currentKey) return;
     const includeStorage = document.getElementById("chk-storage").checked;
-    const out = unwrap(await callTool("artifact_export", { key: currentKey, revision: currentRev, mode: "portable-html", includeStorage, themeVariables: (hostContext && hostContext.styles && hostContext.styles.variables) || {} }));
+    const out = unwrap(await callTool("artifact_export", { key: currentKey, revision: currentRev, mode: "offline-html", includeStorage, themeMode: hostContext && hostContext.theme === "dark" ? "dark" : "light", themeVariables: (hostContext && hostContext.styles && hostContext.styles.variables) || {} }));
+    downloadFile(out);
+  };
+  document.getElementById("btn-export-cdn").onclick = async () => {
+    if (!currentKey) return;
+    const includeStorage = document.getElementById("chk-storage").checked;
+    const out = unwrap(await callTool("artifact_export", { key: currentKey, revision: currentRev, mode: "portable-html", includeStorage, themeMode: hostContext && hostContext.theme === "dark" ? "dark" : "light", themeVariables: (hostContext && hostContext.styles && hostContext.styles.variables) || {} }));
     downloadFile(out);
   };
   document.getElementById("btn-export-raw").onclick = async () => {
@@ -412,6 +643,19 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
     if (innerFrame && event.source === innerFrame.contentWindow) {
       if (msg.method === "ui/initialize") {
         innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2026-01-26", hostContext } }, "*");
+        setTimeout(syncPinsToInner, 0);
+        return;
+      }
+      if (msg.method === "aify/comments/picked") {
+        pendingAnchor = msg.params && msg.params.anchor ? msg.params.anchor : null;
+        renderComments();
+        const inputEl = document.getElementById("comment-input");
+        if (inputEl) inputEl.focus();
+        return;
+      }
+      if (msg.method === "aify/comments/select") {
+        commentMode = true;
+        renderComments();
         return;
       }
       if (msg.method === "tools/call") {
@@ -422,6 +666,26 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
             (error) => innerFrame && innerFrame.contentWindow && innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: String(error.message || error) } }, "*")
           );
         }
+        return;
+      }
+      if (msg.method === "ui/update-model-context") {
+        callHost("ui/update-model-context", msg.params || {}).then(
+          (result) => innerFrame && innerFrame.contentWindow && innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, result }, "*"),
+          (error) => innerFrame && innerFrame.contentWindow && innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: String(error.message || error) } }, "*")
+        );
+        return;
+      }
+      if (msg.method === "ui/ai-complete") {
+        const rev = currentDetail && (currentDetail.revisions.find((r) => r.revision === currentRev) || currentDetail.revisions.at(-1));
+        const aiAllowed = rev && Array.isArray(rev.capabilities) && rev.capabilities.includes("ai");
+        if (!aiAllowed) {
+          innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, error: { code: -32001, message: 'Artifact does not declare the "ai" capability.' } }, "*");
+          return;
+        }
+        callHost("ui/ai-complete", { ...(msg.params || {}), artifactKey: currentKey }).then(
+          (result) => innerFrame && innerFrame.contentWindow && innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, result }, "*"),
+          (error) => innerFrame && innerFrame.contentWindow && innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, error: { code: -32001, message: String(error.message || error) } }, "*")
+        );
         return;
       }
       if (msg.method === "ui/notifications/size-changed") {
@@ -700,7 +964,8 @@ function handleToolCall(input: {
 
       const capabilities = Array.isArray(args.capabilities)
         ? args.capabilities.filter(
-            (c): c is ArtifactCapability => c === ARTIFACT_CAPABILITY_STORAGE
+            (c): c is ArtifactCapability =>
+              c === ARTIFACT_CAPABILITY_STORAGE || c === ARTIFACT_CAPABILITY_AI
           )
         : undefined;
 
@@ -843,7 +1108,12 @@ function handleToolCall(input: {
 
     case "artifact_export": {
       const key = typeof args.key === "string" ? args.key : "";
-      const mode = args.mode === "raw-source" ? "raw-source" : "portable-html";
+      const mode =
+        args.mode === "raw-source"
+          ? "raw-source"
+          : args.mode === "portable-html"
+            ? "portable-html"
+            : "offline-html";
       const targetSessionId = resolveAllowedTargetSessionId(
         context,
         args.sessionId
@@ -888,6 +1158,9 @@ function handleToolCall(input: {
         ...(storageSnapshot === undefined ? {} : { storageSnapshot }),
         ...(args.themeVariables && typeof args.themeVariables === "object"
           ? { themeVariables: args.themeVariables as Record<string, string> }
+          : {}),
+        ...(args.themeMode === "dark" || args.themeMode === "light"
+          ? { themeMode: args.themeMode }
           : {}),
         manifest,
       });
@@ -949,6 +1222,116 @@ function handleToolCall(input: {
         prefix,
         targetSessionId,
       });
+      return okStructured(JSON.stringify(res), res);
+    }
+
+    case "comment_list": {
+      const artifactKey =
+        typeof args.artifactKey === "string" ? args.artifactKey : "";
+      const revision =
+        typeof args.revision === "number" ? args.revision : undefined;
+      const { record, comments } = store.commentListWithRecord({
+        sessionId,
+        ancestorSessionIds: ancestors,
+        artifactKey,
+        ...(revision === undefined ? {} : { revision }),
+      });
+      const openComments = comments.filter((c) => c.status === "open");
+      const openIds = openComments.map((c) => c.id);
+      const openFeedbackMessage =
+        record && openComments.length > 0
+          ? formatArtifactPinFeedbackMessage({
+              title: record.title,
+              artifactKey: record.key,
+              revision: revision ?? openComments[0]!.revision,
+              comments: openComments,
+            })
+          : "";
+      const res = { comments, openIds, openFeedbackMessage };
+      return okStructured(JSON.stringify(res), res);
+    }
+
+    case "comment_add": {
+      const artifactKey =
+        typeof args.artifactKey === "string" ? args.artifactKey : "";
+      const revision = typeof args.revision === "number" ? args.revision : 1;
+      const anchor =
+        args.anchor && typeof args.anchor === "object"
+          ? (args.anchor as ArtifactCommentAnchor)
+          : { xPct: 50, yPct: 50 };
+      const body = typeof args.body === "string" ? args.body : "";
+      const comment = store.commentAdd({
+        sessionId,
+        ancestorSessionIds: ancestors,
+        artifactKey,
+        revision,
+        anchor,
+        body,
+      });
+      return okStructured(JSON.stringify({ comment }), { comment });
+    }
+
+    case "comment_update": {
+      const artifactKey =
+        typeof args.artifactKey === "string" ? args.artifactKey : "";
+      const commentId =
+        typeof args.commentId === "string" ? args.commentId : "";
+      const body = typeof args.body === "string" ? args.body : undefined;
+      const status =
+        args.status === "open" ||
+        args.status === "sent" ||
+        args.status === "resolved"
+          ? args.status
+          : undefined;
+      const comment = store.commentUpdate({
+        sessionId,
+        ancestorSessionIds: ancestors,
+        artifactKey,
+        commentId,
+        ...(body === undefined ? {} : { body }),
+        ...(status === undefined ? {} : { status }),
+      });
+      return okStructured(JSON.stringify({ comment }), { comment });
+    }
+
+    case "comment_delete": {
+      const artifactKey =
+        typeof args.artifactKey === "string" ? args.artifactKey : "";
+      const commentId =
+        typeof args.commentId === "string" ? args.commentId : "";
+      const res = store.commentDelete({
+        sessionId,
+        ancestorSessionIds: ancestors,
+        artifactKey,
+        commentId,
+      });
+      return okStructured(JSON.stringify(res), res);
+    }
+
+    case "comment_mark_sent": {
+      const artifactKey =
+        typeof args.artifactKey === "string" ? args.artifactKey : "";
+      const revision = typeof args.revision === "number" ? args.revision : 1;
+      const commentIds = Array.isArray(args.commentIds)
+        ? args.commentIds.filter((id): id is string => typeof id === "string")
+        : undefined;
+      const { record, sent } = store.commentMarkSent({
+        sessionId,
+        ancestorSessionIds: ancestors,
+        artifactKey,
+        revision,
+        ...(commentIds === undefined ? {} : { commentIds }),
+      });
+      const message =
+        sent.length > 0
+          ? formatArtifactPinFeedbackMessage({
+              title: record.title,
+              artifactKey: record.key,
+              revision,
+              comments: sent,
+            })
+          : "";
+      const res = { count: sent.length, comments: sent, message };
       return okStructured(JSON.stringify(res), res);
     }
 

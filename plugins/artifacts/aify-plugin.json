@@ -20,9 +20,14 @@
           "storage_get",
           "storage_set",
           "storage_delete",
-          "storage_list"
+          "storage_list",
+          "comment_list",
+          "comment_add",
+          "comment_update",
+          "comment_delete",
+          "comment_mark_sent"
         ],
-        "permissions": ["clipboardWrite"]
+        "permissions": ["clipboardWrite", "aiComplete"]
       }
     ],
     "panelTabs": [
@@ -41,9 +46,14 @@
           "storage_get",
           "storage_set",
           "storage_delete",
-          "storage_list"
+          "storage_list",
+          "comment_list",
+          "comment_add",
+          "comment_update",
+          "comment_delete",
+          "comment_mark_sent"
         ],
-        "permissions": ["clipboardWrite"]
+        "permissions": ["clipboardWrite", "aiComplete"]
       }
     ],
     "pages": [

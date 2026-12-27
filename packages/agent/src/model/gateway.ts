@@ -150,10 +150,19 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
       ref: ModelRef,
       request: GenerateTextRequest<OUTPUT>
     ): Promise<GeneratedText<InferGenerateOutput<OUTPUT>>> {
+      const promptOrMessages =
+        request.messages !== undefined && request.messages.length > 0
+          ? {
+              messages: request.messages.map((msg) => ({
+                role: msg.role,
+                content: msg.content,
+              })),
+            }
+          : { prompt: request.prompt ?? "" };
       const base = {
         model: languageModel(ref),
         ...(request.system === undefined ? {} : { system: request.system }),
-        prompt: request.prompt,
+        ...promptOrMessages,
         ...(request.temperature === undefined
           ? {}
           : { temperature: request.temperature }),

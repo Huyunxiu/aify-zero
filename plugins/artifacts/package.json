@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@ai-sdk/mcp": "catalog:",
-    "@workspace/shared": "workspace:*"
+    "@workspace/shared": "workspace:*",
+    "sucrase": "catalog:"
   },
   "devDependencies": {
     "@tailwindcss/browser": "catalog:",
@@ -29,7 +30,6 @@
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "recharts": "catalog:",
-    "sucrase": "catalog:",
     "three": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:"

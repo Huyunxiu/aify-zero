@@ -269,6 +269,33 @@ export function viewDescriptorsFromManifest(input: {
     });
   }
 
+  for (const viewer of manifest.ui?.fileViewers ?? []) {
+    if (input.disabledComponents?.has(`ui:${viewer.id}`)) {
+      continue;
+    }
+    out.push({
+      slot: "fileViewer",
+      ...(input.installId === undefined ? {} : { installId: input.installId }),
+      canonicalId: input.canonicalId,
+      pluginName: manifest.name,
+      pluginDisplayName: displayName,
+      origin: input.origin,
+      viewId: viewer.id,
+      title: viewer.title,
+      entry: viewer.entry,
+      trust: viewer.trust ?? "plugin",
+      extensions: viewer.extensions,
+      ...(viewer.mediaTypes === undefined
+        ? {}
+        : { mediaTypes: viewer.mediaTypes }),
+      ...(viewer.csp === undefined ? {} : { csp: viewer.csp }),
+      ...(viewer.permissions === undefined
+        ? {}
+        : { permissions: viewer.permissions }),
+      scope: input.scope,
+    });
+  }
+
   return out;
 }
 

@@ -1179,7 +1179,9 @@
     "nextImage": "下一张",
     "stripLabel": "本轮产出文件",
     "stepTitle": "呈交产出文件",
-    "stepAction": "呈交"
+    "stepAction": "呈交",
+    "openWith": "打开方式",
+    "viewerBuiltIn": "内置预览"
   },
   "capabilities": {
     "open": "能力",
@@ -1553,6 +1555,12 @@
     "prefillDismiss": "忽略",
     "clearContext": "清除",
     "close": "关闭",
-    "retry": "重试"
+    "retry": "重试",
+    "aiConsentTitle": "允许调用 AI 补全？",
+    "aiConsentBody": "{{title}} 请求使用 {{model}} 执行纯文本 AI 补全（无工具调用，每分钟最多 {{perMinute}} 次，累计最多 {{perScope}} 次，单次上限 {{maxTokens}} tokens）。",
+    "sessionModel": "当前会话模型",
+    "aiConsentAllow": "允许 AI",
+    "aiGrantStatus": "已开启 AI（{{used}}/{{max}} 次）",
+    "revokeAi": "撤销授权"
   }
 }

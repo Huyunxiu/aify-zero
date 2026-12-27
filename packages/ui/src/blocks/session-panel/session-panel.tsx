@@ -263,9 +263,11 @@ function TabContent({
             onCloseTab={() => {
               controller.closeTab(tab.id);
             }}
+            onModelContextUpdated={onModelContextUpdated}
             onPinCleared={() => {
               controller.clearDeliverablePin(tab.id);
             }}
+            onPrefillComposer={onPrefillComposer}
             sessionId={sessionId}
           />
         </TabsContent>
@@ -291,7 +293,10 @@ function TabContent({
       return (
         <TabsContent className={className} keepMounted value={tab.id}>
           <FilesTabContent
+            active={active}
             controller={controller}
+            onModelContextUpdated={onModelContextUpdated}
+            onPrefillComposer={onPrefillComposer}
             sessionId={sessionId}
             tab={tab}
           />
@@ -304,6 +309,7 @@ function TabContent({
           <PluginViewFrame
             bindingId={tab.pluginView.bindingId}
             canonicalId={tab.pluginView.canonicalId}
+            onCanActivate={() => active}
             onPrefillComposer={onPrefillComposer}
             onModelContextUpdated={onModelContextUpdated}
             className="h-full"
@@ -401,13 +407,23 @@ function TabContent({
 }
 
 type FilesTabContentProps = {
+  readonly active: boolean;
   readonly controller: PanelController;
+  readonly onModelContextUpdated?: () => void;
+  readonly onPrefillComposer?: (text: string) => void;
   readonly sessionId: string;
   readonly tab: Extract<PanelTab, { readonly view: "files" }>;
 };
 
 /** A files tab's content; the callbacks and state belong to that tab only. */
-function FilesTabContent({ controller, sessionId, tab }: FilesTabContentProps) {
+function FilesTabContent({
+  active,
+  controller,
+  onModelContextUpdated,
+  onPrefillComposer,
+  sessionId,
+  tab,
+}: FilesTabContentProps) {
   const { id } = tab;
   const { files } = tab;
   const { selectFile: updateSelection, setRootName: updateRootName } =
@@ -427,7 +443,10 @@ function FilesTabContent({ controller, sessionId, tab }: FilesTabContentProps) {
 
   return (
     <FilesView
+      active={active}
       onActiveFileChange={selectFile}
+      onModelContextUpdated={onModelContextUpdated}
+      onPrefillComposer={onPrefillComposer}
       onRootNameChange={setRootName}
       openRequest={files.request}
       rootName={files.rootName}

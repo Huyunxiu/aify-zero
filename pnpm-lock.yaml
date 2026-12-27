@@ -1042,6 +1042,9 @@ importers:
       '@workspace/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      sucrase:
+        specifier: 'catalog:'
+        version: 3.35.1
     devDependencies:
       '@tailwindcss/browser':
         specifier: 'catalog:'
@@ -1076,9 +1079,6 @@ importers:
       recharts:
         specifier: 'catalog:'
         version: 3.8.0(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react-is@19.3.1)(react@19.2.8)(redux@5.0.1)
-      sucrase:
-        specifier: 'catalog:'
-        version: 3.35.1
       three:
         specifier: 'catalog:'
         version: 0.188.0

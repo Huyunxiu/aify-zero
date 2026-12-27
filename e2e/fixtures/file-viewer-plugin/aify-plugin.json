@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "name": "file-viewer-fixture",
+  "displayName": "File Viewer Fixture",
+  "version": "1.0.0",
+  "ui": {
+    "fileViewers": [
+      {
+        "id": "slides-viewer",
+        "title": "Slides Fixture",
+        "extensions": [".slides.md"],
+        "mediaTypes": ["text/markdown"],
+        "entry": "./ui/viewer.html"
+      }
+    ]
+  }
+}

@@ -17,6 +17,9 @@
       * {
         box-sizing: border-box;
       }
+      [hidden] {
+        display: none !important;
+      }
       html,
       body {
         margin: 0;
@@ -367,8 +370,36 @@
                   key: selected.key,
                   sessionId: selected.sessionId,
                   revision: selected.activeRevision,
+                  mode: "offline-html",
+                  includeStorage: hasStorage && chk.checked,
+                  themeMode:
+                    hostContext && hostContext.theme === "dark"
+                      ? "dark"
+                      : "light",
+                  themeVariables:
+                    (hostContext &&
+                      hostContext.styles &&
+                      hostContext.styles.variables) ||
+                    {},
+                })
+              )
+            );
+          };
+          const expCdn = document.createElement("button");
+          expCdn.textContent = "CDN .html";
+          expCdn.onclick = async () => {
+            await download(
+              unwrap(
+                await callTool("artifact_export", {
+                  key: selected.key,
+                  sessionId: selected.sessionId,
+                  revision: selected.activeRevision,
                   mode: "portable-html",
                   includeStorage: hasStorage && chk.checked,
+                  themeMode:
+                    hostContext && hostContext.theme === "dark"
+                      ? "dark"
+                      : "light",
                   themeVariables:
                     (hostContext &&
                       hostContext.styles &&
@@ -392,7 +423,7 @@
               )
             );
           };
-          right.append(pBtn, sBtn, chkWrap, expHtml, expRaw);
+          right.append(pBtn, sBtn, chkWrap, expHtml, expCdn, expRaw);
           bar.append(left, right);
           const stage = document.createElement("div");
           stage.className = "stage";
@@ -451,6 +482,21 @@
             }
             if (msg.method === "ui/notifications/size-changed") {
               parent.postMessage(msg, "*");
+              return;
+            }
+            if (msg.method === "ui/ai-complete") {
+              innerFrame.contentWindow.postMessage(
+                {
+                  jsonrpc: "2.0",
+                  id: msg.id,
+                  error: {
+                    code: -32001,
+                    message:
+                      "AI completions are disabled in the standalone Artifacts library.",
+                  },
+                },
+                "*"
+              );
               return;
             }
             return;

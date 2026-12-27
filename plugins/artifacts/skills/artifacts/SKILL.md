@@ -33,7 +33,7 @@ Only these pre-bundled libraries are available offline:
 
 - `react`
 - `react-dom`
-- `@ui-sdk/react` (import subpaths such as `@ui-sdk/react/tabs`, `@ui-sdk/react/dialog`)
+- `@ui-sdk/react` (import subpaths such as `@ui-sdk/react/tabs`, `@ui-sdk/react/dialog`, `@ui-sdk/react/agent`)
 - `lucide-react`
 - `recharts`
 - `d3`
@@ -54,6 +54,24 @@ Pass `capabilities: ["storage"]` when an Artifact must persist user data across 
 - `await window.aify.storage.list(prefix?)`
 
 Quotas: normalized relative key (`<= 256` chars, no `..`), valid JSON only, `<= 256 KB` per record, `<= 200` records per Artifact, and `<= 4 MB` total per Artifact.
+
+## Opt-In Text-Only AI Completions (`ai`)
+
+Pass `capabilities: ["ai"]` only when an Artifact needs live text generation (for example, a tutor, quiz grader, or writing assistant). Use `window.aify.ai.complete` (also aliased as `window.claude.complete`):
+
+- `await window.aify.ai.complete("Explain this step")`
+- `await window.aify.ai.complete({ system, prompt, messages, maxTokens, temperature })`
+
+The host prompts the Operator for consent on first use and runs text-only completions with no tools on the session model. Quotas limit each Artifact scope to `<= 16 KB` input, `<= 2048` output tokens, `10/min`, `50` total calls, and `1` active call per session.
+
+## Live AI Awareness and Pin Comments
+
+- Call `window.aify.setContext(summaryObject)` (or use `@ui-sdk/react` with `@ui-sdk/react/agent`) when user actions change view state (active slide, selected tab, form values). After user interaction, the host sends recent state to the next turn.
+- Operators can place numbered pin comments on any element and send them to the Composer inside `<artifact_pin_feedback>` / `<pin_target>` tags. Treat pin comments as user feedback for the next incremental revision.
+
+## Offline HTML Export
+
+Default **Export .html** produces a self-contained offline `.html` file with pre-transpiled code and inlined runtime libraries. Secondary **CDN .html** and **Raw** exports are also available in the toolbar.
 
 ## Incremental Revisions
 

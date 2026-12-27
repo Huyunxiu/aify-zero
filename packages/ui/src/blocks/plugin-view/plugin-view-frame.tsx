@@ -1,5 +1,6 @@
 import { isAppUrl, sandboxOriginFor } from "@workspace/shared/app-url";
 import {
+  buildPluginAiScopeId,
   clampInlineViewHeight,
   createJsonRpcError,
   createJsonRpcNotification,
@@ -10,10 +11,15 @@ import {
   INLINE_VIEW_MAX_HEIGHT_PX,
   isAllowedExternalLinkUrl,
   JSON_RPC_ERROR_CODES,
+  PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE,
+  PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE,
+  PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS,
   PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES,
+  PLUGIN_VIEW_MODEL_CONTEXT_THROTTLE_MS,
   jsonRpcRequestSchema,
   MCP_APPS_PROTOCOL_VERSION,
   PLUGIN_VIEW_MESSAGE_MAX_BYTES,
+  uiAiCompleteParamsSchema,
   uiMessageParamsSchema,
   uiOpenLinkParamsSchema,
   uiRequestDisplayModeParamsSchema,
@@ -23,6 +29,7 @@ import {
   utf8ByteLength,
 } from "@workspace/shared/plugin";
 import type {
+  FileViewerTarget,
   PluginViewCsp,
   PluginViewDisplayMode,
   PluginViewTrust,
@@ -35,6 +42,23 @@ import { useTranslation } from "react-i18next";
 
 import { useOptionalTheme } from "../theme-provider";
 import { buildPluginViewHostContext } from "./host-theme";
+import { PluginAiConsentDialog } from "./plugin-ai-consent-dialog";
+
+const grantedAiScopes = new Set<string>();
+
+/** Clear in-memory `ui/ai-complete` consent grants between tests. */
+export function clearPluginAiConsentGrants(): void {
+  grantedAiScopes.clear();
+}
+
+interface PendingAiConsent {
+  readonly scopeLabel: string;
+  readonly modelName: string | null;
+  readonly maxCallsPerMinute: number;
+  readonly maxCallsPerScope: number;
+  readonly maxOutputTokens: number;
+  readonly resolve: (allowed: boolean) => void;
+}
 
 const ALLOWED_DOWNLOAD_MEDIA_TYPES = [
   "text/html",
@@ -149,6 +173,11 @@ export interface PluginViewFrameProps {
   readonly initialHeight?: number;
   readonly rawFallbackText?: string;
   readonly isStandalonePage?: boolean;
+  readonly fileTarget?: FileViewerTarget & {
+    readonly name?: string;
+    readonly mediaType?: string;
+    readonly bytes?: number;
+  };
   readonly onPrefillComposer?: (text: string) => void;
   readonly onRequestDisplayMode?: (mode: PluginViewDisplayMode) => void;
   readonly onModelContextUpdated?: () => void;
@@ -184,6 +213,7 @@ export function PluginViewFrame({
   initialHeight,
   rawFallbackText,
   isStandalonePage = false,
+  fileTarget,
   onPrefillComposer,
   onRequestDisplayMode,
   onModelContextUpdated,
@@ -204,7 +234,10 @@ export function PluginViewFrame({
   });
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const pushedToolResultKeyRef = React.useRef<string | null>(null);
+  const pushedFileOpenedKeyRef = React.useRef<string | null>(null);
+  const lastModelContextUpdateAtRef = React.useRef<number>(0);
   const [renderUrl, setRenderUrl] = React.useState<string | null>(null);
+  const [ticketFileUrl, setTicketFileUrl] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
   const [approvedDomains, setApprovedDomains] = React.useState<string[]>([]);
@@ -212,6 +245,45 @@ export function PluginViewFrame({
     clampInlineViewHeight(initialHeight ?? 320)
   );
   const [showRaw, setShowRaw] = React.useState(false);
+  const [pendingAiConsent, setPendingAiConsent] =
+    React.useState<PendingAiConsent | null>(null);
+  const pendingConsentPromisesRef = React.useRef(
+    new Map<string, Promise<boolean>>()
+  );
+  const consentQueueRef = React.useRef<PendingAiConsent[]>([]);
+  const activeConsentRef = React.useRef<PendingAiConsent | null>(null);
+  const [activeAiGrant, setActiveAiGrant] = React.useState<{
+    readonly scopeId: string;
+    readonly usedCalls: number;
+    readonly maxCalls: number;
+  } | null>(null);
+
+  const settleActiveConsent = React.useCallback((allowed: boolean) => {
+    const { current } = activeConsentRef;
+    if (!current) {
+      return;
+    }
+    activeConsentRef.current = null;
+    current.resolve(allowed);
+    const next = consentQueueRef.current.shift() ?? null;
+    activeConsentRef.current = next;
+    setPendingAiConsent(next);
+  }, []);
+
+  React.useEffect(
+    () => () => {
+      if (activeConsentRef.current) {
+        activeConsentRef.current.resolve(false);
+        activeConsentRef.current = null;
+      }
+      for (const item of consentQueueRef.current) {
+        item.resolve(false);
+      }
+      consentQueueRef.current = [];
+      pendingConsentPromisesRef.current.clear();
+    },
+    []
+  );
 
   const isDesktopApp = React.useMemo(
     () => typeof window !== "undefined" && isAppUrl(window.location.href),
@@ -239,10 +311,56 @@ export function PluginViewFrame({
         ? undefined
         : FRAMED_VIEW_MAX_HEIGHT_PX;
 
+  const fileTargetSource = fileTarget?.source;
+  const fileTargetSessionId = fileTarget?.sessionId;
+  const fileTargetRevisionId =
+    fileTarget?.source === "deliverable" ? fileTarget.revisionId : undefined;
+  const fileTargetPath =
+    fileTarget?.source === "deliverable"
+      ? fileTarget.entryPath
+      : fileTarget?.path;
+
+  const rpcFileTarget = React.useMemo<FileViewerTarget | undefined>(() => {
+    if (
+      fileTargetSource === undefined ||
+      fileTargetSessionId === undefined ||
+      fileTargetPath === undefined
+    ) {
+      return;
+    }
+    if (fileTargetSource === "deliverable") {
+      if (fileTargetRevisionId === undefined) {
+        return;
+      }
+      return {
+        source: "deliverable",
+        sessionId: fileTargetSessionId,
+        revisionId: fileTargetRevisionId,
+        entryPath: fileTargetPath,
+      };
+    }
+    return {
+      source: "workspace",
+      sessionId: fileTargetSessionId,
+      path: fileTargetPath,
+    };
+  }, [
+    fileTargetSource,
+    fileTargetSessionId,
+    fileTargetRevisionId,
+    fileTargetPath,
+  ]);
+
+  const fileTargetKey = React.useMemo(
+    () => (rpcFileTarget ? JSON.stringify(rpcFileTarget) : ""),
+    [rpcFileTarget]
+  );
+
   React.useEffect(() => {
     let cancelled = false;
     setLoadError(null);
     setRenderUrl(null);
+    setTicketFileUrl(null);
 
     void client.plugin.canvas
       .createRenderTicket({
@@ -251,11 +369,13 @@ export function PluginViewFrame({
         viewId,
         ...(snapshotId === undefined ? {} : { snapshotId }),
         ...(bindingId === undefined ? {} : { bindingId }),
+        ...(rpcFileTarget === undefined ? {} : { fileTarget: rpcFileTarget }),
         ...(approvedDomains.length === 0 ? {} : { approvedDomains }),
       })
       .then((res) => {
         if (!cancelled) {
           setRenderUrl(res.renderUrl);
+          setTicketFileUrl(res.fileUrl ?? null);
         }
       })
       .catch((error: unknown) => {
@@ -273,6 +393,8 @@ export function PluginViewFrame({
     viewId,
     snapshotId,
     bindingId,
+    fileTargetKey,
+    rpcFileTarget,
     approvedDomains,
     retryCount,
   ]);
@@ -348,12 +470,48 @@ export function PluginViewFrame({
     }
   }, [sessionId, snapshotId]);
 
+  const postFileOpened = React.useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win || !fileTarget || ticketFileUrl === null || renderUrl === null) {
+      return;
+    }
+    const key = `${renderUrl}:${fileTargetKey}`;
+    if (pushedFileOpenedKeyRef.current === key) {
+      return;
+    }
+    pushedFileOpenedKeyRef.current = key;
+    const resolvedFileUrl = new URL(ticketFileUrl, window.location.origin).href;
+    win.postMessage(
+      createJsonRpcNotification("ui/notifications/file-opened", {
+        fileUrl: resolvedFileUrl,
+        path:
+          fileTarget.source === "deliverable"
+            ? fileTarget.entryPath
+            : fileTarget.path,
+        ...(fileTarget.name === undefined ? {} : { name: fileTarget.name }),
+        ...(fileTarget.mediaType === undefined
+          ? {}
+          : { mediaType: fileTarget.mediaType }),
+        ...(fileTarget.bytes === undefined ? {} : { bytes: fileTarget.bytes }),
+      }),
+      "*"
+    );
+  }, [fileTarget, fileTargetKey, renderUrl, ticketFileUrl]);
+
   React.useEffect(() => {
     pushedToolResultKeyRef.current = null;
+    pushedFileOpenedKeyRef.current = null;
     if (renderUrl !== null && !isDesktopApp) {
       postHostContext();
     }
-  }, [sessionId, snapshotId, renderUrl, isDesktopApp, postHostContext]);
+  }, [
+    sessionId,
+    snapshotId,
+    fileTargetKey,
+    renderUrl,
+    isDesktopApp,
+    postHostContext,
+  ]);
 
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -397,9 +555,20 @@ export function PluginViewFrame({
                 })
               );
               void pushToolResult();
+              postFileOpened();
               return;
             }
             case "ui/request-display-mode": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to request a display mode."
+                  )
+                );
+                return;
+              }
               const params = uiRequestDisplayModeParamsSchema.safeParse(
                 req.params ?? {}
               );
@@ -523,6 +692,16 @@ export function PluginViewFrame({
               return;
             }
             case "ui/download-file": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to download a file."
+                  )
+                );
+                return;
+              }
               if (!navigator.userActivation?.isActive) {
                 reply(
                   createJsonRpcError(
@@ -595,13 +774,29 @@ export function PluginViewFrame({
                 );
                 return;
               }
-              if (!navigator.userActivation?.isActive) {
+              const hasUserActivation =
+                (navigator.userActivation?.isActive ?? false) ||
+                (navigator.userActivation?.hasBeenActive ?? false);
+              if (!hasUserActivation) {
                 reply(
                   createJsonRpcError(
                     req.id,
                     JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
-                    "ui/update-model-context requires an active user gesture."
+                    "ui/update-model-context requires prior user interaction."
                   )
+                );
+                return;
+              }
+              const now = Date.now();
+              if (
+                now - lastModelContextUpdateAtRef.current <
+                PLUGIN_VIEW_MODEL_CONTEXT_THROTTLE_MS
+              ) {
+                reply(
+                  createJsonRpcResult(req.id, {
+                    updated: false,
+                    throttled: true,
+                  })
                 );
                 return;
               }
@@ -616,6 +811,7 @@ export function PluginViewFrame({
                   );
                   return;
                 }
+                lastModelContextUpdateAtRef.current = now;
                 await client.plugin.canvas.updateModelContext({
                   sessionId,
                   viewKey,
@@ -637,6 +833,16 @@ export function PluginViewFrame({
               return;
             }
             case "ui/open-link": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to open a link."
+                  )
+                );
+                return;
+              }
               if (!navigator.userActivation?.isActive) {
                 reply(
                   createJsonRpcError(
@@ -666,6 +872,16 @@ export function PluginViewFrame({
               return;
             }
             case "ui/clipboard-write": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to write to the clipboard."
+                  )
+                );
+                return;
+              }
               const allowed = permissions?.includes("clipboardWrite") ?? false;
               if (!allowed || !navigator.userActivation?.isActive) {
                 reply(
@@ -693,6 +909,139 @@ export function PluginViewFrame({
               }
               return;
             }
+            case "ui/ai-complete": {
+              if (
+                isStandalonePage ||
+                !sessionId ||
+                !permissions?.includes("aiComplete")
+              ) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "ui/ai-complete requires a session-bound view declaring aiComplete permission."
+                  )
+                );
+                return;
+              }
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to call AI completions."
+                  )
+                );
+                return;
+              }
+              const parsedAi = uiAiCompleteParamsSchema.safeParse(
+                req.params ?? {}
+              );
+              if (!parsedAi.success) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.INVALID_PARAMS,
+                    "Invalid ui/ai-complete parameters."
+                  )
+                );
+                return;
+              }
+              const scopeKey = parsedAi.data.artifactKey ?? viewId;
+              const scopeId = buildPluginAiScopeId(
+                sessionId,
+                canonicalId,
+                scopeKey
+              );
+              if (!grantedAiScopes.has(scopeId)) {
+                let consentPromise =
+                  pendingConsentPromisesRef.current.get(scopeId);
+                if (!consentPromise) {
+                  consentPromise = (async () => {
+                    let modelName: string | null = null;
+                    let maxCallsPerMinute = PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE;
+                    let maxCallsPerScope = PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE;
+                    let maxOutputTokens = PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS;
+                    const info = await client.plugin.canvas
+                      .getAiInfo({
+                        sessionId,
+                        canonicalId,
+                        viewId,
+                        scopeKey,
+                      })
+                      .catch(() => null);
+                    if (info) {
+                      modelName = info.model;
+                      ({ maxCallsPerMinute } = info.quotas);
+                      ({ maxCallsPerScope } = info.quotas);
+                      ({ maxOutputTokens } = info.quotas);
+                    }
+                    const allowed = await new Promise<boolean>((resolve) => {
+                      const entry: PendingAiConsent = {
+                        scopeLabel: parsedAi.data.artifactKey
+                          ? `${title} (${parsedAi.data.artifactKey})`
+                          : title,
+                        modelName,
+                        maxCallsPerMinute,
+                        maxCallsPerScope,
+                        maxOutputTokens,
+                        resolve,
+                      };
+                      if (activeConsentRef.current === null) {
+                        activeConsentRef.current = entry;
+                        setPendingAiConsent(entry);
+                      } else {
+                        consentQueueRef.current.push(entry);
+                      }
+                    });
+                    if (allowed) {
+                      grantedAiScopes.add(scopeId);
+                    }
+                    return allowed;
+                  })().finally(() => {
+                    pendingConsentPromisesRef.current.delete(scopeId);
+                  });
+                  pendingConsentPromisesRef.current.set(
+                    scopeId,
+                    consentPromise
+                  );
+                }
+                const allowed = await consentPromise;
+                if (!allowed) {
+                  reply(
+                    createJsonRpcError(
+                      req.id,
+                      JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                      "Operator denied AI completion permission."
+                    )
+                  );
+                  return;
+                }
+              }
+              try {
+                const completed = await client.plugin.canvas.completeAi({
+                  sessionId,
+                  canonicalId,
+                  viewId,
+                  params: parsedAi.data,
+                });
+                setActiveAiGrant({
+                  scopeId,
+                  usedCalls: completed.usage.usedCalls,
+                  maxCalls: completed.usage.maxCalls,
+                });
+                reply(createJsonRpcResult(req.id, completed));
+              } catch (error) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.QUOTA_EXCEEDED,
+                    error instanceof Error ? error.message : String(error)
+                  )
+                );
+              }
+              return;
+            }
             default: {
               reply(
                 createJsonRpcError(
@@ -711,6 +1060,7 @@ export function PluginViewFrame({
       if (rawRecord.method === "ui/notifications/initialized") {
         postHostContext();
         void pushToolResult();
+        postFileOpened();
         return;
       }
       if (rawRecord.method === "ui/notifications/size-changed") {
@@ -745,6 +1095,7 @@ export function PluginViewFrame({
     onModelContextUpdated,
     postHostContext,
     pushToolResult,
+    postFileOpened,
   ]);
 
   if (showRaw && rawFallbackText !== undefined) {
@@ -823,6 +1174,43 @@ export function PluginViewFrame({
           </Button>
         </div>
       )}
+      {activeAiGrant !== null && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1 text-xs"
+          data-part="plugin-ai-grant-bar"
+        >
+          <span className="tabular-nums text-muted-foreground">
+            {t(
+              "pluginCanvas.aiGrantStatus",
+              "AI enabled ({{used}}/{{max}} calls)",
+              {
+                used: activeAiGrant.usedCalls,
+                max: activeAiGrant.maxCalls,
+              }
+            )}
+          </span>
+          <Button
+            onClick={() => {
+              grantedAiScopes.delete(activeAiGrant.scopeId);
+              setActiveAiGrant(null);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            {t("pluginCanvas.revokeAi", "Revoke")}
+          </Button>
+        </div>
+      )}
+      <PluginAiConsentDialog
+        maxCallsPerMinute={pendingAiConsent?.maxCallsPerMinute}
+        maxCallsPerScope={pendingAiConsent?.maxCallsPerScope}
+        maxOutputTokens={pendingAiConsent?.maxOutputTokens}
+        modelName={pendingAiConsent?.modelName ?? null}
+        onAllow={() => settleActiveConsent(true)}
+        onDeny={() => settleActiveConsent(false)}
+        open={pendingAiConsent !== null}
+        title={pendingAiConsent?.scopeLabel ?? title}
+      />
       {renderUrl === null ? (
         <div
           aria-hidden="true"

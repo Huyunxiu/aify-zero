@@ -29,6 +29,21 @@ export const PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES = 8 * 1024;
 /** Maximum combined bytes of all `ui/update-model-context` entries in one session (24 KB). */
 export const PLUGIN_VIEW_MODEL_CONTEXT_SESSION_MAX_BYTES = 24 * 1024;
 
+/** Minimum interval between accepted `ui/update-model-context` updates per view (ms). */
+export const PLUGIN_VIEW_MODEL_CONTEXT_THROTTLE_MS = 500;
+
+/** Maximum UTF-8 input bytes accepted by host-mediated `ui/ai-complete` (16 KB). */
+export const PLUGIN_VIEW_AI_MAX_INPUT_BYTES = 16 * 1024;
+
+/** Maximum output tokens permitted per `ui/ai-complete` call. */
+export const PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS = 2048;
+
+/** Maximum `ui/ai-complete` calls allowed per minute per scope. */
+export const PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE = 10;
+
+/** Maximum cumulative `ui/ai-complete` calls allowed per `(sessionId, canonicalId, scopeKey)`. */
+export const PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE = 50;
+
 /** Maximum size in bytes for one lazily loaded tool-result sidecar snapshot (1 MB). */
 export const PLUGIN_VIEW_SNAPSHOT_MAX_BYTES = 1024 * 1024;
 
@@ -188,9 +203,25 @@ export interface GenericPluginSessionContext {
   readonly workspaceDir: string;
 }
 
-/** Resolved descriptor for one Plugin View slot (`toolView`, `panelTab`, or `page`). */
+/** Target file bound to a `ui.fileViewers` Sandbox Proxy render ticket. */
+export const fileViewerTargetSchema = z.discriminatedUnion("source", [
+  z.object({
+    source: z.literal("deliverable"),
+    sessionId: z.string().min(1),
+    revisionId: z.string().min(1),
+    entryPath: z.string().min(1),
+  }),
+  z.object({
+    source: z.literal("workspace"),
+    sessionId: z.string().min(1),
+    path: z.string().min(1),
+  }),
+]);
+export type FileViewerTarget = z.infer<typeof fileViewerTargetSchema>;
+
+/** Resolved descriptor for one Plugin View slot (`toolView`, `panelTab`, `page`, or `fileViewer`). */
 export interface PluginViewDescriptor {
-  readonly slot: "toolView" | "panelTab" | "page";
+  readonly slot: "toolView" | "panelTab" | "page" | "fileViewer";
   readonly installId?: string;
   readonly canonicalId: string;
   readonly pluginName: string;
@@ -203,6 +234,8 @@ export interface PluginViewDescriptor {
   readonly trust: PluginViewTrust;
   readonly serverKey?: string;
   readonly tools?: readonly string[];
+  readonly extensions?: readonly string[];
+  readonly mediaTypes?: readonly string[];
   readonly allowedTools?: readonly string[];
   readonly csp?: PluginViewCsp;
   readonly permissions?: readonly string[];
@@ -361,6 +394,64 @@ export const uiOpenLinkParamsSchema = z.object({
   url: z.string().min(1),
 });
 export type UiOpenLinkParams = z.infer<typeof uiOpenLinkParamsSchema>;
+
+/** One message item inside host-mediated `ui/ai-complete`. */
+export const uiAiCompleteMessageSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string().min(1),
+});
+export type UiAiCompleteMessage = z.infer<typeof uiAiCompleteMessageSchema>;
+
+/** Params for host-mediated `ui/ai-complete` text-only model completion. */
+export const uiAiCompleteParamsSchema = z
+  .object({
+    artifactKey: z.string().min(1).max(120).optional(),
+    prompt: z.string().min(1).optional(),
+    messages: z.array(uiAiCompleteMessageSchema).min(1).max(32).optional(),
+    system: z.string().optional(),
+    maxTokens: z
+      .number()
+      .int()
+      .min(1)
+      .max(PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS)
+      .optional(),
+    temperature: z.number().min(0).max(2).optional(),
+  })
+  .refine(
+    (data) =>
+      (data.prompt !== undefined && data.prompt.trim().length > 0) ||
+      (data.messages !== undefined && data.messages.length > 0),
+    "Either prompt or messages is required for ui/ai-complete."
+  );
+export type UiAiCompleteParams = z.infer<typeof uiAiCompleteParamsSchema>;
+
+/** Build the canonical consent and quota scope identifier for `ui/ai-complete`. */
+export function buildPluginAiScopeId(
+  sessionId: string,
+  canonicalId: string,
+  scopeKey: string
+): string {
+  return `${sessionId}\0${canonicalId}\0${scopeKey}`;
+}
+
+/** Measure total UTF-8 input bytes across system, prompt, and messages. */
+export function calculateAiCompleteInputBytes(
+  params: UiAiCompleteParams
+): number {
+  let total = 0;
+  if (params.system) {
+    total += utf8ByteLength(params.system);
+  }
+  if (params.prompt) {
+    total += utf8ByteLength(params.prompt);
+  }
+  if (params.messages) {
+    for (const msg of params.messages) {
+      total += utf8ByteLength(msg.content);
+    }
+  }
+  return total;
+}
 
 /** Validate that an external link target uses `http://` or `https://`. */
 export function isAllowedExternalLinkUrl(rawUrl: string): boolean {

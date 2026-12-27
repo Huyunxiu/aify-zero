@@ -27,6 +27,7 @@ export * from "./jobs";
 export * from "./mcp";
 export * from "./memory";
 export * from "./model/input-kinds";
+export { createModelGateway } from "./model/gateway";
 export type * from "./types";
 export { SessionEventRegistry } from "./session-events";
 export type { RunHandle, StartedTurns } from "./session-events";

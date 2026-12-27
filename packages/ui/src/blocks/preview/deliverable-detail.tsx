@@ -1,8 +1,10 @@
+import { mediaTypeOfPath, resolveFileViewer } from "@workspace/agent-client";
 import type {
   DeliverableDetail,
   DeliverableRevision,
 } from "@workspace/agent-client";
 import { LayersIcon } from "@workspace/ui/icons";
+import { fileNameOf } from "@workspace/ui/lib/workspace-path";
 import type * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -11,6 +13,7 @@ import { useDeliverableDetail } from "./deliverable-detail-hooks";
 import { DeliverableRevisionControls } from "./deliverable-toolbar";
 import { deliverableFileUrl, primaryDeliverableFile } from "./deliverable-url";
 import { FileViewer } from "./file-viewer";
+import { PluginFileViewerHost } from "./file-viewer-open-with";
 
 export type DeliverableDetailActionsContext = {
   readonly activeRevision: DeliverableRevision;
@@ -21,7 +24,9 @@ export type DeliverableDetailActionsContext = {
 export type DeliverableDetailTabProps = {
   readonly active: boolean;
   readonly deliverableId: string;
+  readonly onModelContextUpdated?: () => void;
   readonly onPinnedRevisionUnavailable?: () => void;
+  readonly onPrefillComposer?: (text: string) => void;
   readonly pinnedRevisionId?: string;
   readonly pinnedRevisionNumber?: number;
   readonly renderActions: (
@@ -36,7 +41,9 @@ export type DeliverableDetailTabProps = {
 export function DeliverableDetailTab({
   active,
   deliverableId,
+  onModelContextUpdated,
   onPinnedRevisionUnavailable,
+  onPrefillComposer,
   pinnedRevisionId,
   pinnedRevisionNumber,
   renderActions,
@@ -87,6 +94,24 @@ export function DeliverableDetailTab({
     activeRevision.files,
     activeRevision.entryPath
   );
+  const primaryRelPath =
+    primaryFile?.relativePath ?? activeRevision.entryPath ?? detail.title;
+  const primaryMediaType =
+    primaryFile?.mediaType ?? mediaTypeOfPath(primaryRelPath);
+  const builtInResolved = resolveFileViewer({
+    path: primaryRelPath,
+    mediaType: primaryMediaType,
+    files: activeRevision.files,
+    entryPath: activeRevision.entryPath,
+  });
+  const deliverableTarget = primaryFile
+    ? ({
+        source: "deliverable",
+        sessionId: detail.sessionId,
+        revisionId: activeRevision.id,
+        entryPath: primaryFile.relativePath,
+      } as const)
+    : undefined;
 
   return (
     <div
@@ -110,37 +135,41 @@ export function DeliverableDetailTab({
         </div>
       </div>
       <div className="min-h-0 flex-1">
-        <FileViewer
-          buildFileUrl={(relPath, opts) =>
-            deliverableFileUrl(
-              detail.sessionId,
-              activeRevision.id,
-              relPath,
-              opts
-            )
-          }
-          description={activeRevision.description}
-          entryPath={activeRevision.entryPath}
-          fileCount={activeRevision.fileCount}
-          files={activeRevision.files}
-          kind={detail.kind}
-          localEntryPath={localEntryPath}
-          mode={mode}
-          onOpenExternal={openExternal}
-          reloadKey={reloadKey}
-          staticHtmlSource={
-            primaryFile
-              ? {
-                  source: "deliverable",
-                  sessionId: detail.sessionId,
-                  revisionId: activeRevision.id,
-                  entryPath: primaryFile.relativePath,
-                }
-              : undefined
-          }
-          title={detail.title}
-          totalBytes={activeRevision.totalBytes}
-        />
+        <PluginFileViewerHost
+          active={active}
+          builtIn={builtInResolved}
+          bytes={primaryFile?.bytes ?? activeRevision.totalBytes}
+          fileTarget={deliverableTarget}
+          mediaType={primaryMediaType}
+          name={fileNameOf(primaryRelPath) || detail.title}
+          onModelContextUpdated={onModelContextUpdated}
+          onPrefillComposer={onPrefillComposer}
+          path={primaryRelPath}
+          sessionId={detail.sessionId}
+        >
+          <FileViewer
+            buildFileUrl={(relPath, opts) =>
+              deliverableFileUrl(
+                detail.sessionId,
+                activeRevision.id,
+                relPath,
+                opts
+              )
+            }
+            description={activeRevision.description}
+            entryPath={activeRevision.entryPath}
+            fileCount={activeRevision.fileCount}
+            files={activeRevision.files}
+            kind={detail.kind}
+            localEntryPath={localEntryPath}
+            mode={mode}
+            onOpenExternal={openExternal}
+            reloadKey={reloadKey}
+            staticHtmlSource={deliverableTarget}
+            title={detail.title}
+            totalBytes={activeRevision.totalBytes}
+          />
+        </PluginFileViewerHost>
       </div>
     </div>
   );

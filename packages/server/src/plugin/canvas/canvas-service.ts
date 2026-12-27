@@ -12,7 +12,10 @@ import type { BuiltInPluginRegistry } from "../builtin-plugins";
 import { viewDescriptorsFromManifest } from "../builtin-plugins";
 import type { PluginService } from "../plugin.service";
 import type { PluginModelContextStore } from "./model-context-store";
-import type { PluginRenderTicketStore } from "./render-ticket";
+import type {
+  PluginRenderTicketStore,
+  StaticDeliverableTicketBinding,
+} from "./render-ticket";
 import type { PluginToolSnapshotStore } from "./snapshot-store";
 
 export interface PluginCanvasServiceOptions {
@@ -222,7 +225,12 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         : null;
       return listAllViewDescriptors(
         ctx ? { botPlugins: ctx.botPlugins } : undefined
-      ).filter((d) => d.slot === "toolView" || d.slot === "panelTab");
+      ).filter(
+        (d) =>
+          d.slot === "toolView" ||
+          d.slot === "panelTab" ||
+          d.slot === "fileViewer"
+      );
     },
 
     listOperatorPages(): PluginViewDescriptor[] {
@@ -528,9 +536,11 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       readonly serverOrigin?: string;
       readonly htmlContent?: string;
       readonly useProxyWrapper?: boolean;
+      readonly fileViewerTarget?: StaticDeliverableTicketBinding;
     }): Promise<{
       readonly ticket: string;
       readonly renderUrl: string;
+      readonly fileUrl?: string;
       readonly trust: "plugin" | "untrusted-content";
       readonly expiresAt: number;
       readonly bindingAuthority: string;
@@ -546,9 +556,11 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       readonly viewId: string;
     } | null> {
       const sessionViews = await this.listSessionViews(input.sessionId);
+      const expectedSlot =
+        input.fileViewerTarget !== undefined ? "fileViewer" : "panelTab";
       const listed = sessionViews.find(
         (view) =>
-          view.slot === "panelTab" &&
+          view.slot === expectedSlot &&
           view.canonicalId === input.canonicalId &&
           view.viewId === input.viewId
       );
@@ -559,7 +571,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         input.sessionId
       ).descriptors.find(
         (view) =>
-          view.slot === "panelTab" &&
+          view.slot === listed.slot &&
           view.installId === listed.installId &&
           view.canonicalId === input.canonicalId &&
           view.viewId === input.viewId
@@ -570,6 +582,8 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       const resourceUri = descriptor.entry.startsWith("ui://")
         ? descriptor.entry
         : undefined;
+      const hasAssets =
+        builtInPlugins.get(descriptor.canonicalId)?.assetsRoot !== undefined;
       const ticket = tickets.mint({
         sessionId: input.sessionId,
         ...(descriptor.installId === undefined
@@ -579,6 +593,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         viewId: descriptor.viewId,
         entry: descriptor.entry,
         trust: descriptor.trust,
+        ...(hasAssets ? { allowBuiltinAssets: true } : {}),
         ...(descriptor.rootPath === undefined
           ? {}
           : { rootPath: descriptor.rootPath }),
@@ -599,6 +614,9 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         ...(input.serverOrigin === undefined
           ? {}
           : { serverOrigin: input.serverOrigin }),
+        ...(input.fileViewerTarget === undefined
+          ? {}
+          : { fileViewerTarget: input.fileViewerTarget }),
         approvedDomains:
           descriptor.trust === "plugin" ? (input.approvedDomains ?? []) : [],
       });
@@ -606,6 +624,9 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       return {
         ...ticket,
         renderUrl: input.useProxyWrapper ? `${base}?proxy=1` : base,
+        ...(input.fileViewerTarget === undefined
+          ? {}
+          : { fileUrl: `${base}/__file` }),
         bindingAuthority: `${descriptor.canonicalId}:`,
         canonicalId: ticket.canonicalId,
         viewId: ticket.viewId,

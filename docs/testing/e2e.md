@@ -164,14 +164,15 @@ language, because each case gets a new context and its `localStorage` is empty.
 
 Use these cases as a starting point for a change to one surface:
 
-| Surface                                        | Cases                                              |
-| ---------------------------------------------- | -------------------------------------------------- |
-| Session panel collapse and layout              | `session-panel-collapse.e2e.ts`                    |
-| Side Session (open, reload, redirect, promote) | `side-session.e2e.ts`                              |
-| Subagent view and approvals                    | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts` |
-| Outputs and interactive Artifacts              | `artifacts-and-deliverables.e2e.ts`                |
-| Session list and sidebar                       | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`  |
-| Bot delete (settings, sidebar, hidden Session) | `bot-delete.e2e.ts`                                |
+| Surface                                                   | Cases                                              |
+| --------------------------------------------------------- | -------------------------------------------------- |
+| Session panel collapse and layout                         | `session-panel-collapse.e2e.ts`                    |
+| Side Session (open, reload, redirect, promote)            | `side-session.e2e.ts`                              |
+| Subagent view and approvals                               | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts` |
+| Outputs and interactive Artifacts                         | `artifacts-and-deliverables.e2e.ts`                |
+| Wave 2 Artifacts: pins, context, AI, offline, fileViewers | `artifacts-wave2.e2e.ts`                           |
+| Session list and sidebar                                  | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`  |
+| Bot delete (settings, sidebar, hidden Session)            | `bot-delete.e2e.ts`                                |
 
 ## What the cases do
 
@@ -416,6 +417,22 @@ the page:
 If the page marks as read while hidden, the dispatcher thinks that a person looked, and the
 system notification never appears. The read mark therefore depends on a visible page, not
 on a page that exists.
+
+### Wave 2 Artifacts (`artifacts-wave2.e2e.ts`)
+
+This file has five cases:
+
+1. The case adds a pin comment to an element. The Composer keeps an existing draft, and the
+   pending prefill does not send a message. The draft contains one untrusted-data wrapper
+   after the case selects Replace. A sent pin stays sent after a reload.
+2. The case fills an input in an Artifact. The live context update reaches the API after the
+   interaction. The next fake-model turn reads the value from the prompt.
+3. The trusted host asks for AI consent. The case confirms that the dialog is outside the
+   sandbox, denies one call, allows one call, revokes the grant, and denies the next call.
+4. The case exports the default `.html` file and opens it at `file://` with the browser
+   offline. The React counter changes from 0 to 1, and the page makes no HTTP request.
+5. A fixture `ui.fileViewers` plugin reads a `.slides.md` file through `/__file` in Outputs
+   and Files View. The operator switches between the plugin and the built-in preview.
 
 ## Inspect a scene
 
