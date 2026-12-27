@@ -108,10 +108,29 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
       }
 
       const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);
+      const ancestorSessionIds =
+        input.sessionId === undefined
+          ? []
+          : await runtime.store.listAncestorSessionIds(input.sessionId);
       let htmlContent: string | undefined;
       let serverOrigin: string | undefined;
+      const snapshot =
+        input.bindingId !== undefined &&
+        input.sessionId !== undefined &&
+        input.snapshotId !== undefined
+          ? pluginCanvasService.getToolSnapshot(
+              input.sessionId,
+              input.snapshotId,
+              ancestorSessionIds
+            )
+          : null;
+      const resourceUri =
+        snapshot?.canonicalId === target.canonicalId &&
+        snapshot.viewId === target.viewId
+          ? (snapshot.resourceUri ?? target.resourceUri)
+          : target.resourceUri;
 
-      if (target.resourceUri !== undefined) {
+      if (resourceUri !== undefined) {
         await runtime.ensureBuiltInMcpServer?.(
           target.canonicalId,
           target.serverKey,
@@ -133,7 +152,7 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
           const lease = await runtime.mcpHost.manager.acquire(targetServer);
           try {
             if (lease.status === "ready" && lease.readResource) {
-              const resource = await lease.readResource(target.resourceUri);
+              const resource = await lease.readResource(resourceUri);
               const first = (
                 resource.contents as readonly Record<string, unknown>[]
               ).find(
@@ -150,30 +169,34 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         }
       }
 
-      const minted = pluginCanvasService.createRenderTicket({
-        ...(input.sessionId === undefined
-          ? {}
-          : {
-              sessionId: input.sessionId,
-              ancestorSessionIds: await runtime.store.listAncestorSessionIds(
-                input.sessionId
-              ),
-            }),
+      const ticketInput = {
         canonicalId: input.canonicalId,
         viewId: input.viewId,
-        ...(input.snapshotId === undefined
-          ? {}
-          : { snapshotId: input.snapshotId }),
-        ...(input.bindingId === undefined
-          ? {}
-          : { bindingId: input.bindingId }),
         ...(input.approvedDomains === undefined
           ? {}
           : { approvedDomains: input.approvedDomains }),
         ...(htmlContent === undefined ? {} : { htmlContent }),
         ...(serverOrigin === undefined ? {} : { serverOrigin }),
         useProxyWrapper,
-      });
+      };
+      const minted =
+        input.bindingId === undefined && input.sessionId !== undefined
+          ? await pluginCanvasService.createPanelTabTicket({
+              ...ticketInput,
+              sessionId: input.sessionId,
+            })
+          : pluginCanvasService.createRenderTicket({
+              ...ticketInput,
+              ...(input.sessionId === undefined
+                ? {}
+                : { sessionId: input.sessionId, ancestorSessionIds }),
+              ...(input.snapshotId === undefined
+                ? {}
+                : { snapshotId: input.snapshotId }),
+              ...(input.bindingId === undefined
+                ? {}
+                : { bindingId: input.bindingId }),
+            });
       if (!minted) {
         throw new ApiError("PLUGIN_NOT_FOUND", {
           data: { installId: `${input.canonicalId}:${input.viewId}` },

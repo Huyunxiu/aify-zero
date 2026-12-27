@@ -37,8 +37,6 @@ export function InlinePluginView({
   const release = budget?.release;
   const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
   const [docked, setDocked] = React.useState(false);
-  // React reports a mount with no live iframe until the render URL exists.
-  const mountedLocally = React.useRef(false);
 
   const spec = React.useMemo(() => parseInlineViewFence(code), [code]);
   const uiRef = spec ? ctx?.viewsByHandle.get(spec.id) : undefined;
@@ -49,7 +47,6 @@ export function InlinePluginView({
   const isLive =
     viewHandle !== undefined && (budget ? budget.isActive(viewHandle) : true);
   const inlineVisible = React.useRef(false);
-  const panelStillOpen = React.useRef(false);
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el || !activate || !viewHandle || docked || expanded) {
@@ -72,9 +69,6 @@ export function InlinePluginView({
     );
     observer.observe(el);
     return () => {
-      panelStillOpen.current = Boolean(
-        el.querySelector('[data-part="plugin-view-iframe"]')
-      );
       observer.disconnect();
     };
   }, [viewHandle, activate, docked, expanded]);
@@ -195,28 +189,12 @@ export function InlinePluginView({
           bindingId={uiRef.bindingId}
           onMountState={(active) => {
             if (active) {
-              mountedLocally.current =
-                inlineVisible.current &&
-                Boolean(
-                  containerRef.current?.querySelector(
-                    '[data-part="plugin-view-iframe"]'
-                  )
-                );
               if (!inlineVisible.current) {
                 release?.(viewHandle);
               }
               return;
             }
-            if (!mountedLocally.current) {
-              return;
-            }
-            mountedLocally.current = false;
-            if (panelStillOpen.current) {
-              panelStillOpen.current = false;
-              setDocked(true);
-            } else if (release) {
-              release?.(viewHandle);
-            }
+            release?.(viewHandle);
           }}
           title={uiRef.title}
           trust={uiRef.trust}
@@ -516,20 +494,6 @@ export function FramedPluginViewStack({
                 return next;
               });
             } else {
-              const panelStillOpen = [
-                ...(elRef.current?.parentElement?.querySelectorAll(
-                  '[data-part="plugin-view-iframe"]'
-                ) ?? []),
-              ].some(
-                (node) =>
-                  node.getAttribute("title") === active.title &&
-                  !node.closest('[data-part="plugin-view-framed"]')
-              );
-              if (!panelStillOpen) {
-                setDockedHandles((prev) =>
-                  new Set(prev).add(active.viewHandle)
-                );
-              }
               release?.(active.viewHandle);
             }
           }}

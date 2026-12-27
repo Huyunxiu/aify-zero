@@ -310,6 +310,7 @@ export function buildBuiltInRuntimeMcpServer(input: {
       canonicalId: definition.canonicalId,
       installId,
       serverKey,
+      rootPath: definition.rootPath ?? definition.dataDir,
       inProcessTransportKey: transportKey,
     },
   };

@@ -520,10 +520,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
               }
               const hook = await buildHookExtension(sessionId);
               if (!hook) {
-                return {
-                  decision: "deny",
-                  reason: "No session hooks are available.",
-                };
+                // No Plugin Hooks are configured, so no hook decides this call.
+                return null;
               }
               const res = await hook.callPreToolUse({
                 sessionId,
