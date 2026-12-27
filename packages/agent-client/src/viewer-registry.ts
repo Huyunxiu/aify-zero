@@ -126,7 +126,7 @@ export function matchPluginFileViewers<
  * Pick the default active viewer between the kernel built-in previewer and
  * matching plugin `ui.fileViewers`.
  *
- * - Explicit user preference (`"builtin"` or a matching plugin key) wins.
+ * - Explicit Operator preference (`"builtin"` or a matching plugin key) wins.
  * - Otherwise, when built-in only offers `"file-card"` or `"code"`, prefer the
  *   highest-specificity matching plugin viewer.
  * - When built-in has a dedicated preview (`image`, `audio`, `video`, `pdf`,

@@ -149,7 +149,8 @@ _Avoid_: Fullscreen canvas, standalone preview, artifact popup
 **Viewer Registry**:
 The shared extension and MIME type dispatcher used by both **Outputs View** and `Files View` to
 select a built-in read-only previewer (image/gallery, audio, video, PDF, Markdown, CSV/TSV table,
-read-only static HTML via **Sandbox Proxy**, code, or fallback file card).
+read-only static HTML via **Sandbox Proxy**, code, or fallback file card) or a matching Plugin
+`ui.fileViewers` view with an **Open with** switcher.
 _Avoid_: Kind switch, preview map
 
 **Block**:

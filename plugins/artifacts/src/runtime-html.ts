@@ -168,9 +168,17 @@ function buildBridgeScript(input: {
       serialized = serialized.slice(0, 7400) + "...";
     }
     if (!serialized || serialized === lastSentContext) return;
-    lastSentContext = serialized;
     const id = nextId++;
-    pending.set(id, { resolve: () => {}, reject: () => {} });
+    pending.set(id, {
+      resolve: (res) => {
+        if (res && res.updated === true) {
+          lastSentContext = serialized;
+        } else if (res && res.throttled === true && contextTimer === null) {
+          contextTimer = setTimeout(flushContextSync, 550);
+        }
+      },
+      reject: () => {},
+    });
     parent.postMessage({
       jsonrpc: "2.0",
       id,
@@ -246,7 +254,7 @@ function buildBridgeScript(input: {
   const buildStableSelector = (el) => {
     if (!el || el.nodeType !== 1) return undefined;
     const tag = el.tagName.toLowerCase();
-    if (tag === "canvas" || tag === "img" || tag === "svg") return undefined;
+    if (tag === "canvas" || tag === "img" || tag === "svg" || (typeof el.closest === "function" && el.closest("svg"))) return undefined;
     if (el.id && /^[A-Za-z_][\\w-]*$/.test(el.id)) {
       return "#" + CSS.escape(el.id);
     }
@@ -289,6 +297,9 @@ function buildBridgeScript(input: {
           if (target) {
             const rect = target.getBoundingClientRect();
             if (rect.width > 0 || rect.height > 0) {
+              if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) {
+                continue;
+              }
               left = Math.max(12, Math.min(vw - 12, rect.left + Math.min(rect.width / 2, 24)));
               top = Math.max(12, Math.min(vh - 12, rect.top + Math.min(rect.height / 2, 16)));
             }

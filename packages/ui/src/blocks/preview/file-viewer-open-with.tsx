@@ -117,10 +117,8 @@ export function PluginFileViewerHost({
     setSelectedKey(null);
   }, [path]);
 
-  const persistedPref = React.useMemo(
-    () => (matching.length > 0 ? readViewerPreference(prefExtKey) : null),
-    [matching.length, prefExtKey]
-  );
+  const persistedPref =
+    matching.length > 0 ? readViewerPreference(prefExtKey) : null;
 
   const effectivePref =
     selectedKey ?? (disableDefaultPlugin ? "builtin" : persistedPref);

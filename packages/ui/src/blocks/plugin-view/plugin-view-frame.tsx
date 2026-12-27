@@ -1,6 +1,6 @@
 import { isAppUrl, sandboxOriginFor } from "@workspace/shared/app-url";
 import {
-  calculateAiCompleteInputBytes,
+  buildPluginAiScopeId,
   clampInlineViewHeight,
   createJsonRpcError,
   createJsonRpcNotification,
@@ -13,9 +13,9 @@ import {
   JSON_RPC_ERROR_CODES,
   PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE,
   PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE,
-  PLUGIN_VIEW_AI_MAX_INPUT_BYTES,
   PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS,
   PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES,
+  PLUGIN_VIEW_MODEL_CONTEXT_THROTTLE_MS,
   jsonRpcRequestSchema,
   MCP_APPS_PROTOCOL_VERSION,
   PLUGIN_VIEW_MESSAGE_MAX_BYTES,
@@ -247,11 +247,43 @@ export function PluginViewFrame({
   const [showRaw, setShowRaw] = React.useState(false);
   const [pendingAiConsent, setPendingAiConsent] =
     React.useState<PendingAiConsent | null>(null);
+  const pendingConsentPromisesRef = React.useRef(
+    new Map<string, Promise<boolean>>()
+  );
+  const consentQueueRef = React.useRef<PendingAiConsent[]>([]);
+  const activeConsentRef = React.useRef<PendingAiConsent | null>(null);
   const [activeAiGrant, setActiveAiGrant] = React.useState<{
     readonly scopeId: string;
     readonly usedCalls: number;
     readonly maxCalls: number;
   } | null>(null);
+
+  const settleActiveConsent = React.useCallback((allowed: boolean) => {
+    const { current } = activeConsentRef;
+    if (!current) {
+      return;
+    }
+    activeConsentRef.current = null;
+    current.resolve(allowed);
+    const next = consentQueueRef.current.shift() ?? null;
+    activeConsentRef.current = next;
+    setPendingAiConsent(next);
+  }, []);
+
+  React.useEffect(
+    () => () => {
+      if (activeConsentRef.current) {
+        activeConsentRef.current.resolve(false);
+        activeConsentRef.current = null;
+      }
+      for (const item of consentQueueRef.current) {
+        item.resolve(false);
+      }
+      consentQueueRef.current = [];
+      pendingConsentPromisesRef.current.clear();
+    },
+    []
+  );
 
   const isDesktopApp = React.useMemo(
     () => typeof window !== "undefined" && isAppUrl(window.location.href),
@@ -736,7 +768,10 @@ export function PluginViewFrame({
                 return;
               }
               const now = Date.now();
-              if (now - lastModelContextUpdateAtRef.current < 400) {
+              if (
+                now - lastModelContextUpdateAtRef.current <
+                PLUGIN_VIEW_MODEL_CONTEXT_THROTTLE_MS
+              ) {
                 reply(
                   createJsonRpcResult(req.id, {
                     updated: false,
@@ -872,52 +907,66 @@ export function PluginViewFrame({
                 );
                 return;
               }
-              if (
-                calculateAiCompleteInputBytes(parsedAi.data) >
-                PLUGIN_VIEW_AI_MAX_INPUT_BYTES
-              ) {
-                reply(
-                  createJsonRpcError(
-                    req.id,
-                    JSON_RPC_ERROR_CODES.QUOTA_EXCEEDED,
-                    `AI completion input exceeds ${PLUGIN_VIEW_AI_MAX_INPUT_BYTES} bytes.`
-                  )
-                );
-                return;
-              }
               const scopeKey = parsedAi.data.artifactKey ?? viewId;
-              const scopeId = `${sessionId}\0${canonicalId}\0${scopeKey}`;
+              const scopeId = buildPluginAiScopeId(
+                sessionId,
+                canonicalId,
+                scopeKey
+              );
               if (!grantedAiScopes.has(scopeId)) {
-                let modelName: string | null = null;
-                let maxCallsPerMinute = PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE;
-                let maxCallsPerScope = PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE;
-                let maxOutputTokens = PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS;
-                const info = await client.plugin.canvas
-                  .getAiInfo({
-                    sessionId,
-                    canonicalId,
-                    scopeKey,
-                  })
-                  .catch(() => null);
-                if (info) {
-                  modelName = info.model;
-                  ({ maxCallsPerMinute } = info.quotas);
-                  ({ maxCallsPerScope } = info.quotas);
-                  ({ maxOutputTokens } = info.quotas);
-                }
-                const allowed = await new Promise<boolean>((resolve) => {
-                  setPendingAiConsent({
-                    scopeLabel: parsedAi.data.artifactKey
-                      ? `${title} (${parsedAi.data.artifactKey})`
-                      : title,
-                    modelName,
-                    maxCallsPerMinute,
-                    maxCallsPerScope,
-                    maxOutputTokens,
-                    resolve,
+                let consentPromise =
+                  pendingConsentPromisesRef.current.get(scopeId);
+                if (!consentPromise) {
+                  consentPromise = (async () => {
+                    let modelName: string | null = null;
+                    let maxCallsPerMinute = PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE;
+                    let maxCallsPerScope = PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE;
+                    let maxOutputTokens = PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS;
+                    const info = await client.plugin.canvas
+                      .getAiInfo({
+                        sessionId,
+                        canonicalId,
+                        viewId,
+                        scopeKey,
+                      })
+                      .catch(() => null);
+                    if (info) {
+                      modelName = info.model;
+                      ({ maxCallsPerMinute } = info.quotas);
+                      ({ maxCallsPerScope } = info.quotas);
+                      ({ maxOutputTokens } = info.quotas);
+                    }
+                    const allowed = await new Promise<boolean>((resolve) => {
+                      const entry: PendingAiConsent = {
+                        scopeLabel: parsedAi.data.artifactKey
+                          ? `${title} (${parsedAi.data.artifactKey})`
+                          : title,
+                        modelName,
+                        maxCallsPerMinute,
+                        maxCallsPerScope,
+                        maxOutputTokens,
+                        resolve,
+                      };
+                      if (activeConsentRef.current === null) {
+                        activeConsentRef.current = entry;
+                        setPendingAiConsent(entry);
+                      } else {
+                        consentQueueRef.current.push(entry);
+                      }
+                    });
+                    if (allowed) {
+                      grantedAiScopes.add(scopeId);
+                    }
+                    return allowed;
+                  })().finally(() => {
+                    pendingConsentPromisesRef.current.delete(scopeId);
                   });
-                });
-                setPendingAiConsent(null);
+                  pendingConsentPromisesRef.current.set(
+                    scopeId,
+                    consentPromise
+                  );
+                }
+                const allowed = await consentPromise;
                 if (!allowed) {
                   reply(
                     createJsonRpcError(
@@ -928,7 +977,6 @@ export function PluginViewFrame({
                   );
                   return;
                 }
-                grantedAiScopes.add(scopeId);
               }
               try {
                 const completed = await client.plugin.canvas.completeAi({
@@ -1091,7 +1139,7 @@ export function PluginViewFrame({
           className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1 text-xs"
           data-part="plugin-ai-grant-bar"
         >
-          <span className="text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {t(
               "pluginCanvas.aiGrantStatus",
               "AI enabled ({{used}}/{{max}} calls)",
@@ -1118,8 +1166,8 @@ export function PluginViewFrame({
         maxCallsPerScope={pendingAiConsent?.maxCallsPerScope}
         maxOutputTokens={pendingAiConsent?.maxOutputTokens}
         modelName={pendingAiConsent?.modelName ?? null}
-        onAllow={() => pendingAiConsent?.resolve(true)}
-        onDeny={() => pendingAiConsent?.resolve(false)}
+        onAllow={() => settleActiveConsent(true)}
+        onDeny={() => settleActiveConsent(false)}
         open={pendingAiConsent !== null}
         title={pendingAiConsent?.scopeLabel ?? title}
       />

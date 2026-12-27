@@ -21,6 +21,7 @@ import {
 import { session_table } from "@workspace/db";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { createPluginCanvasAiService } from "../src/plugin/canvas/ai-complete.service";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -1041,6 +1042,21 @@ describe("@aify/artifacts Built-in Plugin", () => {
       revision: 1,
     });
 
+    store.commentAdd({
+      sessionId: "s-fork",
+      ancestorSessionIds: ["s-parent"],
+      artifactKey: "deck",
+      revision: 1,
+      anchor: { selector: "#cta", xPct: 50, yPct: 80 },
+      body: "Tighten CTA copy in mid fork",
+    });
+    const inheritedInGrandchild = store.commentList({
+      sessionId: "s-grandchild",
+      ancestorSessionIds: ["s-fork", "s-parent"],
+      artifactKey: "deck",
+      revision: 1,
+    });
+
     const batch = store.commentMarkSent({
       sessionId: "s-parent",
       ancestorSessionIds: [],
@@ -1064,6 +1080,13 @@ describe("@aify/artifacts Built-in Plugin", () => {
       pinNumber: pin1.number,
       clampedY: pin1.anchor.yPct,
       inheritedCount: inheritedInFork.length,
+      grandchildCount: inheritedInGrandchild.length,
+      parentStillIsolated: store.commentList({
+        sessionId: "s-parent",
+        ancestorSessionIds: [],
+        artifactKey: "deck",
+        revision: 1,
+      }).length,
       sentCount: batch.sent.length,
       secondSentCount: secondBatch.sent.length,
       hasWrapper:
@@ -1077,6 +1100,8 @@ describe("@aify/artifacts Built-in Plugin", () => {
       pinNumber: 1,
       clampedY: 100,
       inheritedCount: 1,
+      grandchildCount: 2,
+      parentStillIsolated: 1,
       sentCount: 1,
       secondSentCount: 0,
       hasWrapper: true,
@@ -1085,7 +1110,7 @@ describe("@aify/artifacts Built-in Plugin", () => {
     });
   });
 
-  test("gates host-mediated ui/ai-complete on permission, input cap, rate limit, and single-flight concurrency", async () => {
+  test("gates host-mediated ui/ai-complete via public oRPC on permission, input cap, same-tick concurrency, rate limit, and scope quota", async () => {
     let releaseFirst: (() => void) | undefined;
     let calls = 0;
     server = await createTestServer("aify-artifacts-ai-", {
@@ -1099,6 +1124,7 @@ describe("@aify/artifacts Built-in Plugin", () => {
         return `reply:${prompt ?? messages?.at(-1)?.content ?? ""}`;
       },
     });
+    // Direct row insert: avoids starting a live agent stream just to bind a session id.
     await server.db.insert(session_table).values({
       id: "s-ai",
       title: "AI Session",
@@ -1123,39 +1149,49 @@ describe("@aify/artifacts Built-in Plugin", () => {
       ],
     });
 
-    const deniedView = await server.runtime.pluginCanvasAiService.complete({
-      sessionId: "s-ai",
-      canonicalId: ARTIFACTS_CANONICAL_ID,
-      viewId: "library",
-      params: { artifactKey: "tutor", prompt: "hi" },
-    });
-
-    const tooLarge = await server.runtime.pluginCanvasAiService.complete({
+    const infoBefore = await server.client.plugin.canvas.getAiInfo({
       sessionId: "s-ai",
       canonicalId: ARTIFACTS_CANONICAL_ID,
       viewId: "artifact-preview",
-      params: { artifactKey: "tutor", prompt: "x".repeat(17_000) },
+      scopeKey: "tutor",
     });
 
-    const firstPromise = server.runtime.pluginCanvasAiService.complete({
+    await expect(
+      server.client.plugin.canvas.completeAi({
+        sessionId: "s-ai",
+        canonicalId: ARTIFACTS_CANONICAL_ID,
+        viewId: "library",
+        params: { artifactKey: "tutor", prompt: "hi" },
+      })
+    ).rejects.toThrow(/not available|permission/iu);
+
+    await expect(
+      server.client.plugin.canvas.completeAi({
+        sessionId: "s-ai",
+        canonicalId: ARTIFACTS_CANONICAL_ID,
+        viewId: "artifact-preview",
+        params: { artifactKey: "tutor", prompt: "x".repeat(17_000) },
+      })
+    ).rejects.toThrow(/exceeds/iu);
+
+    // Fire two calls in the same synchronous tick to prove pre-await lock acquisition.
+    const firstPromise = server.client.plugin.canvas.completeAi({
       sessionId: "s-ai",
       canonicalId: ARTIFACTS_CANONICAL_ID,
       viewId: "artifact-preview",
       params: { artifactKey: "tutor", prompt: "first" },
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 15);
-    });
-    const concurrent = await server.runtime.pluginCanvasAiService.complete({
+    const concurrentPromise = server.client.plugin.canvas.completeAi({
       sessionId: "s-ai",
       canonicalId: ARTIFACTS_CANONICAL_ID,
       viewId: "artifact-preview",
       params: { artifactKey: "tutor", prompt: "second" },
     });
+    await expect(concurrentPromise).rejects.toThrow(/already running/iu);
     releaseFirst?.();
     const first = await firstPromise;
 
-    const multiTurn = await server.runtime.pluginCanvasAiService.complete({
+    const multiTurn = await server.client.plugin.canvas.completeAi({
       sessionId: "s-ai",
       canonicalId: ARTIFACTS_CANONICAL_ID,
       viewId: "artifact-preview",
@@ -1169,28 +1205,78 @@ describe("@aify/artifacts Built-in Plugin", () => {
       },
     });
 
+    // Exercise 10/min rate limit and 50/scope cumulative quota with a deterministic clock.
+    let clockMs = 10_000;
+    const quotaService = createPluginCanvasAiService({
+      canvasService: server.runtime.pluginCanvasService,
+      resolveSessionModel: () =>
+        Promise.resolve({
+          modelRef: { providerId: "demo", modelId: "demo-chat" },
+          targetResolver: () => {
+            throw new Error("unused");
+          },
+        }),
+      completeOverride: ({ prompt }) => Promise.resolve(`ok:${prompt ?? ""}`),
+      now: () => clockMs,
+    });
+    for (let i = 0; i < 10; i += 1) {
+      const ok = await quotaService.complete({
+        sessionId: "s-ai",
+        canonicalId: ARTIFACTS_CANONICAL_ID,
+        viewId: "artifact-preview",
+        params: { artifactKey: "quota-test", prompt: `p-${i}` },
+      });
+      if (!ok.ok) {
+        throw new Error(`Unexpected failure at call ${i}: ${ok.code}`);
+      }
+    }
+    const rateLimited = await quotaService.complete({
+      sessionId: "s-ai",
+      canonicalId: ARTIFACTS_CANONICAL_ID,
+      viewId: "artifact-preview",
+      params: { artifactKey: "quota-test", prompt: "p-11" },
+    });
+    for (let bucket = 1; bucket < 5; bucket += 1) {
+      clockMs += 61_000;
+      for (let i = 0; i < 10; i += 1) {
+        await quotaService.complete({
+          sessionId: "s-ai",
+          canonicalId: ARTIFACTS_CANONICAL_ID,
+          viewId: "artifact-preview",
+          params: { artifactKey: "quota-test", prompt: `b${bucket}-${i}` },
+        });
+      }
+    }
+    clockMs += 61_000;
+    const scopeExhausted = await quotaService.complete({
+      sessionId: "s-ai",
+      canonicalId: ARTIFACTS_CANONICAL_ID,
+      viewId: "artifact-preview",
+      params: { artifactKey: "quota-test", prompt: "p-51" },
+    });
+
     expect({
-      deniedOk: deniedView.ok,
-      tooLargeCode: tooLarge.ok ? null : tooLarge.code,
-      concurrentCode: concurrent.ok ? null : concurrent.code,
-      firstText: first.ok ? first.result.text : null,
-      multiTurnText: multiTurn.ok ? multiTurn.result.text : null,
-      usedCalls: multiTurn.ok ? multiTurn.result.usage.usedCalls : null,
+      model: infoBefore.model,
+      firstText: first.text,
+      multiTurnText: multiTurn.text,
+      usedCalls: multiTurn.usage.usedCalls,
+      rateLimitCode: rateLimited.ok ? null : rateLimited.code,
+      scopeQuotaCode: scopeExhausted.ok ? null : scopeExhausted.code,
     }).toStrictEqual({
-      deniedOk: false,
-      tooLargeCode: "INPUT_TOO_LARGE",
-      concurrentCode: "CONCURRENCY_LIMIT",
+      model: "demo/demo-chat",
       firstText: "reply:first",
       multiTurnText: "reply:quiz me",
       usedCalls: 2,
+      rateLimitCode: "RATE_LIMITED",
+      scopeQuotaCode: "QUOTA_EXCEEDED",
     });
   });
 
-  test("exports 100% offline self-contained HTML with zero external URLs and only imported runtime chunks", () => {
+  test("exports self-contained offline HTML with dynamic React chunks and inlined @ui-sdk/web components", () => {
     const manifest = loadArtifactRuntimeManifest();
     const offlineReact = exportArtifactRevision({
-      artifactKey: "offline-tabs",
-      title: "Offline Tabs",
+      artifactKey: "offline-drawer",
+      title: "Offline Drawer",
       revision: {
         revision: 1,
         format: "react",
@@ -1205,7 +1291,7 @@ describe("@aify/artifacts Built-in Plugin", () => {
         {
           path: "App.tsx",
           content:
-            'import { Tabs } from "@ui-sdk/react/tabs"; export default function App(): JSX.Element { return <div>{String(Boolean(Tabs))}</div>; }',
+            'import { Drawer } from "@ui-sdk/react/drawer"; export default function App(): JSX.Element { return <div>{String(Boolean(Drawer))}</div>; }',
         },
       ],
       mode: "offline-html",
@@ -1224,31 +1310,44 @@ describe("@aify/artifacts Built-in Plugin", () => {
         runtimeVersion: manifest.uiSdkWebDir,
         entryPath: "index.html",
         description: null,
-        capabilities: [],
+        capabilities: [ARTIFACT_CAPABILITY_STORAGE],
         files: [],
         createdAt: 0,
       },
       files: [
         {
           path: "index.html",
-          content: `<!doctype html><html><head><link rel="stylesheet" href="/api/plugin-sandbox/builtin-assets/@aify/artifacts/ui-sdk-web/web.css" /><script type="module" src="/api/plugin-sandbox/builtin-assets/@aify/artifacts/${manifest.uiSdkWebDir}/web.js"></script></head><body><h1>OK</h1></body></html>`,
+          content: `<!doctype html><html><head><link rel="stylesheet" href="/api/plugin-sandbox/builtin-assets/@aify/artifacts/ui-sdk-web/web.css" /><script type="module" src="/api/plugin-sandbox/builtin-assets/@aify/artifacts/${manifest.uiSdkWebDir}/web.js"></script></head><body><ui-button>Save</ui-button></body></html>`,
         },
       ],
       mode: "offline-html",
+      storageSnapshot: { count: 7 },
       manifest,
       assetsRoot: ARTIFACTS_ASSETS_ROOT,
     });
+
+    const importMapMatch =
+      /<script type="importmap">([\s\S]*?)<\/script>/u.exec(
+        offlineReact.content
+      );
+    const reactImportMap = JSON.parse(importMapMatch?.[1] ?? "{}") as {
+      imports?: Record<string, string>;
+    };
+    const drawerDataUrl = reactImportMap.imports?.["@ui-sdk/react/drawer"];
+    const drawerDecoded = drawerDataUrl
+      ? Buffer.from(
+          drawerDataUrl.replace("data:text/javascript;base64,", ""),
+          "base64"
+        ).toString("utf-8")
+      : "";
 
     expect({
       hasNoExternalCdn:
         !offlineReact.content.includes("https://esm.sh") &&
         !offlineReact.content.includes("https://cdn.jsdelivr.net"),
-      hasDataUrlImportMap: offlineReact.content.includes(
-        "data:text/javascript;base64,"
-      ),
-      inlinesUsedTabsAndChunks:
-        offlineReact.content.includes('"@ui-sdk/react/tabs"') &&
-        offlineReact.content.includes('"@aify-chunk/'),
+      inlinesDynamicDrawerChunk:
+        drawerDecoded.includes('"@aify-chunk/') &&
+        !drawerDecoded.includes('import("./'),
       omitsUnusedThreeAndD3:
         !offlineReact.content.includes('"three"') &&
         !offlineReact.content.includes('"d3"'),
@@ -1259,18 +1358,18 @@ describe("@aify/artifacts Built-in Plugin", () => {
         offlineReact.content.includes("jsxDEV") ||
         offlineReact.content.includes("_jsx(") ||
         offlineReact.content.includes("jsx("),
-      htmlInlinedUiSdkWeb:
+      htmlInlinedUiSdkWebComponent:
         !offlineHtml.content.includes("/api/plugin-sandbox/builtin-assets/") &&
-        offlineHtml.content.includes("<style>") &&
-        offlineHtml.content.includes('<script type="module">'),
+        offlineHtml.content.includes('"@aify-web/button.js"') &&
+        offlineHtml.content.includes('"@aify-web/" + u + ".js"') &&
+        offlineHtml.content.includes('"count":7'),
     }).toStrictEqual({
       hasNoExternalCdn: true,
-      hasDataUrlImportMap: true,
-      inlinesUsedTabsAndChunks: true,
+      inlinesDynamicDrawerChunk: true,
       omitsUnusedThreeAndD3: true,
       hasDarkClass: true,
       preTranspiledJsx: true,
-      htmlInlinedUiSdkWeb: true,
+      htmlInlinedUiSdkWebComponent: true,
     });
   });
 });

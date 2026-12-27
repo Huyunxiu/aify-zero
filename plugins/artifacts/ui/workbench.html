@@ -136,6 +136,11 @@
         let commentMode = false;
         let pendingAnchor = null;
         let revisionComments = [];
+        let openFeedbackMessage = "";
+        let openCommentIds = [];
+        let commentBtnEl = null;
+        let commentBarEl = null;
+        let mountedStageKey = null;
 
         const callTool = (name, args) =>
           new Promise((resolve, reject) => {
@@ -231,10 +236,125 @@
               )
             : html;
         };
+        const renderCommentsUi = () => {
+          const openCount = revisionComments.filter(
+            (c) => c.status === "open"
+          ).length;
+          if (commentBtnEl) {
+            commentBtnEl.textContent =
+              openCount > 0 ? "Comment (" + openCount + ")" : "Comment";
+            commentBtnEl.dataset.active = String(commentMode);
+          }
+          if (!commentBarEl || !selected) {
+            syncPinsToInner();
+            return;
+          }
+          commentBarEl.hidden = !commentMode && revisionComments.length === 0;
+          const nodes = [];
+          const cHead = document.createElement("div");
+          cHead.style.cssText =
+            "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
+          const cHint = document.createElement("span");
+          cHint.className = "meta";
+          cHint.textContent = "Click any element in the preview to drop a pin.";
+          cHead.append(cHint);
+          if (openCount > 0 && openFeedbackMessage) {
+            const sendBtn = document.createElement("button");
+            sendBtn.textContent = "Send to chat (" + openCount + ")";
+            sendBtn.onclick = async () => {
+              if (!selected || !openFeedbackMessage) return;
+              await callHost("ui/message", {
+                content: [{ type: "text", text: openFeedbackMessage }],
+              });
+              await callTool("comment_mark_sent", {
+                artifactKey: selected.key,
+                revision: selected.activeRevision,
+                commentIds: openCommentIds,
+              });
+              commentMode = false;
+              await loadComments();
+            };
+            cHead.append(sendBtn);
+          }
+          nodes.push(cHead);
+          if (pendingAnchor) {
+            const form = document.createElement("form");
+            form.style.cssText = "display:flex;gap:6px;align-items:center;";
+            const input = document.createElement("input");
+            input.placeholder = "Describe what to change here...";
+            input.style.cssText =
+              "flex:1;min-width:0;font:inherit;color:var(--ui-fg);background:var(--ui-bg);border:1px solid var(--ui-border);border-radius:6px;padding:4px 8px;";
+            const addBtn = document.createElement("button");
+            addBtn.type = "submit";
+            addBtn.textContent = "Add pin";
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.textContent = "Cancel";
+            cancelBtn.onclick = () => {
+              pendingAnchor = null;
+              renderCommentsUi();
+            };
+            form.onsubmit = async (ev) => {
+              ev.preventDefault();
+              const body = input.value.trim();
+              if (!body || !selected) return;
+              await callTool("comment_add", {
+                artifactKey: selected.key,
+                revision: selected.activeRevision,
+                anchor: pendingAnchor,
+                body,
+              });
+              pendingAnchor = null;
+              await loadComments();
+            };
+            form.append(input, addBtn, cancelBtn);
+            nodes.push(form);
+            setTimeout(() => input.focus(), 0);
+          }
+          for (const c of revisionComments) {
+            const row = document.createElement("div");
+            row.style.cssText =
+              "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;border:1px solid var(--ui-border);border-radius:6px;";
+            const txt = document.createElement("span");
+            txt.textContent = "#" + c.number + " [" + c.status + "] " + c.body;
+            const actions = document.createElement("span");
+            actions.style.cssText = "display:flex;gap:4px;";
+            if (c.status !== "resolved") {
+              const resBtn = document.createElement("button");
+              resBtn.textContent = "Resolve";
+              resBtn.onclick = async () => {
+                await callTool("comment_update", {
+                  artifactKey: selected.key,
+                  commentId: c.id,
+                  status: "resolved",
+                });
+                await loadComments();
+              };
+              actions.append(resBtn);
+            }
+            const rmBtn = document.createElement("button");
+            rmBtn.textContent = "Remove";
+            rmBtn.onclick = async () => {
+              await callTool("comment_delete", {
+                artifactKey: selected.key,
+                commentId: c.id,
+              });
+              await loadComments();
+            };
+            actions.append(rmBtn);
+            row.append(txt, actions);
+            nodes.push(row);
+          }
+          commentBarEl.replaceChildren(...nodes);
+          syncPinsToInner();
+        };
         const render = () => {
           const app = document.getElementById("app");
           if (!selected) {
             innerFrame = null;
+            commentBtnEl = null;
+            commentBarEl = null;
+            mountedStageKey = null;
             const top = document.createElement("div");
             top.className = "top";
             const title = document.createElement("strong");
@@ -271,6 +391,14 @@
             app.replaceChildren(top, list);
             return;
           }
+
+          const nextStageKey =
+            selected.key + ":" + selected.activeRevision + ":" + mode;
+          if (mountedStageKey === nextStageKey && commentBarEl) {
+            renderCommentsUi();
+            return;
+          }
+          mountedStageKey = nextStageKey;
 
           const rev =
             selected.revisions.find(
@@ -318,18 +446,17 @@
             pendingAnchor = null;
             render();
           };
-          const openCount = revisionComments.filter(
-            (c) => c.status === "open"
-          ).length;
           const cBtn = document.createElement("button");
-          cBtn.textContent =
-            openCount > 0 ? "Comment (" + openCount + ")" : "Comment";
-          cBtn.dataset.active = String(commentMode);
+          commentBtnEl = cBtn;
           cBtn.onclick = () => {
-            mode = "preview";
             commentMode = !commentMode;
             if (!commentMode) pendingAnchor = null;
-            render();
+            if (mode !== "preview") {
+              mode = "preview";
+              render();
+              return;
+            }
+            renderCommentsUi();
           };
           const chkWrap = document.createElement("label");
           chkWrap.style.cssText =
@@ -414,105 +541,9 @@
           top.append(left, right);
 
           const commentBar = document.createElement("div");
-          commentBar.hidden = !commentMode && revisionComments.length === 0;
           commentBar.style.cssText =
             "padding:6px 10px;border-bottom:1px solid var(--ui-border);background:var(--ui-card);display:flex;flex-direction:column;gap:6px;";
-          const cHead = document.createElement("div");
-          cHead.style.cssText =
-            "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;";
-          const cHint = document.createElement("span");
-          cHint.className = "meta";
-          cHint.textContent = "Click any element in the preview to drop a pin.";
-          cHead.append(cHint);
-          if (openCount > 0) {
-            const sendBtn = document.createElement("button");
-            sendBtn.textContent = "Send to chat (" + openCount + ")";
-            sendBtn.onclick = async () => {
-              const batch = unwrap(
-                await callTool("comment_format_batch", {
-                  artifactKey: selected.key,
-                  revision: selected.activeRevision,
-                })
-              );
-              if (batch && batch.message) {
-                await callHost("ui/message", {
-                  content: [{ type: "text", text: batch.message }],
-                });
-                commentMode = false;
-                await loadComments();
-              }
-            };
-            cHead.append(sendBtn);
-          }
-          commentBar.append(cHead);
-          if (pendingAnchor) {
-            const form = document.createElement("form");
-            form.style.cssText = "display:flex;gap:6px;align-items:center;";
-            const input = document.createElement("input");
-            input.placeholder = "Describe what to change here...";
-            input.style.cssText =
-              "flex:1;min-width:0;font:inherit;color:var(--ui-fg);background:var(--ui-bg);border:1px solid var(--ui-border);border-radius:6px;padding:4px 8px;";
-            const addBtn = document.createElement("button");
-            addBtn.type = "submit";
-            addBtn.textContent = "Add pin";
-            const cancelBtn = document.createElement("button");
-            cancelBtn.type = "button";
-            cancelBtn.textContent = "Cancel";
-            cancelBtn.onclick = () => {
-              pendingAnchor = null;
-              render();
-            };
-            form.onsubmit = async (ev) => {
-              ev.preventDefault();
-              const body = input.value.trim();
-              if (!body) return;
-              await callTool("comment_add", {
-                artifactKey: selected.key,
-                revision: selected.activeRevision,
-                anchor: pendingAnchor,
-                body,
-              });
-              pendingAnchor = null;
-              await loadComments();
-            };
-            form.append(input, addBtn, cancelBtn);
-            commentBar.append(form);
-            setTimeout(() => input.focus(), 0);
-          }
-          for (const c of revisionComments) {
-            const row = document.createElement("div");
-            row.style.cssText =
-              "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 6px;border:1px solid var(--ui-border);border-radius:6px;";
-            const txt = document.createElement("span");
-            txt.textContent = "#" + c.number + " [" + c.status + "] " + c.body;
-            const actions = document.createElement("span");
-            actions.style.cssText = "display:flex;gap:4px;";
-            if (c.status !== "resolved") {
-              const resBtn = document.createElement("button");
-              resBtn.textContent = "Resolve";
-              resBtn.onclick = async () => {
-                await callTool("comment_update", {
-                  artifactKey: selected.key,
-                  commentId: c.id,
-                  status: "resolved",
-                });
-                await loadComments();
-              };
-              actions.append(resBtn);
-            }
-            const rmBtn = document.createElement("button");
-            rmBtn.textContent = "Remove";
-            rmBtn.onclick = async () => {
-              await callTool("comment_delete", {
-                artifactKey: selected.key,
-                commentId: c.id,
-              });
-              await loadComments();
-            };
-            actions.append(rmBtn);
-            row.append(txt, actions);
-            commentBar.append(row);
-          }
+          commentBarEl = commentBar;
 
           const stage = document.createElement("div");
           stage.className = "stage";
@@ -537,6 +568,7 @@
           wrap.className = "detail";
           wrap.append(top, commentBar, stage);
           app.replaceChildren(wrap);
+          renderCommentsUi();
         };
         const syncPinsToInner = () => {
           if (!innerFrame || !innerFrame.contentWindow) return;
@@ -560,6 +592,8 @@
         const loadComments = async () => {
           if (!selected) {
             revisionComments = [];
+            openFeedbackMessage = "";
+            openCommentIds = [];
             render();
             return;
           }
@@ -571,11 +605,17 @@
               })
             );
             revisionComments = Array.isArray(res.comments) ? res.comments : [];
+            openFeedbackMessage =
+              typeof res.openFeedbackMessage === "string"
+                ? res.openFeedbackMessage
+                : "";
+            openCommentIds = Array.isArray(res.openIds) ? res.openIds : [];
           } catch {
             revisionComments = [];
+            openFeedbackMessage = "";
+            openCommentIds = [];
           }
           render();
-          syncPinsToInner();
         };
         const openItem = async (key, revision) => {
           selected = unwrap(
@@ -621,12 +661,12 @@
             if (msg.method === "aify/comments/picked") {
               pendingAnchor =
                 msg.params && msg.params.anchor ? msg.params.anchor : null;
-              render();
+              renderCommentsUi();
               return;
             }
             if (msg.method === "aify/comments/select") {
               commentMode = true;
-              render();
+              renderCommentsUi();
               return;
             }
             if (

@@ -189,6 +189,48 @@ function collectBareSpecifiers(code: string): Set<string> {
   return found;
 }
 
+function isContainedPath(rootDir: string, targetPath: string): boolean {
+  const rel = path.relative(rootDir, targetPath);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function inlineAssetModuleTree(input: {
+  readonly assetsRoot: string;
+  readonly imports: Record<string, string>;
+  readonly visitedRelativePaths: Set<string>;
+  readonly specifier: string;
+  readonly relPath: string;
+}): void {
+  if (Object.hasOwn(input.imports, input.specifier)) {
+    return;
+  }
+  const absPath = path.resolve(input.assetsRoot, input.relPath);
+  if (!isContainedPath(input.assetsRoot, absPath) || !existsSync(absPath)) {
+    return;
+  }
+  input.visitedRelativePaths.add(input.relPath);
+  const raw = readFileSync(absPath, "utf-8");
+  const relDir = path.posix.dirname(input.relPath);
+  const rewritten = raw.replaceAll(
+    /((?:from|import)\s*|import\s*\(\s*)["'](\.[^"']+)["']/gu,
+    (_match, prefix: string, relSpec: string) => {
+      const targetRel = path.posix.normalize(path.posix.join(relDir, relSpec));
+      const syntheticSpec = `@aify-chunk/${targetRel}`;
+      if (!input.visitedRelativePaths.has(targetRel)) {
+        inlineAssetModuleTree({
+          assetsRoot: input.assetsRoot,
+          imports: input.imports,
+          visitedRelativePaths: input.visitedRelativePaths,
+          specifier: syntheticSpec,
+          relPath: targetRel,
+        });
+      }
+      return `${prefix}${JSON.stringify(syntheticSpec)}`;
+    }
+  );
+  input.imports[input.specifier] = toJsDataUrl(rewritten);
+}
+
 function buildOfflineImportMap(input: {
   readonly transpiledFiles: Readonly<Record<string, string>>;
   readonly manifest: ArtifactRuntimeManifest;
@@ -210,49 +252,77 @@ function buildOfflineImportMap(input: {
   }
 
   const visitedRelativePaths = new Set<string>();
-  const inlineModule = (specifier: string, relPath: string): void => {
-    if (Object.hasOwn(imports, specifier)) {
-      return;
-    }
-    const absPath = path.resolve(input.assetsRoot, relPath);
-    if (!existsSync(absPath)) {
-      return;
-    }
-    visitedRelativePaths.add(relPath);
-    const raw = readFileSync(absPath, "utf-8");
-    const relDir = path.posix.dirname(relPath);
-    const rewritten = raw.replaceAll(
-      /((?:from|import)\s*)["'](\.[^"']+)["']/gu,
-      (_match, prefix: string, relSpec: string) => {
-        const targetRel = path.posix.normalize(
-          path.posix.join(relDir, relSpec)
-        );
-        const syntheticSpec = `@aify-chunk/${targetRel}`;
-        if (!visitedRelativePaths.has(targetRel)) {
-          inlineModule(syntheticSpec, targetRel);
-        }
-        return `${prefix}${JSON.stringify(syntheticSpec)}`;
-      }
-    );
-    imports[specifier] = toJsDataUrl(rewritten);
-  };
-
   for (const spec of neededSpecifiers) {
     const relPath = input.manifest.importMap[spec];
     if (relPath) {
-      inlineModule(spec, relPath);
+      inlineAssetModuleTree({
+        assetsRoot: input.assetsRoot,
+        imports,
+        visitedRelativePaths,
+        specifier: spec,
+        relPath,
+      });
     }
   }
   return imports;
+}
+
+function collectReferencedUiSdkWebComponents(
+  html: string,
+  componentNames: readonly string[]
+): string[] {
+  const tags = new Set<string>();
+  for (const [match] of html.matchAll(/\bui-[a-z][a-z0-9-]*/giu)) {
+    tags.add(match.toLowerCase());
+  }
+  const matched = new Set<string>();
+  for (const tag of tags) {
+    let best: string | undefined;
+    for (const name of componentNames) {
+      const singular = name.replace(/s$/u, "");
+      if (
+        (tag === `ui-${name}` ||
+          tag.startsWith(`ui-${name}-`) ||
+          tag === `ui-${singular}` ||
+          tag.startsWith(`ui-${singular}-`)) &&
+        name.length > (best?.length ?? 0)
+      ) {
+        best = name;
+      }
+    }
+    if (best !== undefined) {
+      matched.add(best);
+    }
+  }
+  return [...matched].toSorted();
 }
 
 function inlineHtmlOfflineAssets(input: {
   readonly html: string;
   readonly manifest: ArtifactRuntimeManifest;
   readonly assetsRoot: string;
+  readonly storageScript: string;
 }): string {
-  const uiSdkDir = path.join(input.assetsRoot, input.manifest.uiSdkWebDir);
+  const uiSdkDir = path.resolve(input.assetsRoot, input.manifest.uiSdkWebDir);
+  const webImports: Record<string, string> = {};
+  const visitedRelativePaths = new Set<string>();
   let out = input.html;
+
+  // Inline local @tailwindcss/browser if referenced by the HTML Artifact.
+  out = out.replaceAll(
+    /<script\b[^>]*\bsrc=["'][^"']*\/api\/plugin-sandbox\/builtin-assets\/@aify\/artifacts\/[^"']*tailwindcss-browser\.js["'][^>]*>\s*<\/script>/giu,
+    (match) => {
+      const twPath = path.resolve(
+        input.assetsRoot,
+        input.manifest.tailwindBrowserScript
+      );
+      if (!isContainedPath(input.assetsRoot, twPath) || !existsSync(twPath)) {
+        return match;
+      }
+      return `<script>\n${escapeInlineScript(readFileSync(twPath, "utf-8"))}\n</script>`;
+    }
+  );
+
   out = out.replaceAll(
     /<script\b[^>]*\bsrc=["'][^"']*\/api\/plugin-sandbox\/builtin-assets\/@aify\/artifacts\/ui-sdk-web(?:@[^/"']+)?\/([^"']+)["'][^>]*>\s*<\/script>/giu,
     (match, relFile: string) => {
@@ -260,11 +330,37 @@ function inlineHtmlOfflineAssets(input: {
         return match;
       }
       const abs = path.resolve(uiSdkDir, relFile);
-      if (!abs.startsWith(uiSdkDir) || !existsSync(abs)) {
+      if (!isContainedPath(uiSdkDir, abs) || !existsSync(abs)) {
         return match;
       }
       const isModule = /\btype=["']module["']/iu.test(match);
-      const code = escapeInlineScript(readFileSync(abs, "utf-8"));
+      let rawCode = readFileSync(abs, "utf-8");
+      if (relFile === "web.js") {
+        const listMatch = /`([a-z0-9.-]+)`\.split\(`\.`\)/u.exec(rawCode);
+        const componentList = listMatch?.[1]?.split(".") ?? [];
+        const usedComponents = collectReferencedUiSdkWebComponents(
+          input.html,
+          componentList
+        );
+        for (const comp of usedComponents) {
+          inlineAssetModuleTree({
+            assetsRoot: input.assetsRoot,
+            imports: webImports,
+            visitedRelativePaths,
+            specifier: `@aify-web/${comp}.js`,
+            relPath: path.posix.join(
+              input.manifest.uiSdkWebDir,
+              "web",
+              `${comp}.js`
+            ),
+          });
+        }
+        rawCode = rawCode.replace(
+          /new URL\(`\$\{u\}\.js`,t\)\.href/u,
+          '"@aify-web/" + u + ".js"'
+        );
+      }
+      const code = escapeInlineScript(rawCode);
       return isModule
         ? `<script type="module">\n${code}\n</script>`
         : `<script>\n${code}\n</script>`;
@@ -277,12 +373,27 @@ function inlineHtmlOfflineAssets(input: {
         return match;
       }
       const abs = path.resolve(uiSdkDir, relFile);
-      if (!abs.startsWith(uiSdkDir) || !existsSync(abs)) {
+      if (!isContainedPath(uiSdkDir, abs) || !existsSync(abs)) {
         return match;
       }
       return `<style>\n${escapeInlineStyle(readFileSync(abs, "utf-8"))}\n</style>`;
     }
   );
+
+  const headInjections = [
+    Object.keys(webImports).length > 0
+      ? `<script type="importmap">${escapeJsonForScript({ imports: webImports })}</script>`
+      : "",
+    input.storageScript,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  if (headInjections) {
+    out = /<head\b[^>]*>/iu.test(out)
+      ? out.replace(/<head\b[^>]*>/iu, (tag) => `${tag}\n${headInjections}`)
+      : `${headInjections}\n${out}`;
+  }
   return out;
 }
 
@@ -369,6 +480,13 @@ export function exportArtifactRevision(input: {
 
   const assetsRoot = input.assetsRoot ?? ARTIFACTS_ASSETS_ROOT;
   const manifest = input.manifest ?? loadArtifactRuntimeManifest(assetsRoot);
+  const storageScript = buildExportStorageBootstrap({
+    artifactKey: input.artifactKey,
+    storageEnabled: input.revision.capabilities.includes("storage"),
+    ...(input.storageSnapshot === undefined
+      ? {}
+      : { storageSnapshot: input.storageSnapshot }),
+  });
 
   if (input.revision.format === "html" && input.files.length === 1) {
     const [only] = input.files;
@@ -378,6 +496,7 @@ export function exportArtifactRevision(input: {
             html: only!.content,
             manifest,
             assetsRoot,
+            storageScript,
           })
         : only!.content;
     return {
@@ -390,13 +509,6 @@ export function exportArtifactRevision(input: {
 
   const themeVars = sanitizeThemeVariables(input.themeVariables);
   const htmlClassAttr = input.themeMode === "dark" ? ' class="dark"' : "";
-  const storageScript = buildExportStorageBootstrap({
-    artifactKey: input.artifactKey,
-    storageEnabled: input.revision.capabilities.includes("storage"),
-    ...(input.storageSnapshot === undefined
-      ? {}
-      : { storageSnapshot: input.storageSnapshot }),
-  });
 
   if (input.mode === "offline-html") {
     const transpiledFiles: Record<string, string> = {};

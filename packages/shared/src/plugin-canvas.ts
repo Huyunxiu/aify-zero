@@ -29,6 +29,9 @@ export const PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES = 8 * 1024;
 /** Maximum combined bytes of all `ui/update-model-context` entries in one session (24 KB). */
 export const PLUGIN_VIEW_MODEL_CONTEXT_SESSION_MAX_BYTES = 24 * 1024;
 
+/** Minimum interval between accepted `ui/update-model-context` updates per view (ms). */
+export const PLUGIN_VIEW_MODEL_CONTEXT_THROTTLE_MS = 500;
+
 /** Maximum UTF-8 input bytes accepted by host-mediated `ui/ai-complete` (16 KB). */
 export const PLUGIN_VIEW_AI_MAX_INPUT_BYTES = 16 * 1024;
 
@@ -421,6 +424,15 @@ export const uiAiCompleteParamsSchema = z
     "Either prompt or messages is required for ui/ai-complete."
   );
 export type UiAiCompleteParams = z.infer<typeof uiAiCompleteParamsSchema>;
+
+/** Build the canonical consent and quota scope identifier for `ui/ai-complete`. */
+export function buildPluginAiScopeId(
+  sessionId: string,
+  canonicalId: string,
+  scopeKey: string
+): string {
+  return `${sessionId}\0${canonicalId}\0${scopeKey}`;
+}
 
 /** Measure total UTF-8 input bytes across system, prompt, and messages. */
 export function calculateAiCompleteInputBytes(

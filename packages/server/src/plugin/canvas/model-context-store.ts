@@ -9,7 +9,7 @@ export type UpdateModelContextResult =
   | { readonly ok: true; readonly entry: PluginViewModelContextEntry }
   | {
       readonly ok: false;
-      readonly code: "ENTRY_TOO_LARGE" | "SESSION_QUOTA_EXCEEDED";
+      readonly code: "ENTRY_TOO_LARGE";
       readonly message: string;
     };
 

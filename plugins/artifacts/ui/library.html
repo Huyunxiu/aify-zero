@@ -481,6 +481,21 @@
               parent.postMessage(msg, "*");
               return;
             }
+            if (msg.method === "ui/ai-complete") {
+              innerFrame.contentWindow.postMessage(
+                {
+                  jsonrpc: "2.0",
+                  id: msg.id,
+                  error: {
+                    code: -32001,
+                    message:
+                      "AI completions are disabled in the standalone Artifacts library.",
+                  },
+                },
+                "*"
+              );
+              return;
+            }
             return;
           }
           if (msg.id !== undefined && pending.has(msg.id)) {

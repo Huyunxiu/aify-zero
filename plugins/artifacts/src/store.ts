@@ -892,21 +892,16 @@ export class ArtifactsPluginStore {
 
   #readCommentBucket(
     sessionId: string,
-    ownerSessionId: string,
+    ancestorSessionIds: readonly string[],
     artifactKey: string
   ): CommentBucketFile {
-    const localPath = this.#commentFilePath(sessionId, artifactKey);
-    if (existsSync(localPath)) {
-      return readJsonFile<CommentBucketFile>(localPath, {
-        version: 1,
-        nextNumber: 1,
-        comments: [],
-      });
-    }
-    if (ownerSessionId !== sessionId) {
-      const ancestorPath = this.#commentFilePath(ownerSessionId, artifactKey);
-      if (existsSync(ancestorPath)) {
-        return readJsonFile<CommentBucketFile>(ancestorPath, {
+    for (const candidateSessionId of [sessionId, ...ancestorSessionIds]) {
+      const candidatePath = this.#commentFilePath(
+        candidateSessionId,
+        artifactKey
+      );
+      if (existsSync(candidatePath)) {
+        return readJsonFile<CommentBucketFile>(candidatePath, {
           version: 1,
           nextNumber: 1,
           comments: [],
@@ -922,22 +917,36 @@ export class ArtifactsPluginStore {
     readonly artifactKey: string;
     readonly revision?: number;
   }): ArtifactCommentRecord[] {
+    return this.commentListWithRecord(input).comments;
+  }
+
+  commentListWithRecord(input: {
+    readonly sessionId: string;
+    readonly ancestorSessionIds: readonly string[];
+    readonly artifactKey: string;
+    readonly revision?: number;
+  }): {
+    readonly record: ArtifactStoredRecord | null;
+    readonly comments: ArtifactCommentRecord[];
+  } {
     const resolved = this.#resolveRecordAcrossAncestors(
       input.sessionId,
       input.ancestorSessionIds,
       input.artifactKey
     );
     if (!resolved) {
-      return [];
+      return { record: null, comments: [] };
     }
     const bucket = this.#readCommentBucket(
       input.sessionId,
-      resolved.ownerSessionId,
+      input.ancestorSessionIds,
       input.artifactKey
     );
-    return input.revision === undefined
-      ? [...bucket.comments]
-      : bucket.comments.filter((c) => c.revision === input.revision);
+    const comments =
+      input.revision === undefined
+        ? [...bucket.comments]
+        : bucket.comments.filter((c) => c.revision === input.revision);
+    return { record: resolved.record, comments };
   }
 
   commentAdd(input: {
@@ -967,7 +976,7 @@ export class ArtifactsPluginStore {
     }
     const bucket = this.#readCommentBucket(
       input.sessionId,
-      resolved.ownerSessionId,
+      input.ancestorSessionIds,
       input.artifactKey
     );
     if (bucket.comments.length >= ARTIFACT_COMMENT_MAX_COUNT) {
@@ -1030,7 +1039,7 @@ export class ArtifactsPluginStore {
     }
     const bucket = this.#readCommentBucket(
       input.sessionId,
-      resolved.ownerSessionId,
+      input.ancestorSessionIds,
       input.artifactKey
     );
     const index = bucket.comments.findIndex((c) => c.id === input.commentId);
@@ -1081,7 +1090,7 @@ export class ArtifactsPluginStore {
     }
     const bucket = this.#readCommentBucket(
       input.sessionId,
-      resolved.ownerSessionId,
+      input.ancestorSessionIds,
       input.artifactKey
     );
     const nextComments = bucket.comments.filter(
@@ -1121,7 +1130,7 @@ export class ArtifactsPluginStore {
     }
     const bucket = this.#readCommentBucket(
       input.sessionId,
-      resolved.ownerSessionId,
+      input.ancestorSessionIds,
       input.artifactKey
     );
     const filterIds = input.commentIds ? new Set(input.commentIds) : null;

@@ -71,7 +71,7 @@ describe("plugin ui.fileViewers matching and default selection", () => {
     expect(matches[0]?.specificity).toBe(0);
   });
 
-  it("defaults to plugin for file-card/code built-ins, keeps built-in for dedicated previews, and honors user preference", () => {
+  it("defaults to plugin for file-card/code built-ins, keeps built-in for dedicated previews, and honors Operator preference", () => {
     const sheetBuiltIn = resolveFileViewer({ path: "budget.xlsx" });
     const sheetMatches = matchPluginFileViewers({
       path: "budget.xlsx",

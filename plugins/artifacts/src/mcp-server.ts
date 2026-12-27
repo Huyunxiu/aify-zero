@@ -316,9 +316,8 @@ export const ARTIFACTS_UI_TOOLS = [
     _meta: UI_ONLY_META,
   },
   {
-    name: "comment_format_batch",
-    description:
-      "Mark open pinned comments on a revision as sent and return a Composer feedback message.",
+    name: "comment_mark_sent",
+    description: "Mark open pinned comments on a revision as sent.",
     inputSchema: {
       type: "object",
       required: ["artifactKey", "revision"],
@@ -339,7 +338,7 @@ export const ARTIFACTS_AUTO_APPROVE_TOOLS = [
   "comment_add",
   "comment_update",
   "comment_delete",
-  "comment_format_batch",
+  "comment_mark_sent",
 ] as const;
 
 const PREVIEW_SHELL_HTML = `<!doctype html>
@@ -413,6 +412,8 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
   let commentMode = false;
   let pendingAnchor = null;
   let revisionComments = [];
+  let openFeedbackMessage = "";
+  let openCommentIds = [];
 
   const callTool = (name, args) => new Promise((resolve, reject) => {
     const id = nextId++;
@@ -551,12 +552,22 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
     syncPinsToInner();
   };
   const loadComments = async () => {
-    if (!currentKey || !currentRev) { revisionComments = []; renderComments(); return; }
+    if (!currentKey || !currentRev) {
+      revisionComments = [];
+      openFeedbackMessage = "";
+      openCommentIds = [];
+      renderComments();
+      return;
+    }
     try {
       const res = unwrap(await callTool("comment_list", { artifactKey: currentKey, revision: currentRev }));
       revisionComments = Array.isArray(res.comments) ? res.comments : [];
+      openFeedbackMessage = typeof res.openFeedbackMessage === "string" ? res.openFeedbackMessage : "";
+      openCommentIds = Array.isArray(res.openIds) ? res.openIds : [];
     } catch {
       revisionComments = [];
+      openFeedbackMessage = "";
+      openCommentIds = [];
     }
     renderComments();
   };
@@ -597,13 +608,11 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
     await loadComments();
   };
   document.getElementById("btn-send-comments").onclick = async () => {
-    if (!currentKey || !currentRev) return;
-    const batch = unwrap(await callTool("comment_format_batch", { artifactKey: currentKey, revision: currentRev }));
-    if (batch && batch.message) {
-      await callHost("ui/message", { content: [{ type: "text", text: batch.message }] });
-      commentMode = false;
-      await loadComments();
-    }
+    if (!currentKey || !currentRev || !openFeedbackMessage) return;
+    await callHost("ui/message", { content: [{ type: "text", text: openFeedbackMessage }] });
+    await callTool("comment_mark_sent", { artifactKey: currentKey, revision: currentRev, commentIds: openCommentIds });
+    commentMode = false;
+    await loadComments();
   };
   document.getElementById("btn-export-html").onclick = async () => {
     if (!currentKey) return;
@@ -1096,9 +1105,9 @@ function handleToolCall(input: {
       const mode =
         args.mode === "raw-source"
           ? "raw-source"
-          : args.mode === "offline-html"
-            ? "offline-html"
-            : "portable-html";
+          : args.mode === "portable-html"
+            ? "portable-html"
+            : "offline-html";
       const targetSessionId = resolveAllowedTargetSessionId(
         context,
         args.sessionId
@@ -1215,13 +1224,24 @@ function handleToolCall(input: {
         typeof args.artifactKey === "string" ? args.artifactKey : "";
       const revision =
         typeof args.revision === "number" ? args.revision : undefined;
-      const comments = store.commentList({
+      const { record, comments } = store.commentListWithRecord({
         sessionId,
         ancestorSessionIds: ancestors,
         artifactKey,
         ...(revision === undefined ? {} : { revision }),
       });
-      const res = { comments };
+      const openComments = comments.filter((c) => c.status === "open");
+      const openIds = openComments.map((c) => c.id);
+      const openFeedbackMessage =
+        record && openComments.length > 0
+          ? formatArtifactPinFeedbackMessage({
+              title: record.title,
+              artifactKey: record.key,
+              revision: revision ?? openComments[0]!.revision,
+              comments: openComments,
+            })
+          : "";
+      const res = { comments, openIds, openFeedbackMessage };
       return okStructured(JSON.stringify(res), res);
     }
 
@@ -1282,7 +1302,7 @@ function handleToolCall(input: {
       return okStructured(JSON.stringify(res), res);
     }
 
-    case "comment_format_batch": {
+    case "comment_mark_sent": {
       const artifactKey =
         typeof args.artifactKey === "string" ? args.artifactKey : "";
       const revision = typeof args.revision === "number" ? args.revision : 1;

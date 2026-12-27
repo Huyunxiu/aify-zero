@@ -62,6 +62,7 @@ const clearModelContextInputSchema = z.object({
 const getAiInfoInputSchema = z.object({
   sessionId: z.string().min(1),
   canonicalId: z.string().min(1),
+  viewId: z.string().min(1).optional(),
   scopeKey: z.string().min(1).max(120).optional(),
 });
 
@@ -111,24 +112,6 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         throw new ApiError("PLUGIN_NOT_FOUND", {
           data: { installId: `${input.canonicalId}:${input.viewId}` },
         });
-      }
-      if (input.sessionId !== undefined && input.bindingId === undefined) {
-        const allowedViews = await pluginCanvasService.listSessionViews(
-          input.sessionId
-        );
-        const expectedSlot =
-          input.fileTarget !== undefined ? "fileViewer" : "panelTab";
-        const permitted = allowedViews.some(
-          (view) =>
-            view.slot === expectedSlot &&
-            view.canonicalId === input.canonicalId &&
-            view.viewId === input.viewId
-        );
-        if (!permitted) {
-          throw new ApiError("PLUGIN_NOT_FOUND", {
-            data: { installId: `${input.canonicalId}:${input.viewId}` },
-          });
-        }
       }
 
       const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);

@@ -677,6 +677,7 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
         value: { postMessage: postMessageSpy },
       });
 
+      // Fire two concurrent calls before consent to verify single-dialog coalescing.
       await act(async () => {
         window.dispatchEvent(
           new MessageEvent("message", {
@@ -686,6 +687,17 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
               id: 41,
               method: "ui/ai-complete",
               params: { artifactKey: "tutor", prompt: "hello" },
+            },
+          })
+        );
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: iframe!.contentWindow,
+            data: {
+              jsonrpc: "2.0",
+              id: 42,
+              method: "ui/ai-complete",
+              params: { artifactKey: "tutor", prompt: "hello-2" },
             },
           })
         );
@@ -706,7 +718,7 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
       await act(async () => {
         allowBtn?.click();
         await new Promise((resolve) => {
-          setTimeout(resolve, 25);
+          setTimeout(resolve, 35);
         });
       });
 
@@ -715,18 +727,79 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
           (c) => ((c as unknown[])[0] as { id?: number })?.id === 41
         ) as unknown[] | undefined
       )?.[0] as { result?: { text?: string } } | undefined;
+      const secondReply = (
+        postMessageSpy.mock.calls.find(
+          (c) => ((c as unknown[])[0] as { id?: number })?.id === 42
+        ) as unknown[] | undefined
+      )?.[0] as { result?: { text?: string } } | undefined;
       const grantBar = container.querySelector(
         '[data-part="plugin-ai-grant-bar"]'
       );
+      const revokeBtn = [...(grantBar?.querySelectorAll("button") ?? [])].find(
+        (btn) => btn.textContent?.includes("Revoke")
+      );
+
+      await act(async () => {
+        revokeBtn?.click();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 15);
+        });
+      });
+      const grantBarAfterRevoke = container.querySelector(
+        '[data-part="plugin-ai-grant-bar"]'
+      );
+
+      // Next request after Revoke must re-prompt; denying it returns PERMISSION_DENIED.
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: iframe!.contentWindow,
+            data: {
+              jsonrpc: "2.0",
+              id: 43,
+              method: "ui/ai-complete",
+              params: { artifactKey: "tutor", prompt: "after-revoke" },
+            },
+          })
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+      const rePromptDialog = document.body.querySelector(
+        '[data-part="plugin-ai-consent-dialog"]'
+      );
+      const cancelBtn = [
+        ...(rePromptDialog?.querySelectorAll("button") ?? []),
+      ].find((btn) => btn.textContent?.includes("Cancel"));
+      await act(async () => {
+        cancelBtn?.click();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+      const deniedReply = (
+        postMessageSpy.mock.calls.find(
+          (c) => ((c as unknown[])[0] as { id?: number })?.id === 43
+        ) as unknown[] | undefined
+      )?.[0] as { error?: { code?: number } } | undefined;
 
       expect({
         firstText: firstReply?.result?.text,
-        hasGrantBar: grantBar !== null,
+        secondText: secondReply?.result?.text,
+        hadGrantBar: grantBar !== null,
+        clearedGrantBar: grantBarAfterRevoke === null,
+        rePrompted: rePromptDialog !== null,
+        deniedCode: deniedReply?.error?.code,
         aiCalls,
       }).toStrictEqual({
         firstText: "answer-1",
-        hasGrantBar: true,
-        aiCalls: 1,
+        secondText: "answer-2",
+        hadGrantBar: true,
+        clearedGrantBar: true,
+        rePrompted: true,
+        deniedCode: JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+        aiCalls: 2,
       });
     } finally {
       await act(() => {

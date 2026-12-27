@@ -5,11 +5,21 @@ import {
   PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE,
   PLUGIN_VIEW_AI_MAX_INPUT_BYTES,
   PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS,
+  buildPluginAiScopeId,
   calculateAiCompleteInputBytes,
 } from "@workspace/shared/plugin";
 import type { UiAiCompleteParams } from "@workspace/shared/plugin";
 
 import type { createPluginCanvasService } from "./canvas-service";
+
+export type PluginCanvasAiErrorCode =
+  | "VIEW_NOT_FOUND"
+  | "PERMISSION_DENIED"
+  | "INPUT_TOO_LARGE"
+  | "CONCURRENCY_LIMIT"
+  | "RATE_LIMITED"
+  | "QUOTA_EXCEEDED"
+  | "MODEL_UNAVAILABLE";
 
 export interface PluginCanvasAiUsage {
   readonly usedCalls: number;
@@ -64,14 +74,6 @@ export interface PluginCanvasAiServiceDeps {
 const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
 const ONE_MINUTE_MS = 60_000;
 
-function scopeIdOf(
-  sessionId: string,
-  canonicalId: string,
-  scopeKey: string
-): string {
-  return `${sessionId}\0${canonicalId}\0${scopeKey}`;
-}
-
 /**
  * Host-mediated text-only LLM completion service for consented Plugin Views
  * declaring `"aiComplete"` permission (for example `@aify/artifacts` revisions
@@ -98,13 +100,14 @@ export function createPluginCanvasAiService(deps: PluginCanvasAiServiceDeps) {
     async getInfo(input: {
       readonly sessionId: string;
       readonly canonicalId: string;
+      readonly viewId?: string;
       readonly scopeKey?: string;
     }): Promise<PluginCanvasAiInfo> {
       const resolved = await deps.resolveSessionModel(input.sessionId);
-      const scopeId = scopeIdOf(
+      const scopeId = buildPluginAiScopeId(
         input.sessionId,
         input.canonicalId,
-        input.scopeKey ?? "__view__"
+        input.scopeKey ?? input.viewId ?? "__view__"
       );
       return {
         model: resolved
@@ -127,36 +130,12 @@ export function createPluginCanvasAiService(deps: PluginCanvasAiServiceDeps) {
       readonly params: UiAiCompleteParams;
     }): Promise<
       | { readonly ok: true; readonly result: PluginCanvasAiResult }
-      | { readonly ok: false; readonly code: string; readonly message: string }
+      | {
+          readonly ok: false;
+          readonly code: PluginCanvasAiErrorCode;
+          readonly message: string;
+        }
     > {
-      const views = await deps.canvasService.listSessionViews(input.sessionId);
-      const view = views.find(
-        (v) => v.canonicalId === input.canonicalId && v.viewId === input.viewId
-      );
-      if (!view) {
-        return {
-          ok: false,
-          code: "VIEW_NOT_FOUND",
-          message: `Plugin View "${input.canonicalId}:${input.viewId}" is not available in this session.`,
-        };
-      }
-      if (!view.permissions?.includes("aiComplete")) {
-        return {
-          ok: false,
-          code: "PERMISSION_DENIED",
-          message: `Plugin View "${input.canonicalId}:${input.viewId}" does not declare the "aiComplete" permission.`,
-        };
-      }
-
-      const inputBytes = calculateAiCompleteInputBytes(input.params);
-      if (inputBytes > PLUGIN_VIEW_AI_MAX_INPUT_BYTES) {
-        return {
-          ok: false,
-          code: "INPUT_TOO_LARGE",
-          message: `AI completion input exceeds ${PLUGIN_VIEW_AI_MAX_INPUT_BYTES} bytes.`,
-        };
-      }
-
       if (activeSessions.has(input.sessionId)) {
         return {
           ok: false,
@@ -165,84 +144,110 @@ export function createPluginCanvasAiService(deps: PluginCanvasAiServiceDeps) {
             "Another AI completion is already running for this session. Wait for it to finish.",
         };
       }
-
-      const scopeKey = input.params.artifactKey ?? input.viewId;
-      const scopeId = scopeIdOf(input.sessionId, input.canonicalId, scopeKey);
-      const currentMs = now();
-      const recent = pruneWindow(scopeId, currentMs);
-      if (recent.length >= PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE) {
-        return {
-          ok: false,
-          code: "RATE_LIMITED",
-          message: `AI completion rate limit reached (${PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE} calls/minute).`,
-        };
-      }
-
-      const usedBefore = scopeCalls.get(scopeId) ?? 0;
-      if (usedBefore >= PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE) {
-        return {
-          ok: false,
-          code: "QUOTA_EXCEEDED",
-          message: `AI completion quota reached (${PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE} calls per session artifact).`,
-        };
-      }
-
-      const resolvedModel = await deps.resolveSessionModel(input.sessionId);
-      if (!resolvedModel) {
-        return {
-          ok: false,
-          code: "MODEL_UNAVAILABLE",
-          message: "No active model is configured for this session.",
-        };
-      }
-
-      const maxOutputTokens = Math.min(
-        PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS,
-        Math.max(1, input.params.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)
-      );
-      const framedSystem = [
-        "You are answering a text-only completion request from an interactive sandboxed Plugin View. You have no tools or filesystem access.",
-        input.params.system?.trim(),
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-
       activeSessions.add(input.sessionId);
+
       try {
+        const views = await deps.canvasService.listSessionViews(
+          input.sessionId
+        );
+        const view = views.find(
+          (v) =>
+            v.canonicalId === input.canonicalId && v.viewId === input.viewId
+        );
+        if (!view) {
+          return {
+            ok: false,
+            code: "VIEW_NOT_FOUND",
+            message: `Plugin View "${input.canonicalId}:${input.viewId}" is not available in this session.`,
+          };
+        }
+        if (!view.permissions?.includes("aiComplete")) {
+          return {
+            ok: false,
+            code: "PERMISSION_DENIED",
+            message: `Plugin View "${input.canonicalId}:${input.viewId}" does not declare the "aiComplete" permission.`,
+          };
+        }
+
+        const inputBytes = calculateAiCompleteInputBytes(input.params);
+        if (inputBytes > PLUGIN_VIEW_AI_MAX_INPUT_BYTES) {
+          return {
+            ok: false,
+            code: "INPUT_TOO_LARGE",
+            message: `AI completion input exceeds ${PLUGIN_VIEW_AI_MAX_INPUT_BYTES} bytes.`,
+          };
+        }
+
+        const scopeKey = input.params.artifactKey ?? input.viewId;
+        const scopeId = buildPluginAiScopeId(
+          input.sessionId,
+          input.canonicalId,
+          scopeKey
+        );
+        const currentMs = now();
+        const recent = pruneWindow(scopeId, currentMs);
+        if (recent.length >= PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE) {
+          return {
+            ok: false,
+            code: "RATE_LIMITED",
+            message: `AI completion rate limit reached (${PLUGIN_VIEW_AI_MAX_CALLS_PER_MINUTE} calls/minute).`,
+          };
+        }
+
+        const usedBefore = scopeCalls.get(scopeId) ?? 0;
+        if (usedBefore >= PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE) {
+          return {
+            ok: false,
+            code: "QUOTA_EXCEEDED",
+            message: `AI completion quota reached (${PLUGIN_VIEW_AI_MAX_CALLS_PER_SCOPE} calls per session artifact).`,
+          };
+        }
+
+        const resolvedModel = await deps.resolveSessionModel(input.sessionId);
+        if (!resolvedModel) {
+          return {
+            ok: false,
+            code: "MODEL_UNAVAILABLE",
+            message: "No active model is configured for this session.",
+          };
+        }
+
+        const maxOutputTokens = Math.min(
+          PLUGIN_VIEW_AI_MAX_OUTPUT_TOKENS,
+          Math.max(1, input.params.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)
+        );
+        const framedSystem = [
+          "You are answering a text-only completion request from an interactive sandboxed Plugin View. You have no tools or filesystem access.",
+          input.params.system?.trim(),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+        const completionPayload = {
+          system: framedSystem,
+          ...(input.params.prompt === undefined
+            ? {}
+            : { prompt: input.params.prompt }),
+          ...(input.params.messages === undefined
+            ? {}
+            : { messages: input.params.messages }),
+          maxOutputTokens,
+          ...(input.params.temperature === undefined
+            ? {}
+            : { temperature: input.params.temperature }),
+        };
+
         let text: string;
         if (deps.completeOverride) {
           text = await deps.completeOverride({
             sessionId: input.sessionId,
             modelRef: resolvedModel.modelRef,
-            system: framedSystem,
-            ...(input.params.prompt === undefined
-              ? {}
-              : { prompt: input.params.prompt }),
-            ...(input.params.messages === undefined
-              ? {}
-              : { messages: input.params.messages }),
-            maxOutputTokens,
-            ...(input.params.temperature === undefined
-              ? {}
-              : { temperature: input.params.temperature }),
+            ...completionPayload,
           });
         } else {
           const generated = await createModelGateway({
             resolve: resolvedModel.targetResolver,
             sessionId: input.sessionId,
-          }).generateText(resolvedModel.modelRef, {
-            system: framedSystem,
-            ...(input.params.prompt === undefined
-              ? {}
-              : { prompt: input.params.prompt }),
-            ...(input.params.messages === undefined
-              ? {}
-              : { messages: input.params.messages }),
-            maxOutputTokens,
-            ...(input.params.temperature === undefined
-              ? {}
-              : { temperature: input.params.temperature }),
-          });
+          }).generateText(resolvedModel.modelRef, completionPayload);
           ({ text } = generated);
         }
 

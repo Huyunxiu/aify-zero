@@ -457,7 +457,9 @@ function FilePreview({
   }
 
   if (read.data.kind === "refused") {
-    return <Hint>{t(`files.refused.${read.data.reason}`)}</Hint>;
+    return wrapWithPluginHost(
+      <Hint>{t(`files.refused.${read.data.reason}`)}</Hint>
+    );
   }
 
   if (resolved.supportsSourceToggle && line === undefined) {
