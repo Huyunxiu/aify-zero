@@ -1110,6 +1110,37 @@ describe("a child stopped with its parent", () => {
     expect(listSubagentDeliverables).toHaveBeenCalledWith(child.sessionId);
   });
 
+  test("reports a Run Guard stop with its reason and detail on live settlement", async () => {
+    const { subagents } = fixture();
+    await start(subagents);
+    const [child] = children.made;
+    if (child === undefined) {
+      throw new Error("the create call should have started a child");
+    }
+
+    child.session.turns.push({
+      id: "turn-guard",
+      type: "assistant",
+      createdAt: 1,
+      completedAt: 2,
+      status: "interrupted",
+      interruptReason: "loop",
+      interruptDetail:
+        "Repeated the same tool call (read-file) 3 times in a row.",
+      content: [],
+    } as AgentTurn<AgentToolSet>);
+
+    await child.finish("interrupted");
+
+    expect(notices.written).toHaveLength(1);
+    expect(notices.written[0]).toContain(
+      "settled: interrupted [run-guard:loop]"
+    );
+    expect(notices.written[0]).toContain(
+      "Run Guard: loop — Repeated the same tool call (read-file) 3 times in a row."
+    );
+  });
+
   test("clears leftover silence marks when a child was idle during stopChildren", async () => {
     const { supervisor, subagents } = fixture();
     await start(subagents);

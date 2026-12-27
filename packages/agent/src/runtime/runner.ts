@@ -85,6 +85,7 @@ import { RunLifecycle } from "./run-lifecycle";
 import type {
   AgentRunnerLogger,
   AgentRunnerStore,
+  ContinueInterruptedInput,
   CreateSessionInput,
   EnqueueInput,
   MemoryDreamOutcome,
@@ -107,6 +108,7 @@ import type {
  */
 const SETTLED_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set([
   "done",
+  "interrupted",
   "aborted",
   "error",
 ]);
@@ -241,6 +243,10 @@ export class AgentRunner {
   readonly #tasks = new Map<string, TaskTracker>();
   /** Sessions whose automatic queue advance is paused, with reason (in-memory only). */
   readonly #paused = new Map<string, PauseReason>();
+  /** Sessions currently preparing an explicit continuation run before registration. */
+  readonly #continuing = new Set<string>();
+  /** Explicit Operator wake consent that lifts a persisted interrupted pause once. */
+  readonly #operatorResume = new Set<string>();
   #scheduled = false;
   /** Shutting down: stop claiming new work while letting active runs finish. */
   #stopped = false;
@@ -585,6 +591,7 @@ export class AgentRunner {
     for (const id of result.sessionIds) {
       this.#events.forget(id);
       this.#paused.delete(id);
+      this.#operatorResume.delete(id);
       this.#steering.delete(id);
       this.#lastPayload.delete(id);
       this.#notices.resetBudget(id);
@@ -634,6 +641,9 @@ export class AgentRunner {
       this.steeringSignal(input.sessionId).notify();
     }
 
+    if (session.status === "interrupted") {
+      this.#operatorResume.add(input.sessionId);
+    }
     this.#paused.delete(input.sessionId);
     this.wake(input.sessionId);
 
@@ -799,8 +809,104 @@ export class AgentRunner {
 
   /** Clear pause state and wake the session when the user asks to continue. */
   wakeAfterPause(sessionId: string): void {
+    this.#operatorResume.add(sessionId);
     this.#paused.delete(sessionId);
     this.wake(sessionId);
+  }
+
+  /**
+   * Continue a session after Run Guard stopped it as `interrupted`.
+   *
+   * Drains queued inbox items when present; otherwise starts a continuation run
+   * directly on the settled tool-result history with a fresh Run Guard budget.
+   */
+  async continueInterrupted(
+    input: ContinueInterruptedInput
+  ): Promise<StartedRun> {
+    this.#assertIdle(input.sessionId);
+    this.#continuing.add(input.sessionId);
+
+    const priorPause = this.#paused.get(input.sessionId);
+    let pauseCleared = false;
+    try {
+      const sessionRow = await this.#store.getSessionById(input.sessionId);
+      if (!sessionRow) {
+        throw new AgentRunnerError("SESSION_NOT_FOUND", {
+          sessionId: input.sessionId,
+        });
+      }
+      if (!isDirectlyRunnableKind(sessionRow.kind)) {
+        throw new AgentRunnerError("SESSION_NOT_RUNNABLE", {
+          sessionId: input.sessionId,
+          kind: sessionRow.kind,
+        });
+      }
+
+      const queued = await this.#store.listInboxItems(input.sessionId);
+      let started: StartedRun;
+
+      if (queued.length > 0) {
+        this.#paused.delete(input.sessionId);
+        pauseCleared = true;
+        started = await this.#startFromInbox({
+          sessionId: input.sessionId,
+          items: queued,
+          skipContinuingCheck: true,
+        });
+      } else {
+        const model = input.model ?? sessionRow.lastPayload?.model;
+        if (!model) {
+          throw new AgentRunnerError("SESSION_NOT_RUNNABLE", {
+            sessionId: input.sessionId,
+            reason: "no_model",
+          });
+        }
+        const effort =
+          input.effort ??
+          (sessionRow.lastPayload
+            ? modelEffortOf(sessionRow.lastPayload)
+            : undefined);
+        await this.#rememberModel(input.sessionId, {
+          model,
+          ...(effort === undefined ? {} : { modelEffort: effort }),
+        });
+
+        const previousMessages = await this.#modelTurns(
+          input.sessionId,
+          sessionRow.activeStreamId ?? undefined
+        );
+
+        this.#paused.delete(input.sessionId);
+        pauseCleared = true;
+        started = await this.#startRun({
+          sessionId: input.sessionId,
+          turns: AgentSession.toAgentTurns(previousMessages),
+          model,
+          approvalPolicy: sessionRow.approvalPolicy,
+          botId: sessionRow.botId,
+          trigger: "continue",
+          ...(effort === undefined ? {} : { effort }),
+          ...(sessionRow.projectId === null
+            ? {}
+            : { projectId: sessionRow.projectId }),
+        });
+      }
+
+      void started.settled.then((status) => {
+        if (this.#mayTakeNext(input.sessionId, status)) {
+          this.wake(input.sessionId);
+        }
+      });
+
+      return started;
+    } catch (error) {
+      if (pauseCleared && priorPause !== undefined) {
+        this.#paused.set(input.sessionId, priorPause);
+      }
+      throw error;
+    } finally {
+      this.#continuing.delete(input.sessionId);
+    }
   }
 
   /** Long-lived session event stream spanning consecutive runs. */
@@ -921,7 +1027,11 @@ export class AgentRunner {
 
   /** Read-only check for whether a session has an active stream or queued run loop. */
   isSessionBusy(sessionId: string): boolean {
-    if (this.#runs.has(sessionId) || this.#wakeups.has(sessionId)) {
+    if (
+      this.#runs.has(sessionId) ||
+      this.#wakeups.has(sessionId) ||
+      this.#continuing.has(sessionId)
+    ) {
       return true;
     }
     return this.#liveRun(sessionId) !== undefined;
@@ -991,7 +1101,11 @@ export class AgentRunner {
 
     // Compaction also refuses a persisted `activeStreamId` marker so it never
     // overwrites an unrecovered stream from another process before `start()`.
-    if (this.#liveRun(sessionId) !== undefined || session.activeStreamId) {
+    if (
+      this.#liveRun(sessionId) !== undefined ||
+      this.#continuing.has(sessionId) ||
+      session.activeStreamId
+    ) {
       throw new AgentRunnerError("SESSION_BUSY", {
         sessionId,
         reason: "running",
@@ -1508,8 +1622,11 @@ export class AgentRunner {
   }
 
   /** Reject when a session already has a live run (including compaction). */
-  #assertIdle(sessionId: string): void {
-    if (this.#liveRun(sessionId) !== undefined) {
+  #assertIdle(sessionId: string, skipContinuingCheck = false): void {
+    if (
+      this.#liveRun(sessionId) !== undefined ||
+      (!skipContinuingCheck && this.#continuing.has(sessionId))
+    ) {
       throw new AgentRunnerError("SESSION_BUSY", {
         sessionId,
         reason: "running",
@@ -1623,9 +1740,11 @@ export class AgentRunner {
   async #startFromInbox({
     sessionId,
     items,
+    skipContinuingCheck = false,
   }: {
     sessionId: string;
     items: readonly InboxItem[];
+    skipContinuingCheck?: boolean;
   }): Promise<StartedRun> {
     const latest = items.at(-1);
     if (!latest) {
@@ -1644,7 +1763,7 @@ export class AgentRunner {
       });
     }
 
-    this.#assertIdle(sessionId);
+    this.#assertIdle(sessionId, skipContinuingCheck);
 
     const branch = await this.#modelTurns(
       sessionId,
@@ -1753,6 +1872,7 @@ export class AgentRunner {
         }
       },
     });
+    this.#operatorResume.delete(sessionId);
 
     return { status: "running", activeStreamId, settled };
   }
@@ -1824,7 +1944,11 @@ export class AgentRunner {
     for (const sessionId of this.#wakeups) {
       this.#wakeups.delete(sessionId);
 
-      if (this.#runs.has(sessionId) || this.#paused.has(sessionId)) {
+      if (
+        this.#runs.has(sessionId) ||
+        this.#paused.has(sessionId) ||
+        this.#continuing.has(sessionId)
+      ) {
         continue;
       }
 
@@ -1885,6 +2009,11 @@ export class AgentRunner {
       return true;
     }
 
+    if (status === "interrupted") {
+      this.#paused.set(sessionId, "interrupted");
+      return false;
+    }
+
     // A run stopped by its clock is still a stop, not a failure.
     this.#paused.set(
       sessionId,
@@ -1906,8 +2035,18 @@ export class AgentRunner {
     if (session.status === "wait_review") {
       return false;
     }
+    if (
+      session.status === "interrupted" &&
+      !this.#operatorResume.has(sessionId)
+    ) {
+      return false;
+    }
+    const idle = this.#liveRun(sessionId) === undefined;
+    if (idle) {
+      this.#operatorResume.delete(sessionId);
+    }
 
-    return this.#liveRun(sessionId) === undefined;
+    return idle;
   }
 
   /** Start a batch of inbox items, pausing the session if start fails. */

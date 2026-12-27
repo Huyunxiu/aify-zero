@@ -23,6 +23,17 @@ export type {
   StreamStepRequest,
   StreamStepResult,
 } from "./kernel/model-gateway";
+export {
+  computeEquivalentTokens,
+  createDefaultRunGuard,
+} from "./kernel/run-guard";
+export type {
+  RunGuard,
+  RunGuardDecision,
+  RunGuardFactory,
+  RunGuardStepObservation,
+  RunGuardToolObservation,
+} from "./kernel/run-guard";
 export * from "./jobs";
 export * from "./mcp";
 export * from "./memory";

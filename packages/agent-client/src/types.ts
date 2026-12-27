@@ -16,6 +16,7 @@ import type {
 } from "ai";
 
 import type { AllowRuleScope } from "./allow-rule";
+import type { InterruptReason } from "./run-guard";
 import type { StepRequest } from "./session-event";
 import type { TurnPerformance } from "./turn-metrics";
 
@@ -1163,6 +1164,11 @@ export type AgentStepStatus =
   | { status: "streaming" }
   | { status: "done" }
   | { status: "wait_review" }
+  | {
+      status: "interrupted";
+      interruptReason: InterruptReason;
+      interruptDetail?: string;
+    }
   | { status: "aborted"; abortReason?: string }
   | { status: "error"; error: unknown };
 export type AgentTurnStatus = AgentStepStatus;

@@ -39,7 +39,7 @@ import { getSubagentDefinition } from "../../src/subagent/definitions";
 import { SubagentLimitReachedError } from "../../src/subagent/supervisor";
 import type { TimerStore } from "../../src/timers/types";
 import type { AgentToolSet } from "../../src/types";
-import { testResolveModel } from "../helpers/model-target";
+import { testModel, testResolveModel } from "../helpers/model-target";
 import { testSandbox } from "../helpers/sandbox";
 import {
   assistantStep,
@@ -2618,5 +2618,454 @@ describe("AgentRunner tracked extension tasks", () => {
       sessionEvents: appendEventSpy.mock.calls.length,
       turnWritesDelta: store.turnWrites.length - turnWritesBefore,
     }).toStrictEqual({ sessionEvents: 0, turnWritesDelta: 0 });
+  });
+
+  test("pauses on interrupted and continues with an empty inbox without creating a fake user turn", async () => {
+    const store = new FakeStore([
+      session("s1", {
+        status: "interrupted",
+        lastPayload: { model: testModel() },
+      }),
+    ]);
+    let runCount = 0;
+    factoryHook.create = (options) => {
+      runCount += 1;
+      const agent = new Agent({
+        approvalPolicy: options.approvalPolicy ?? "edit",
+        name: "main",
+        sessionId: options.sessionId,
+        session: options.session,
+        store: options.store,
+        context: new AgentContext({
+          sandbox: options.sandbox,
+          sessionId: options.sessionId,
+          projectDirs: options.projectDirs,
+          sessionDir: options.sessionDir,
+          model: options.model.ref,
+        }),
+        model: options.model.ref,
+        resolveModel: options.resolveModel,
+      });
+      const currentRun = runCount;
+      vi.spyOn(agent, "stream").mockImplementation((streamOptions) => {
+        const outcome: SessionEndStatus =
+          currentRun === 1 ? "interrupted" : "done";
+        queueMicrotask(() => {
+          void streamOptions.onFinish(outcome, undefined);
+        });
+        return Promise.resolve(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          })
+        );
+      });
+      return Promise.resolve(agent);
+    };
+
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.resolve(hostConfig("s1")),
+    });
+
+    await runner.enqueue({
+      sessionId: "s1",
+      turn: userTurn("u1"),
+      model: testModel(),
+    });
+    await vi.waitFor(() => {
+      expect(runner.state().paused).toContainEqual({
+        sessionId: "s1",
+        reason: "interrupted",
+      });
+    });
+
+    const turnWritesBeforeContinue = store.turnWrites.length;
+    const continued = await runner.continueInterrupted({ sessionId: "s1" });
+    await expect(continued.settled).resolves.toBe("done");
+    expect(store.startedRuns.at(-1)?.trigger).toBe("continue");
+    expect(store.turnWrites).toHaveLength(turnWritesBeforeContinue);
+    expect(runner.state().paused).toStrictEqual([]);
+  });
+
+  test("continueInterrupted drains queued inbox items, guards invalid sessions, preserves pause on failure, and blocks concurrent calls", async () => {
+    const store = new FakeStore([
+      session("s-queued", {
+        status: "interrupted",
+        lastPayload: { model: testModel() },
+      }),
+      session("s-nomodel", {
+        status: "interrupted",
+        lastPayload: null,
+      }),
+      session("s-sub", {
+        kind: "subagent",
+        status: "interrupted",
+        lastPayload: { model: testModel() },
+      }),
+    ]);
+
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.resolve(hostConfig("s-queued")),
+    });
+
+    factoryHook.create = (options) => {
+      const agent = new Agent({
+        approvalPolicy: options.approvalPolicy ?? "edit",
+        name: "main",
+        sessionId: options.sessionId,
+        session: options.session,
+        store: options.store,
+        context: new AgentContext({
+          sandbox: options.sandbox,
+          sessionId: options.sessionId,
+          projectDirs: options.projectDirs,
+          sessionDir: options.sessionDir,
+          model: options.model.ref,
+        }),
+        model: options.model.ref,
+        resolveModel: options.resolveModel,
+      });
+      vi.spyOn(agent, "stream").mockImplementation((streamOptions) => {
+        queueMicrotask(() => {
+          void streamOptions.onFinish("done", undefined);
+        });
+        return Promise.resolve(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          })
+        );
+      });
+      return Promise.resolve(agent);
+    };
+
+    // Missing session and subagent session reject with typed errors.
+    await expect(
+      runner.continueInterrupted({ sessionId: "missing" })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
+    await expect(
+      runner.continueInterrupted({ sessionId: "s-sub" })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_RUNNABLE" });
+    await expect(
+      runner.continueInterrupted({ sessionId: "s-nomodel" })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_RUNNABLE" });
+
+    // Queued inbox items drain via inbox trigger instead of empty-inbox continue.
+    await store.insertInboxItem({
+      sessionId: "s-queued",
+      kind: "user-message",
+      dedupeKey: "u-queued",
+      deliverAt: "run-boundary",
+      content: userTurn("u-queued"),
+      payload: { model: testModel() },
+    });
+
+    // Hold listInboxItems to prove a concurrent continueInterrupted gets SESSION_BUSY.
+    let releaseInbox!: () => void;
+    const inboxGate = new Promise<void>((resolve) => {
+      releaseInbox = resolve;
+    });
+    const origList = store.listInboxItems.bind(store);
+    const listSpy = vi
+      .spyOn(store, "listInboxItems")
+      .mockImplementationOnce(async (id) => {
+        await inboxGate;
+        return await origList(id);
+      });
+
+    const firstPromise = runner.continueInterrupted({ sessionId: "s-queued" });
+    await expect(
+      runner.continueInterrupted({ sessionId: "s-queued" })
+    ).rejects.toMatchObject({ code: "SESSION_BUSY" });
+    releaseInbox();
+    listSpy.mockRestore();
+
+    const first = await firstPromise;
+    expect({
+      settled: await first.settled,
+      trigger: store.startedRuns.at(-1)?.trigger,
+    }).toStrictEqual({ settled: "done", trigger: "inbox" });
+  });
+
+  test("continueInterrupted restores pause on launch failure and blocks peer compact, wake, and busy checks while preparing", async () => {
+    const store = new FakeStore([
+      session("s-lock", {
+        status: "interrupted",
+        lastPayload: { model: testModel() },
+      }),
+    ]);
+
+    let resolveCalls = 0;
+    let streamCount = 0;
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => {
+        resolveCalls += 1;
+        // Run 1 starts via inbox -> settles interrupted; Run 2 fails after pauseCleared = true; Run 3 succeeds.
+        if (resolveCalls === 2) {
+          return Promise.reject(new Error("host assembly boom"));
+        }
+        return Promise.resolve(hostConfig("s-lock"));
+      },
+    });
+
+    factoryHook.create = (options) => {
+      streamCount += 1;
+      const runIndex = streamCount;
+      const agent = new Agent({
+        approvalPolicy: options.approvalPolicy ?? "edit",
+        name: "main",
+        sessionId: options.sessionId,
+        session: options.session,
+        store: options.store,
+        context: new AgentContext({
+          sandbox: options.sandbox,
+          sessionId: options.sessionId,
+          projectDirs: options.projectDirs,
+          sessionDir: options.sessionDir,
+          model: options.model.ref,
+        }),
+        model: options.model.ref,
+        resolveModel: options.resolveModel,
+      });
+      vi.spyOn(agent, "stream").mockImplementation((streamOptions) => {
+        const outcome: SessionEndStatus =
+          runIndex === 1 ? "interrupted" : "done";
+        queueMicrotask(() => {
+          void streamOptions.onFinish(outcome, undefined);
+        });
+        return Promise.resolve(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          })
+        );
+      });
+      return Promise.resolve(agent);
+    };
+
+    // First run settles as `interrupted` -> session is paused in memory.
+    await runner.enqueue({
+      sessionId: "s-lock",
+      turn: userTurn("u1"),
+      model: testModel(),
+    });
+    await vi.waitFor(() => {
+      expect(runner.state().paused).toContainEqual({
+        sessionId: "s-lock",
+        reason: "interrupted",
+      });
+    });
+
+    // Second call fails inside `#startRun` after `pauseCleared = true`:
+    // pause state must be restored and `#continuing` must be released.
+    await expect(
+      runner.continueInterrupted({ sessionId: "s-lock" })
+    ).rejects.toThrow("host assembly boom");
+    const pausedAfterFailure = runner.state().paused;
+
+    // On retry, pause inside `listInboxItems` so peer `isSessionBusy`, `compact`,
+    // and `wake` observe the `#continuing` lock window before registration.
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const origList = store.listInboxItems.bind(store);
+    const listSpy = vi
+      .spyOn(store, "listInboxItems")
+      .mockImplementationOnce(async (id) => {
+        await gate;
+        return await origList(id);
+      });
+
+    const retryPromise = runner.continueInterrupted({ sessionId: "s-lock" });
+    const busyDuringPrepare = runner.isSessionBusy("s-lock");
+    runner.wakeAfterPause("s-lock");
+    await Promise.resolve();
+    const runsDuringPrepare = runner.state().running;
+
+    await expect(
+      runner.compact("s-lock", { model: testModel() })
+    ).rejects.toMatchObject({ code: "SESSION_BUSY" });
+
+    releaseGate();
+    listSpy.mockRestore();
+    const retried = await retryPromise;
+
+    expect({
+      pausedAfterFailure,
+      busyDuringPrepare,
+      runsDuringPrepare,
+      settled: await retried.settled,
+      pausedAfterSuccess: runner.state().paused,
+    }).toStrictEqual({
+      pausedAfterFailure: [{ sessionId: "s-lock", reason: "interrupted" }],
+      busyDuringPrepare: true,
+      runsDuringPrepare: [],
+      settled: "done",
+      pausedAfterSuccess: [],
+    });
+  });
+
+  test("restart waits for Continue when an interrupted session still has queued inbox work", async () => {
+    const store = new FakeStore([
+      session("s-restart", {
+        status: "interrupted",
+        lastPayload: { model: testModel() },
+      }),
+    ]);
+    // Keep the queued row during startup's stale-notice scan so the restart
+    // path sees the same pending item a real database would hold.
+    store.claimOnRead = false;
+    await store.insertInboxItem({
+      sessionId: "s-restart",
+      kind: "user-message",
+      dedupeKey: "queued-after-interrupt",
+      deliverAt: "run-boundary",
+      content: userTurn("u-queued"),
+      payload: { model: testModel() },
+    });
+
+    factoryHook.create = (options) => {
+      const agent = new Agent({
+        approvalPolicy: options.approvalPolicy ?? "edit",
+        name: "main",
+        sessionId: options.sessionId,
+        session: options.session,
+        store: options.store,
+        context: new AgentContext({
+          sandbox: options.sandbox,
+          sessionId: options.sessionId,
+          projectDirs: options.projectDirs,
+          sessionDir: options.sessionDir,
+          model: options.model.ref,
+        }),
+        model: options.model.ref,
+        resolveModel: options.resolveModel,
+      });
+      vi.spyOn(agent, "stream").mockImplementation((streamOptions) => {
+        queueMicrotask(() => {
+          void streamOptions.onFinish("done", undefined);
+        });
+        return Promise.resolve(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          })
+        );
+      });
+      return Promise.resolve(agent);
+    };
+
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.resolve(hostConfig("s-restart")),
+    });
+
+    const report = await runner.start();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    const startedBeforeContinue = [...store.startedRuns];
+    runner.wake("s-restart");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    const startedAfterAutomaticWake = [...store.startedRuns];
+
+    const continued = await runner.continueInterrupted({
+      sessionId: "s-restart",
+    });
+
+    expect({
+      woken: report.woken,
+      startedBeforeContinue,
+      startedAfterAutomaticWake,
+      settled: await continued.settled,
+      startedAfterContinue: store.startedRuns.map((run) => run.trigger),
+    }).toStrictEqual({
+      woken: [],
+      startedBeforeContinue: [],
+      startedAfterAutomaticWake: [],
+      settled: "done",
+      startedAfterContinue: ["inbox"],
+    });
+
+    await runner.shutdown();
+  });
+
+  test("an explicit wake with nothing to run does not leave an interrupted session auto-resumable", async () => {
+    const store = new FakeStore([
+      session("s-oneshot", {
+        status: "interrupted",
+        lastPayload: { model: testModel() },
+      }),
+    ]);
+    store.claimOnRead = false;
+
+    factoryHook.create = (options) => {
+      const agent = new Agent({
+        approvalPolicy: options.approvalPolicy ?? "edit",
+        name: "main",
+        sessionId: options.sessionId,
+        session: options.session,
+        store: options.store,
+        context: new AgentContext({
+          sandbox: options.sandbox,
+          sessionId: options.sessionId,
+          projectDirs: options.projectDirs,
+          sessionDir: options.sessionDir,
+          model: options.model.ref,
+        }),
+        model: options.model.ref,
+        resolveModel: options.resolveModel,
+      });
+      vi.spyOn(agent, "stream").mockImplementation((streamOptions) => {
+        queueMicrotask(() => {
+          void streamOptions.onFinish("done", undefined);
+        });
+        return Promise.resolve(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          })
+        );
+      });
+      return Promise.resolve(agent);
+    };
+
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.resolve(hostConfig("s-oneshot")),
+    });
+
+    // An explicit resume with no inbox item clears nothing durable. A later
+    // timer/notice wake must still wait for the Operator.
+    runner.wakeAfterPause("s-oneshot");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    await store.insertInboxItem({
+      sessionId: "s-oneshot",
+      kind: "user-message",
+      dedupeKey: "arrived-later",
+      deliverAt: "run-boundary",
+      content: userTurn("u-later"),
+      payload: { model: testModel() },
+    });
+    runner.wake("s-oneshot");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+
+    expect(store.startedRuns).toStrictEqual([]);
+    await runner.shutdown();
   });
 });

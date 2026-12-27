@@ -6,6 +6,7 @@ import type {
   AutomationBadge,
   AutomationFolder,
   AutomationOutputMode,
+  AutomationRunGuardOverride,
   AutomationSessionSummary,
   AutomationWindow,
   RecurrenceRule,
@@ -108,6 +109,7 @@ function toAutomation(row: AutomationModel): Automation {
     startsAt: row.startsAt?.getTime() ?? null,
     endsAt: row.endsAt?.getTime() ?? null,
     enabled: row.enabled,
+    runGuard: row.runGuard ?? null,
     dueAt: row.dueAt.getTime(),
     mergedSessionId: row.mergedSessionId ?? null,
     sourceSessionId: row.sourceSessionId ?? null,
@@ -137,6 +139,7 @@ export type AutomationCreateInput = {
   startsAt?: number | null;
   endsAt?: number | null;
   enabled?: boolean;
+  runGuard?: AutomationRunGuardOverride | null;
   /** Provenance only: the chat that asked for it. */
   sourceSessionId?: string | null;
 };
@@ -160,6 +163,7 @@ export type AutomationUpdateInput = {
   startsAt?: number | null;
   endsAt?: number | null;
   enabled?: boolean;
+  runGuard?: AutomationRunGuardOverride | null;
 };
 
 /** Thrown when a Firing Window ends before it starts. */
@@ -297,6 +301,7 @@ export class AutomationStore {
         startsAt: window.startsAt === null ? null : new Date(window.startsAt),
         endsAt: window.endsAt === null ? null : new Date(window.endsAt),
         enabled,
+        runGuard: input.runGuard ?? null,
         dueAt: new Date(dueAt),
         sourceSessionId: input.sourceSessionId ?? null,
         createdAt: new Date(now),
@@ -420,6 +425,7 @@ export class AutomationStore {
             ? {}
             : { outputMode: patch.outputMode }),
           enabled,
+          ...(patch.runGuard === undefined ? {} : { runGuard: patch.runGuard }),
           recurrence,
           startsAt: window.startsAt === null ? null : new Date(window.startsAt),
           endsAt: window.endsAt === null ? null : new Date(window.endsAt),

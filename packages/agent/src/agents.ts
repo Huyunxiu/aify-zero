@@ -1,3 +1,4 @@
+import { resolveRunGuardConfig } from "@workspace/agent-client";
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
@@ -26,6 +27,8 @@ import type { NoticeWriter } from "./inbox/notice-writer";
 import { CompactionController } from "./kernel/compaction-controller";
 import type { ModelGateway, ModelTargetResolver } from "./kernel/model-gateway";
 import { RunController } from "./kernel/run-controller";
+import { createDefaultRunGuard } from "./kernel/run-guard";
+import type { RunGuardFactory } from "./kernel/run-guard";
 import type { AgentStreamOptions, AgentStreamSignal } from "./kernel/run-types";
 import { resolveFrozenSessionStartContext } from "./kernel/session-start-hook";
 import { StepRunner } from "./kernel/step-runner";
@@ -112,6 +115,8 @@ export type AgentOptions = {
   tasks?: TaskTracker;
   /** Transient signal broadcaster for extension updates that do not persist. */
   signals?: ExtensionSignalBroadcaster;
+  /** Optional Run Guard factory override (used by built-in Subagents inheriting parent override). */
+  runGuardFactory?: RunGuardFactory;
   /**
    * Whether this stream is still the one the session events channel shows.
    *
@@ -407,6 +412,15 @@ export class Agent {
       extensionApi: this.extensionApi,
       streamId: () => this.#runController.streamId,
       approvalPolicy: () => this.approvalPolicy,
+      createRunGuard: () => {
+        const config =
+          this.context.runGuard ??
+          resolveRunGuardConfig({ sessionKind: this.context.sessionKind });
+        const factory =
+          this.extensions.capability(Capabilities.runGuard) ??
+          options.runGuardFactory;
+        return (factory ?? createDefaultRunGuard)(config);
+      },
     });
 
     this.#runController = new RunController({

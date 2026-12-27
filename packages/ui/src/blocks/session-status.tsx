@@ -25,6 +25,20 @@ const WAIT_REVIEW = (
   </>
 );
 
+const INTERRUPTED = (
+  <>
+    <circle
+      cx="12"
+      cy="12"
+      r={RING_RADIUS}
+      fill="none"
+      strokeWidth={RING_STROKE}
+    />
+    <line x1="10" x2="10" y1="8.5" y2="15.5" strokeWidth="2.2" />
+    <line x1="14" x2="14" y1="8.5" y2="15.5" strokeWidth="2.2" />
+  </>
+);
+
 const DONE = (
   <>
     <circle cx="12" cy="12" r={DISC_RADIUS} strokeWidth="0" />
@@ -81,6 +95,7 @@ const STATUS_STYLES: Record<SessionStatusValue, string> = {
   // what makes a running turn findable without reading it.
   running: "animate-spin stroke-muted-foreground motion-reduce:animate-none",
   wait_review: "stroke-warning fill-warning",
+  interrupted: "stroke-warning fill-warning",
   done: "fill-primary stroke-primary-foreground",
   canceled: "fill-muted-foreground stroke-background",
   "timed-out": "fill-muted-foreground stroke-background",
@@ -91,6 +106,7 @@ const STATUS_MARKS: Record<SessionStatusValue, ReactNode> = {
   idle: null,
   running: RUNNING,
   wait_review: WAIT_REVIEW,
+  interrupted: INTERRUPTED,
   done: DONE,
   canceled: CANCELED,
   "timed-out": TIMED_OUT,
@@ -102,6 +118,7 @@ export const STATUS_LABEL_KEYS = {
   idle: "sessions.status.idle",
   running: "sessions.status.running",
   wait_review: "sessions.status.waitReview",
+  interrupted: "sessions.status.interrupted",
   done: "sessions.status.done",
   canceled: "sessions.status.canceled",
   "timed-out": "sessions.status.timedOut",

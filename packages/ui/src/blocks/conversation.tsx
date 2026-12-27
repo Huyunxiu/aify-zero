@@ -268,6 +268,7 @@ export function Conversation({
     loadTurnSteps,
     submit,
     sendPending,
+    continueInterrupted,
     cancelPending,
     clearPending,
     error: sessionError,
@@ -834,6 +835,12 @@ export function Conversation({
                         },
                       })}
                   onConfigureModel={configuration.onConfigureModel}
+                  onContinueInterrupted={() => {
+                    void continueInterrupted({
+                      ...(model === undefined ? {} : { model }),
+                      ...(modelEffort === undefined ? {} : { modelEffort }),
+                    }).catch(reportQueueError);
+                  }}
                   onModelChange={configuration.onModelChange}
                   onModelEffortChange={configuration.onModelEffortChange}
                   onProjectChange={configuration.onProjectChange}

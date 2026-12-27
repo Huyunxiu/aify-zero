@@ -67,3 +67,7 @@
   「Bot 模板」与「自动化模板」定义在 `packages/server/GLOSSARY.md`；「能力页面」「主题」「插件视图」
   「内嵌视图」与「沙箱代理」定义在 `packages/ui/GLOSSARY.md`。「扩展」仅限内核内部，外部能力一律通过
   「插件」或「注册源」进入，且不与「工具目录」「供应商密钥」「授权令牌」「访问令牌」或「产物版本」混用。
+- **packages/agent ↔ packages/agent-client ↔ packages/server → packages/ui**：「运行护栏」与
+  「等效 Token」定义在 `packages/agent/GLOSSARY.md`。`packages/agent-client` 持有设置校验、
+  三级覆盖解析与 `InterruptReason` 字面量；服务端负责全局、Bot 与自动化的覆盖落库
+  （`packages/db` 以注释标明对齐对象）；界面沿用同一套术语展示拦停状态与预算输入框。

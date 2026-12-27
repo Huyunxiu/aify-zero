@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { DEFAULT_BOT_COMPACTION_OVERRIDE } from "@workspace/agent-client";
+import {
+  DEFAULT_BOT_COMPACTION_OVERRIDE,
+  DEFAULT_RUN_GUARD_SETTINGS,
+} from "@workspace/agent-client";
 import { ModelEffort } from "@workspace/shared/constants";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -8,10 +11,15 @@ import { Textarea } from "@workspace/ui/components/textarea";
 import { AlertTriangleIcon, XIcon } from "@workspace/ui/icons";
 import { flattenModels, sameModel } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
+import {
+  formatBudgetK,
+  parseBudgetK,
+} from "@workspace/ui/lib/run-guard-budget";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ModelSelect } from "../model-select";
+import { RunGuardBudgetInput } from "../run-guard-budget-input";
 import {
   SettingGroup,
   SettingGroupHeader,
@@ -32,6 +40,15 @@ export function BotModelSection() {
     ...DEFAULT_BOT_COMPACTION_OVERRIDE,
     ...bot.compaction,
   });
+  const [runGuardMainK, setRunGuardMainK] = useState(() =>
+    formatBudgetK(bot.runGuard?.mainBudgetTokens)
+  );
+  const [runGuardAutomationK, setRunGuardAutomationK] = useState(() =>
+    formatBudgetK(bot.runGuard?.automationBudgetTokens)
+  );
+  const [runGuardSubagentK, setRunGuardSubagentK] = useState(() =>
+    formatBudgetK(bot.runGuard?.subagentBudgetTokens)
+  );
 
   useEffect(() => {
     setInstructions(bot.instructions ?? "");
@@ -43,6 +60,12 @@ export function BotModelSection() {
       ...bot.compaction,
     });
   }, [bot.id, bot.compaction]);
+
+  useEffect(() => {
+    setRunGuardMainK(formatBudgetK(bot.runGuard?.mainBudgetTokens));
+    setRunGuardAutomationK(formatBudgetK(bot.runGuard?.automationBudgetTokens));
+    setRunGuardSubagentK(formatBudgetK(bot.runGuard?.subagentBudgetTokens));
+  }, [bot.id, bot.runGuard]);
 
   const settingsQuery = useQuery({
     queryKey: ["settings"],
@@ -66,6 +89,29 @@ export function BotModelSection() {
     trimmedInstructions !== (bot.instructions?.trim() ?? "");
 
   const compactionCustom = bot.compaction !== null;
+  const runGuardCustom = bot.runGuard !== null;
+  const parsedRunGuardMain = parseBudgetK(runGuardMainK);
+  const parsedRunGuardAutomation = parseBudgetK(runGuardAutomationK);
+  const parsedRunGuardSubagent = parseBudgetK(runGuardSubagentK);
+  const nextRunGuard =
+    !parsedRunGuardMain.ok ||
+    !parsedRunGuardAutomation.ok ||
+    !parsedRunGuardSubagent.ok
+      ? null
+      : {
+          mainBudgetTokens: parsedRunGuardMain.value,
+          automationBudgetTokens: parsedRunGuardAutomation.value,
+          subagentBudgetTokens: parsedRunGuardSubagent.value,
+        };
+  const runGuardDirty =
+    runGuardCustom &&
+    nextRunGuard !== null &&
+    (nextRunGuard.mainBudgetTokens !==
+      (bot.runGuard?.mainBudgetTokens ?? null) ||
+      nextRunGuard.automationBudgetTokens !==
+        (bot.runGuard?.automationBudgetTokens ?? null) ||
+      nextRunGuard.subagentBudgetTokens !==
+        (bot.runGuard?.subagentBudgetTokens ?? null));
   const compactionDirty =
     compactionCustom &&
     (compactionDraft.auto !==
@@ -344,6 +390,122 @@ export function BotModelSection() {
                         }));
                       }
                     }}
+                  />
+                </SettingItemActions>
+              </SettingItem>
+            </>
+          ) : null}
+        </SettingGroup>
+      </div>
+
+      <div>
+        <SettingGroupHeader className="flex-row items-center justify-between">
+          <SettingGroupTitle className="text-base">
+            {t("bots.model.runGuard.title")}
+          </SettingGroupTitle>
+          {runGuardDirty && nextRunGuard !== null ? (
+            <Button
+              size="sm"
+              loading={isSaving}
+              disabled={isSaving}
+              onClick={() => {
+                void onUpdate({ runGuard: nextRunGuard });
+              }}
+            >
+              {t("bots.actions.save")}
+            </Button>
+          ) : null}
+        </SettingGroupHeader>
+
+        <SettingGroup>
+          <SettingItem variant="muted">
+            <SettingItemContent>
+              <SettingItemTitle>
+                {t("bots.model.runGuard.override")}
+              </SettingItemTitle>
+            </SettingItemContent>
+            <SettingItemActions>
+              <Switch
+                aria-label={t("bots.model.runGuard.override")}
+                checked={runGuardCustom}
+                disabled={isSaving}
+                onCheckedChange={(checked) => {
+                  if (checked) {
+                    const globalGuard =
+                      settingsQuery.data?.runGuard ??
+                      DEFAULT_RUN_GUARD_SETTINGS;
+                    const next = {
+                      mainBudgetTokens: globalGuard.mainBudgetTokens,
+                      automationBudgetTokens:
+                        globalGuard.automationBudgetTokens,
+                      subagentBudgetTokens: globalGuard.subagentBudgetTokens,
+                    };
+                    setRunGuardMainK(formatBudgetK(next.mainBudgetTokens));
+                    setRunGuardAutomationK(
+                      formatBudgetK(next.automationBudgetTokens)
+                    );
+                    setRunGuardSubagentK(
+                      formatBudgetK(next.subagentBudgetTokens)
+                    );
+                    void onUpdate({ runGuard: next });
+                  } else {
+                    void onUpdate({ runGuard: null });
+                  }
+                }}
+              />
+            </SettingItemActions>
+          </SettingItem>
+
+          {runGuardCustom ? (
+            <>
+              <SettingSeparator />
+              <SettingItem variant="muted">
+                <SettingItemContent>
+                  <SettingItemTitle>
+                    {t("bots.model.runGuard.mainBudget")}
+                  </SettingItemTitle>
+                </SettingItemContent>
+                <SettingItemActions>
+                  <RunGuardBudgetInput
+                    ariaLabel={t("bots.model.runGuard.mainBudget")}
+                    invalid={!parsedRunGuardMain.ok}
+                    onChange={setRunGuardMainK}
+                    placeholder={t("bots.model.runGuard.unlimited")}
+                    value={runGuardMainK}
+                  />
+                </SettingItemActions>
+              </SettingItem>
+              <SettingSeparator />
+              <SettingItem variant="muted">
+                <SettingItemContent>
+                  <SettingItemTitle>
+                    {t("bots.model.runGuard.automationBudget")}
+                  </SettingItemTitle>
+                </SettingItemContent>
+                <SettingItemActions>
+                  <RunGuardBudgetInput
+                    ariaLabel={t("bots.model.runGuard.automationBudget")}
+                    invalid={!parsedRunGuardAutomation.ok}
+                    onChange={setRunGuardAutomationK}
+                    placeholder={t("bots.model.runGuard.unlimited")}
+                    value={runGuardAutomationK}
+                  />
+                </SettingItemActions>
+              </SettingItem>
+              <SettingSeparator />
+              <SettingItem variant="muted">
+                <SettingItemContent>
+                  <SettingItemTitle>
+                    {t("bots.model.runGuard.subagentBudget")}
+                  </SettingItemTitle>
+                </SettingItemContent>
+                <SettingItemActions>
+                  <RunGuardBudgetInput
+                    ariaLabel={t("bots.model.runGuard.subagentBudget")}
+                    invalid={!parsedRunGuardSubagent.ok}
+                    onChange={setRunGuardSubagentK}
+                    placeholder={t("bots.model.runGuard.unlimited")}
+                    value={runGuardSubagentK}
                   />
                 </SettingItemActions>
               </SettingItem>

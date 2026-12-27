@@ -103,6 +103,91 @@ describe("fork through the runner and the real store", () => {
     expect(part?.type === "text" ? part.text : undefined).toBe("hi there");
   });
 
+  test("forks an interrupted assistant turn and keeps its Run Guard detail", async () => {
+    const sourceId = "compose-interrupted";
+    await store.saveSession({
+      id: sourceId,
+      title: "interrupted source",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "ciu1",
+        sessionId: sourceId,
+        type: "user",
+        metadata: {},
+        parentId: null,
+        content: userTurn("ciu1", "start a long run"),
+        createdAt: new Date(1),
+      },
+      { head: true }
+    );
+    await store.saveTurn(
+      {
+        id: "cia1",
+        sessionId: sourceId,
+        type: "assistant",
+        metadata: {},
+        parentId: "ciu1",
+        content: {
+          ...assistantTurn("cia1", [
+            assistantStep("cis1", { text: "Partial work." }),
+          ]),
+          status: "interrupted",
+          interruptReason: "loop",
+          interruptDetail:
+            "Repeated the same tool call (read-file) 3 times in a row.",
+        } as AgentTurn<AgentToolSet>,
+        createdAt: new Date(2),
+      },
+      { head: true }
+    );
+
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.reject(new Error("a fork starts no run")),
+    });
+
+    const { sessionId } = await runner.fork(sourceId, "cia1");
+    const branch = await store.getBranchTurns(sessionId);
+
+    expect(branch.map((turn) => turn.id)).toStrictEqual(["ciu1", "cia1"]);
+    expect(branch.at(-1)).toMatchObject({
+      status: "interrupted",
+      detail: {
+        interruptReason: "loop",
+        interruptDetail:
+          "Repeated the same tool call (read-file) 3 times in a row.",
+      },
+    });
+
+    const { sessionId: sideId } = await runner.createSideSession(sourceId);
+    const side = await store.getSessionById(sideId);
+    const sideBranch = await store.getBranchTurns(sideId);
+    const sideHead = sideBranch.at(-1);
+    const sideDetail = sideHead?.detail as
+      | { interruptReason?: string }
+      | null
+      | undefined;
+
+    expect({
+      kind: side?.kind,
+      head: side?.activeHeadId,
+      forkedFrom: side?.forkedFromSessionId,
+      branch: sideBranch.map((turn) => turn.id),
+      status: sideHead?.status,
+      reason: sideDetail?.interruptReason,
+    }).toStrictEqual({
+      kind: "side",
+      head: "cia1",
+      forkedFrom: sourceId,
+      branch: ["ciu1", "cia1"],
+      status: "interrupted",
+      reason: "loop",
+    });
+  });
+
   test("enforces pending subagent fork guard from SQLite summary and unblocks after steering notice", async () => {
     const sourceId = "compose-subagent-source";
     await store.saveSession({

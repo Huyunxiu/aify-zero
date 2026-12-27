@@ -1,3 +1,7 @@
+import {
+  DEFAULT_RUN_GUARD_SETTINGS,
+  runGuardSettingsSchema,
+} from "@workspace/agent-client";
 import { mcpServerSchema } from "@workspace/agent/mcp";
 import { MODEL_PROTOCOLS } from "@workspace/shared/model";
 import { hasOneKeySource } from "@workspace/shared/provider-key";
@@ -137,6 +141,8 @@ export const userSettingsSchema = z.object({
   mcpServers: z.array(mcpServerSchema),
   /** 上下文压缩；默认开启，并使用保守的预算。 */
   compaction: compactionSettingsSchema,
+  /** Run Guard Equivalent Tokens budgets and safety step fuse (ADR-0092). */
+  runGuard: runGuardSettingsSchema,
   /**
    * 日历规则缺省使用的 IANA 时区；null 表示跟随宿主。
    *
@@ -179,6 +185,7 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
     pruneToolResults: true,
     maxSummaryTokens: 8192,
   },
+  runGuard: { ...DEFAULT_RUN_GUARD_SETTINGS },
   timeZone: null,
   shortcuts: DEFAULT_SHORTCUT_OVERRIDES,
   disabledGlobalSkills: [],

@@ -1,5 +1,10 @@
 import { isTimeZone } from "@workspace/agent";
 import {
+  DEFAULT_RUN_GUARD_SETTINGS,
+  runGuardSettingsSchema,
+} from "@workspace/agent-client";
+import type { RunGuardSettings } from "@workspace/agent-client";
+import {
   MODEL_PROTOCOL_PATHS,
   slugifyProviderId,
 } from "@workspace/shared/model";
@@ -209,6 +214,15 @@ function normalizeDefaultModel(
   return parsed.success && has(parsed.data) ? parsed.data : null;
 }
 
+function normalizeRunGuard(input: unknown): RunGuardSettings {
+  const merged =
+    input && typeof input === "object"
+      ? { ...DEFAULT_RUN_GUARD_SETTINGS, ...input }
+      : { ...DEFAULT_RUN_GUARD_SETTINGS };
+  const parsed = runGuardSettingsSchema.safeParse(merged);
+  return parsed.success ? parsed.data : { ...DEFAULT_RUN_GUARD_SETTINGS };
+}
+
 /** 时区：不是可用的 IANA 名字就当作没配，回落宿主。 */
 function normalizeTimeZone(input: unknown): string | null {
   return typeof input === "string" && isTimeZone(input) ? input : null;
@@ -270,6 +284,7 @@ export function normalizeUserSettings(
         ? merged.memoryAutoDream
         : defaults.memoryAutoDream,
     memoryModel: normalizeDefaultModel(merged.memoryModel, providers),
+    runGuard: normalizeRunGuard(merged.runGuard),
     timeZone: normalizeTimeZone(merged.timeZone),
     shortcuts: normalizeShortcutOverrides(merged.shortcuts),
     disabledGlobalSkills: normalizeUniqueStringList(

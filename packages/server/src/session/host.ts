@@ -62,6 +62,11 @@ export interface SessionHostRunner {
   createSession(input: CreateSessionInput): Promise<void>;
   enqueue(input: EnqueueInput): Promise<InboxItem>;
   resume(input: ResumeInput): Promise<RunStart>;
+  continueInterrupted(input: {
+    sessionId: string;
+    model?: ModelRef;
+    effort?: ModelEffort;
+  }): ReturnType<AgentRunner["continueInterrupted"]>;
   wakeAfterPause(sessionId: string): void;
   stop(sessionId: string, options?: StopOptions): Promise<{ aborted: boolean }>;
   fork(sessionId: string, turnId?: string): Promise<{ sessionId: string }>;
@@ -224,6 +229,11 @@ export interface SessionHost {
     input: EnqueueSessionInboxInput
   ): Promise<{ item: InboxItem }>;
   resumeSession(sessionId: string): { accepted: true };
+  continueSession(input: {
+    sessionId: string;
+    model?: ModelRef;
+    modelEffort?: string;
+  }): Promise<{ accepted: true }>;
   stopSession(
     sessionId: string,
     options?: { keepSubagents?: boolean }
@@ -845,6 +855,29 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     resumeSession(sessionId) {
       runner.wakeAfterPause(sessionId);
       return { accepted: true };
+    },
+
+    async continueSession(input) {
+      try {
+        const resolved =
+          input.model === undefined
+            ? undefined
+            : await resolveModel(input.model, input.modelEffort);
+        await runner.continueInterrupted({
+          sessionId: input.sessionId,
+          ...(resolved === undefined
+            ? {}
+            : {
+                model: resolved.configured.ref,
+                ...(resolved.effort === undefined
+                  ? {}
+                  : { effort: resolved.effort }),
+              }),
+        });
+        return { accepted: true };
+      } catch (error) {
+        toApiError(error);
+      }
     },
 
     async stopSession(sessionId, options) {

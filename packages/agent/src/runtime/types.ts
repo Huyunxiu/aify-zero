@@ -38,7 +38,7 @@ export type RunnerStartReport = {
 };
 
 /** Terminal reasons that pause the runner's queue. */
-export type PauseReason = "error" | "canceled";
+export type PauseReason = "error" | "canceled" | "interrupted";
 
 /** A started run; narrows `RunStart` to the `running` branch. */
 export type StartedRun = Extract<RunStart, { status: "running" }>;
@@ -107,6 +107,13 @@ export type ResumeInput = {
   sessionId: string;
   approvals: TextStreamToolApprovalResponseEvent[];
   model: ModelRef;
+  effort?: ModelEffort;
+};
+
+/** Input for continuing a session after a Run Guard interruption. */
+export type ContinueInterruptedInput = {
+  sessionId: string;
+  model?: ModelRef;
   effort?: ModelEffort;
 };
 

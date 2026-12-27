@@ -160,6 +160,7 @@ context，`localStorage` 是空的。
 | 产出文件与交互式产物                                        | `artifacts-and-deliverables.e2e.ts`                |
 | 第二轮产物：图钉批注、上下文、AI 授权、离线导出、文件查看器 | `artifacts-wave2.e2e.ts`                           |
 | 会话列表与侧栏                                              | `sidebar-collapse.e2e.ts`、`session-order.e2e.ts`  |
+| 运行护栏预算、继续运行与子代理拦停                          | `run-guard.e2e.ts`                                 |
 | Bot 删除（设置页、侧栏、隐藏会话）                          | `bot-delete.e2e.ts`                                |
 
 ## 用例做什么

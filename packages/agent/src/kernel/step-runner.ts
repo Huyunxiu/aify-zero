@@ -4,6 +4,7 @@ import type {
   ApprovalPolicy,
   AgentStep,
   AgentStreamEvent,
+  InterruptReason,
 } from "@workspace/agent-client";
 import type {
   FinishReason,
@@ -40,6 +41,7 @@ import { appendModelContextToToolOutput } from "../utils/convert-to-model-messag
 import { toAgentEvent } from "../utils/to-agent-stream-event";
 import { waitFor } from "../utils/wait-for";
 import type { ModelGateway, StreamStepResult } from "./model-gateway";
+import type { RunGuard, RunGuardToolObservation } from "./run-guard";
 import type { TranscriptJournal } from "./transcript-journal";
 
 /** What one completed step of the model loop reported back. */
@@ -70,6 +72,14 @@ export type AgentStepResult = {
    * until the user answers, and the answers arrive on the next stream.
    */
   readonly awaitingApproval: boolean;
+  /**
+   * Set when Run Guard stops the loop after this step's tool calls finish.
+   * The turn settles as `interrupted` without dropping this step's work.
+   */
+  readonly interrupted?: {
+    readonly reason: InterruptReason;
+    readonly detail: string;
+  };
 };
 
 /** What one call of {@link StepRunner.run} reported back to the turn loop. */
@@ -107,6 +117,8 @@ export type StepInput = {
   readonly stepType: AgentStep<AgentToolSet>["type"];
   /** 这一步是重试时才存在。 */
   readonly retry?: StepRetryInput;
+  /** Per-Run guard evaluated once the step's tool calls finish. */
+  readonly runGuard: RunGuard;
 };
 
 export interface StepRunnerDeps {
@@ -587,6 +599,56 @@ export class StepRunner {
         return { ok: false, reason: "aborted" };
       }
 
+      const executableToolCalls = clientToolCalls.filter(
+        (call) => call.invalid !== true
+      );
+      const hadClientToolCalls = clientToolCalls.length > 0;
+      const unresolvedToolCalls =
+        !execution.awaitingApproval &&
+        (executableToolCalls.length !== clientToolCalls.length ||
+          execution.outcomes.length !== executableToolCalls.length);
+      const toolCallsResolved =
+        !execution.awaitingApproval &&
+        hadClientToolCalls &&
+        !unresolvedToolCalls;
+
+      let interrupted:
+        | { readonly reason: InterruptReason; readonly detail: string }
+        | undefined;
+      if (!execution.awaitingApproval) {
+        const callById = new Map(
+          executableToolCalls.map((call) => [call.toolCallId, call])
+        );
+        const observations: RunGuardToolObservation[] = toolCallsResolved
+          ? execution.outcomes.map((outcome) => {
+              const call = callById.get(outcome.toolCallId);
+              return toRunGuardObservation(
+                call?.toolName ?? "",
+                call?.input,
+                outcome
+              );
+            })
+          : [];
+        const decision = input.runGuard.onStep({
+          usage: step.usage,
+          toolCalls: observations,
+        });
+        if (decision.action === "nudge") {
+          if (toolCallsResolved) {
+            attachRunGuardNudge(
+              session,
+              execution.toolMessages,
+              decision.message
+            );
+          }
+        } else if (decision.action === "interrupt") {
+          interrupted = {
+            reason: decision.reason,
+            detail: decision.detail,
+          };
+        }
+      }
+
       await context.controller?.write({
         stepId,
         turnId,
@@ -616,17 +678,6 @@ export class StepRunner {
       messages.push(...responseMessages, ...execution.toolMessages);
       session.noteStepUsage(usage, promptMessageCount);
 
-      const executableToolCalls = clientToolCalls.filter(
-        (call) => call.invalid !== true
-      );
-      const hadClientToolCalls = clientToolCalls.length > 0;
-      // 等待审批不是“历史坏了”：调用被挂起，答案会从下一次流回来。其余
-      // 情况里，非法或没有结果的调用会让历史不完整。
-      const unresolvedToolCalls =
-        !execution.awaitingApproval &&
-        (executableToolCalls.length !== clientToolCalls.length ||
-          execution.outcomes.length !== executableToolCalls.length);
-
       // The step ends here either way — everything it streamed is on the wire —
       // but a held step ends the turn with it: the model has no results to read
       // and the user still has the calls to answer, which is the next stream.
@@ -646,13 +697,6 @@ export class StepRunner {
         };
       }
 
-      // The continuation rule, read off our own outcomes now that the SDK no
-      // longer reports them: keep going only while every client tool call came
-      // back. A denial is an answer — the model is told the call was refused —
-      // but a call the model got wrong is not, and continuing there would send
-      // an assistant tool call with no matching tool message.
-      const toolCallsResolved = hadClientToolCalls && !unresolvedToolCalls;
-
       return {
         ok: true,
         result: {
@@ -664,6 +708,7 @@ export class StepRunner {
           hadClientToolCalls,
           unresolvedToolCalls,
           awaitingApproval: false,
+          ...(interrupted === undefined ? {} : { interrupted }),
         },
       };
     } catch (error) {
@@ -701,5 +746,109 @@ export class StepRunner {
     }
 
     return { ok: false, reason: "error", error };
+  }
+}
+
+function summarizeToolOutput(output: unknown): string | undefined {
+  if (output === undefined) {
+    return undefined;
+  }
+  if (typeof output === "string") {
+    return output.slice(0, 200);
+  }
+  try {
+    return JSON.stringify(output).slice(0, 200);
+  } catch {
+    return undefined;
+  }
+}
+
+function extractStructuredErrorText(output: unknown): string | undefined {
+  if (typeof output !== "object" || output === null) {
+    return undefined;
+  }
+  const record = output as {
+    code?: unknown;
+    output?: unknown;
+    metadata?: { exitCode?: unknown };
+  };
+  if (record.code === "error") {
+    return typeof record.output === "string" && record.output.trim().length > 0
+      ? record.output.slice(0, 200)
+      : (summarizeToolOutput(output) ?? "tool error");
+  }
+  if (
+    typeof record.metadata?.exitCode === "number" &&
+    record.metadata.exitCode !== 0
+  ) {
+    const body =
+      typeof record.output === "string" && record.output.trim().length > 0
+        ? record.output.slice(0, 200)
+        : "";
+    return body.length > 0
+      ? `exit ${record.metadata.exitCode}: ${body}`
+      : `exit ${record.metadata.exitCode}`;
+  }
+  return undefined;
+}
+
+function toRunGuardObservation(
+  toolName: string,
+  input: unknown,
+  outcome: {
+    readonly type: "result" | "error" | "denied";
+    readonly output?: unknown;
+    readonly errorText?: string;
+  }
+): RunGuardToolObservation {
+  const outputSummary = summarizeToolOutput(outcome.output);
+  if (outcome.type === "result") {
+    const structuredError = extractStructuredErrorText(outcome.output);
+    if (structuredError !== undefined) {
+      return {
+        toolName,
+        input,
+        outcome: "error",
+        errorText: structuredError,
+        ...(outputSummary === undefined ? {} : { outputSummary }),
+      };
+    }
+  }
+  return {
+    toolName,
+    input,
+    outcome: outcome.type,
+    ...(outcome.errorText === undefined
+      ? {}
+      : { errorText: outcome.errorText }),
+    ...(outputSummary === undefined ? {} : { outputSummary }),
+  };
+}
+
+function attachRunGuardNudge(
+  session: AgentSession,
+  toolMessages: readonly ModelMessage[],
+  message: string
+): void {
+  const toolMessage = toolMessages.findLast(
+    (entry): entry is Extract<ModelMessage, { role: "tool" }> =>
+      entry.role === "tool"
+  );
+  if (!toolMessage || toolMessage.content.length === 0) {
+    return;
+  }
+
+  for (let i = toolMessage.content.length - 1; i >= 0; i -= 1) {
+    const part = toolMessage.content[i];
+    if (part && part.type === "tool-result") {
+      part.output = appendModelContextToToolOutput(part.output, message);
+      const found = findToolPartByToolCallId(session.turns, part.toolCallId);
+      if (found) {
+        found.part.modelContext = found.part.modelContext
+          ? `${found.part.modelContext}\n\n${message}`
+          : message;
+      }
+      return;
+    }
   }
 }

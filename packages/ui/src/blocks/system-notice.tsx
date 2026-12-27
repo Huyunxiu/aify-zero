@@ -8,12 +8,15 @@ import {
   JOB_NOTICE_STEP_SOURCE,
   readJobNoticeCommand,
   readNoticeStatus,
+  readSubagentNoticeInterruptReason,
   readSubagentNoticeReport,
   readSubagentNoticeRole,
+  splitLegacyRunGuardParagraph,
   SUBAGENT_NOTICE_STEP_SOURCE,
   TIMER_STEP_SOURCE,
 } from "@workspace/agent-client";
 import {
+  AlertTriangleIcon,
   CircleCheckIcon,
   CircleSlashIcon,
   CircleXIcon,
@@ -37,6 +40,7 @@ export type SystemNoticeLabelKey =
   | "automationNotice.marker"
   | "jobNotice.marker"
   | "subagentNotice.marker"
+  | "subagentNotice.interrupted"
   | "timerNotice.marker";
 
 /**
@@ -162,14 +166,29 @@ const isFailureStatus = (
 const noticeSummary = (
   labelKey: SystemNoticeLabelKey | undefined,
   view: NoticeView,
-  wholeReport = false
+  wholeReport = false,
+  interruptedSummary?: string,
+  reportOverride?: string
 ): string => {
   if (labelKey === "jobNotice.marker") {
     return readJobNoticeCommand(view.head) ?? view.head;
   }
 
-  if (labelKey === "subagentNotice.marker") {
-    const report = readSubagentNoticeReport(view.text);
+  if (
+    labelKey === "subagentNotice.marker" ||
+    labelKey === "subagentNotice.interrupted"
+  ) {
+    if (view.status === "interrupted") {
+      const guard = interruptedSummary ?? view.head;
+      const report = reportOverride ?? readSubagentNoticeReport(view.text);
+      if (report === undefined) {
+        return guard;
+      }
+
+      return `${guard} ${wholeReport ? report : firstLine(report)}`;
+    }
+
+    const report = reportOverride ?? readSubagentNoticeReport(view.text);
     if (report === undefined) {
       return view.head;
     }
@@ -199,6 +218,14 @@ const NoticeIcon = ({ status }: { readonly status?: string }) => {
     return (
       <MarkerIcon className="text-destructive">
         <CircleXIcon />
+      </MarkerIcon>
+    );
+  }
+
+  if (status === "interrupted") {
+    return (
+      <MarkerIcon className="text-warning">
+        <AlertTriangleIcon />
       </MarkerIcon>
     );
   }
@@ -240,6 +267,9 @@ const noticeStepStatus = (
   if (status === "aborted") {
     return "aborted";
   }
+  if (status === "interrupted") {
+    return "aborted";
+  }
   if (isFailureStatus(status)) {
     return "failed";
   }
@@ -249,12 +279,16 @@ const noticeStepStatus = (
 /** The dialog shows the full text, and a job output scrolls on its own. */
 const NoticeDialog = ({
   label,
-  labelKey,
-  view,
+  description,
+  status,
+  body,
+  wrap,
 }: {
   readonly label: string;
-  readonly labelKey: SystemNoticeLabelKey | undefined;
-  readonly view: NoticeView;
+  readonly description: string;
+  readonly status: AgentStepStatus | undefined;
+  readonly body: string;
+  readonly wrap: boolean;
 }) => (
   <DialogContent
     className={cn(
@@ -264,19 +298,13 @@ const NoticeDialog = ({
     size="large"
     surface="child"
   >
-    <StepFrame
-      description={
-        view.output === undefined ? noticeSummary(labelKey, view) : view.head
-      }
-      status={noticeStepStatus(view.status)}
-      title={label}
-    >
+    <StepFrame description={description} status={status} title={label}>
       <CodeBlock className="min-h-0">
         <CodeBlockContent
           viewportClassName="max-h-[min(60dvh,32rem)]"
-          wrap={view.output === undefined}
+          wrap={wrap}
         >
-          {view.output ?? view.text}
+          {body}
         </CodeBlockContent>
       </CodeBlock>
     </StepFrame>
@@ -309,15 +337,44 @@ export const SystemNotice = ({
   useInstantDialog(open, reducedMotion || openedBy === "keyboard");
   const text = getUserMessageText(parts);
   const view = noticeView(text);
-  const label = labelKey ? t(labelKey) : (literalLabel ?? "");
+  const interrupted =
+    labelKey === "subagentNotice.marker" && view.status === "interrupted";
+  const resolvedLabelKey: SystemNoticeLabelKey | undefined = interrupted
+    ? "subagentNotice.interrupted"
+    : labelKey;
+  const label = resolvedLabelKey ? t(resolvedLabelKey) : (literalLabel ?? "");
+  const rawReport =
+    labelKey === "subagentNotice.marker"
+      ? readSubagentNoticeReport(view.text)
+      : undefined;
+  const headInterruptReason = readSubagentNoticeInterruptReason(view.head);
+  const legacy =
+    interrupted && rawReport !== undefined && headInterruptReason === undefined
+      ? splitLegacyRunGuardParagraph(rawReport)
+      : undefined;
+  const report = legacy === undefined ? rawReport : legacy.report;
+  const interruptReason = headInterruptReason ?? legacy?.reason;
+  const interruptedSummary = interrupted
+    ? t(`runGuard.interrupted.${interruptReason ?? "loop"}`)
+    : undefined;
+  const body = interrupted
+    ? [interruptedSummary, report].filter(Boolean).join("\n\n")
+    : (view.output ?? view.text);
   const failure = isFailureStatus(view.status)
     ? t(NOTICE_FAILURE_LABEL_KEYS[view.status])
     : undefined;
-  const isLong =
-    view.output !== undefined || view.text.length > NOTICE_INLINE_MAX_CHARS;
+  const isLong = interrupted
+    ? body.length > NOTICE_INLINE_MAX_CHARS || view.output !== undefined
+    : view.output !== undefined || view.text.length > NOTICE_INLINE_MAX_CHARS;
 
   if (!isLong) {
-    const preview = noticeSummary(labelKey, view, true);
+    const preview = noticeSummary(
+      labelKey,
+      view,
+      true,
+      interruptedSummary,
+      report
+    );
 
     return (
       <Marker
@@ -341,7 +398,7 @@ export const SystemNotice = ({
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <Marker
-        aria-label={`${label}: ${noticeSummary(labelKey, view)}`}
+        aria-label={`${label}: ${noticeSummary(labelKey, view, false, interruptedSummary, report)}`}
         className={cn(
           "cursor-pointer select-none py-1",
           "transition-colors duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]",
@@ -361,14 +418,24 @@ export const SystemNotice = ({
             {label}
           </span>
           <span className="min-w-0 truncate text-xs">
-            {noticeSummary(labelKey, view)}
+            {noticeSummary(labelKey, view, false, interruptedSummary, report)}
           </span>
           {failure === undefined ? null : (
             <span className="shrink-0 text-xs text-destructive">{failure}</span>
           )}
         </MarkerContent>
       </Marker>
-      <NoticeDialog label={label} labelKey={labelKey} view={view} />
+      <NoticeDialog
+        body={body}
+        description={
+          view.output === undefined
+            ? noticeSummary(labelKey, view, false, interruptedSummary, report)
+            : view.head
+        }
+        label={label}
+        status={noticeStepStatus(view.status)}
+        wrap={interrupted || view.output === undefined}
+      />
     </Dialog>
   );
 };

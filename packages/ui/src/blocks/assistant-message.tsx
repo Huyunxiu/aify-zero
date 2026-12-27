@@ -9,7 +9,7 @@ import {
   extractInlineViewHandles,
   extractPluginHookGuardFailure,
 } from "@workspace/shared/plugin";
-import { SplitIcon } from "@workspace/ui/icons";
+import { AlertTriangleIcon, SplitIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -282,7 +282,9 @@ export const AssistantMessage = ({
     hasTurnChain(turn, effectiveSummary) ||
     (isRunning && answerPart === undefined) ||
     (answerPart === undefined &&
-      (turn.status === "aborted" || turn.status === "error")) ||
+      (turn.status === "aborted" ||
+        turn.status === "error" ||
+        turn.status === "interrupted")) ||
     surfacedSubagents.length > 0 ||
     pendingApprovals.length > 0;
 
@@ -348,6 +350,8 @@ export const AssistantMessage = ({
                 <>
                   Worked for <TurnElapsed turn={turn} />
                 </>
+              ) : turn.status === "interrupted" ? (
+                t("sessions.status.interrupted")
               ) : (
                 TURN_HEADING[turn.status]
               )}
@@ -531,6 +535,19 @@ export const AssistantMessage = ({
             sessionId={pluginCanvas?.sessionId ?? sessionId}
             views={bottomPluginViews}
           />
+        )}
+
+        {turn.status === "interrupted" && (
+          <div
+            className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
+            data-part="assistant-interrupted-notice"
+            role="status"
+          >
+            <AlertTriangleIcon className="size-4 shrink-0" />
+            <span>
+              {t(`runGuard.interrupted.${turn.interruptReason ?? "loop"}`)}
+            </span>
+          </div>
         )}
 
         {turnDeliverables.length > 0 && (

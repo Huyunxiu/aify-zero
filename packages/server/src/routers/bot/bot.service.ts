@@ -10,6 +10,7 @@ import type {
   BotDetail,
   BotMcpConfig,
   BotPluginsConfig,
+  BotRunGuardOverride,
   BotSandboxConfig,
   BotSkillsConfig,
   BotSummary,
@@ -20,6 +21,7 @@ import {
   botDelegationConfigSchema,
   botEffortSchema,
   botPluginsConfigSchema,
+  botRunGuardOverrideSchema,
   botSandboxConfigSchema,
   botSkillsConfigSchema,
   botToolGroupsSchema,
@@ -88,6 +90,7 @@ export interface NormalizedBot {
   delegation: BotDelegationConfig;
   includeGlobalContext: boolean;
   compaction: BotCompactionOverride | null;
+  runGuard: BotRunGuardOverride | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -144,6 +147,9 @@ export function normalizeBotRow(row: BotRecord): NormalizedBot {
   const parsedCompaction = row.compaction
     ? botCompactionOverrideSchema.safeParse(row.compaction)
     : undefined;
+  const parsedRunGuard = row.runGuard
+    ? botRunGuardOverrideSchema.safeParse(row.runGuard)
+    : undefined;
 
   const isDefault = row.id === DEFAULT_BOT_ID;
   const fallbackPlugins = isDefault
@@ -190,6 +196,7 @@ export function normalizeBotRow(row: BotRecord): NormalizedBot {
       : noneDelegation(),
     includeGlobalContext: row.includeGlobalContext,
     compaction: parsedCompaction?.success ? parsedCompaction.data : null,
+    runGuard: parsedRunGuard?.success ? parsedRunGuard.data : null,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
   };
@@ -240,6 +247,7 @@ export function toBotDetail(bot: NormalizedBot, paths: DataPaths): BotDetail {
     delegation: bot.delegation,
     includeGlobalContext: bot.includeGlobalContext,
     compaction: bot.compaction,
+    runGuard: bot.runGuard,
     envKeys: Object.keys(bot.env).toSorted(),
     homeDir: paths.getBotHomeDir(bot.id),
     workspaceDir: resolveBotWorkspaceDir(bot, paths),
@@ -507,6 +515,7 @@ export function createBotService(deps: BotServiceDeps) {
       toolGroups,
       sandbox,
       compaction: input.compaction ?? null,
+      runGuard: input.runGuard ?? null,
       env: input.env ?? {},
     });
 
@@ -621,6 +630,7 @@ export function createBotService(deps: BotServiceDeps) {
       ...(input.compaction === undefined
         ? {}
         : { compaction: input.compaction }),
+      ...(input.runGuard === undefined ? {} : { runGuard: input.runGuard }),
       ...(input.envPatch === undefined ? {} : { env: nextEnv }),
     });
 

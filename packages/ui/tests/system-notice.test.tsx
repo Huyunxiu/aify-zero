@@ -201,6 +201,67 @@ describe("the system notice", () => {
     expect(html).not.toContain("text-destructive");
   });
 
+  test("localizes a Run Guard stopped subagent without showing kernel copy", async () => {
+    await i18n.changeLanguage("zh-CN");
+
+    const html = renderNotice(
+      [
+        "subagent AGENT-3 (plan) settled: interrupted [run-guard:budget]",
+        "Run Guard: budget — Reached the Equivalent Tokens budget (11k / 10k).",
+        "",
+        "The child had already found the router.",
+      ].join("\n"),
+      "subagentNotice.marker"
+    );
+
+    expect({
+      label: html.includes("子代理已拦停"),
+      localized: html.includes("运行护栏达到等效 Token 单次预算上限。"),
+      report: html.includes("The child had already found the router."),
+      noFinished: !html.includes("Subagent finished"),
+      noKernelSummary: !html.includes("Stopped by Run Guard"),
+      noKernelDetail:
+        !html.includes("Run Guard:") &&
+        !html.includes("Reached the Equivalent Tokens budget"),
+    }).toStrictEqual({
+      label: true,
+      localized: true,
+      report: true,
+      noFinished: true,
+      noKernelSummary: true,
+      noKernelDetail: true,
+    });
+  });
+
+  test("hides the guard paragraph in a pre-marker interrupted notice", async () => {
+    await i18n.changeLanguage("zh-CN");
+
+    const html = renderNotice(
+      [
+        "subagent AGENT-3 (plan) settled: interrupted",
+        "",
+        "Stopped by Run Guard (loop): Repeated the same tool call (read-file) 3 times in a row.",
+        "",
+        "The child found two files.",
+      ].join("\n"),
+      "subagentNotice.marker"
+    );
+
+    expect({
+      label: html.includes("子代理已拦停"),
+      localized: html.includes("运行护栏检测到工具死循环，已停下等待处理。"),
+      report: html.includes("The child found two files."),
+      noKernelSummary: !html.includes("Stopped by Run Guard"),
+      noKernelDetail: !html.includes("Repeated the same tool call"),
+    }).toStrictEqual({
+      label: true,
+      localized: true,
+      report: true,
+      noKernelSummary: true,
+      noKernelDetail: true,
+    });
+  });
+
   test("names every source from its own i18n label", async () => {
     const sources: readonly [StepSource, string][] = [
       [JOB_NOTICE_STEP_SOURCE, "任务完成"],

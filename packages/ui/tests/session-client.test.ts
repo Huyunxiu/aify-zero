@@ -251,6 +251,8 @@ const createTestTransport = (input: {
           write: {
             send: input.write?.send ?? (() => Promise.resolve()),
             resume: input.write?.resume ?? (() => Promise.resolve()),
+            continueInterrupted:
+              input.write?.continueInterrupted ?? (() => Promise.resolve()),
             stop: input.write?.stop ?? (() => Promise.resolve()),
             inbox: input.write?.inbox ?? createInbox().inbox,
           },

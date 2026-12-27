@@ -90,6 +90,7 @@ const toDialogAutomation = (
   createdAt: now,
   dueAt: automation.dueAt,
   enabled: automation.enabled,
+  runGuard: null,
   id: automation.id,
   mergedSessionId: null,
   model: null,

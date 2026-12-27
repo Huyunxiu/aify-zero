@@ -43,6 +43,14 @@
         "description": "在自动审批策略下审核工具调用的模型。",
         "followSession": "跟随当前会话模型"
       },
+      "runGuard": {
+        "title": "运行护栏",
+        "mainBudget": "主会话单次预算",
+        "automationBudget": "自动化单次预算",
+        "subagentBudget": "子代理单次预算",
+        "unlimited": "不限",
+        "save": "保存"
+      },
       "updates": {
         "title": "更新",
         "version": "版本 {{version}}",
@@ -389,6 +397,16 @@
     "inDirectory": "在 {{cwd}} 下",
     "remove": "移除放行规则"
   },
+  "runGuard": {
+    "interrupted": {
+      "loop": "运行护栏检测到工具死循环，已停下等待处理。",
+      "budget": "运行护栏达到等效 Token 单次预算上限。",
+      "step_fuse": "运行护栏达到单次运行兜底步数保险丝。"
+    },
+    "actions": {
+      "continue": "继续运行"
+    }
+  },
   "compaction": {
     "title": "上下文已压缩",
     "trigger": {
@@ -530,6 +548,7 @@
       "idle": "待机",
       "running": "运行中",
       "waitReview": "待审核",
+      "interrupted": "已拦停",
       "done": "已完成",
       "canceled": "已取消",
       "timedOut": "超时",
@@ -617,7 +636,8 @@
     "marker": "任务完成"
   },
   "subagentNotice": {
-    "marker": "子代理落定"
+    "marker": "子代理落定",
+    "interrupted": "子代理已拦停"
   },
   "timerNotice": {
     "marker": "定时器到点"
@@ -785,6 +805,14 @@
         "pruneToolResults": "裁剪旧工具结果",
         "thresholdRatio": "触发比例",
         "keepRecentTokens": "保留最近 Tokens"
+      },
+      "runGuard": {
+        "title": "运行护栏",
+        "override": "覆盖全局设置",
+        "mainBudget": "主会话单次预算",
+        "automationBudget": "自动化单次预算",
+        "subagentBudget": "子代理单次预算",
+        "unlimited": "不限"
       }
     },
     "skills": {
@@ -1066,6 +1094,10 @@
       "outputMode": "输出方式",
       "outputMerged": "合并任务输出",
       "outputIsolated": "独立任务输出",
+      "runBudget": "等效 Token 预算",
+      "runBudgetInherit": "跟随 Bot / 全局",
+      "runBudgetUnlimited": "不限",
+      "runBudgetCustom": "自定义",
       "outputHelp": "关于输出方式",
       "outputMergedHint": "合并任务输出：所有运行复用同一个会话，共享上下文。",
       "outputIsolatedHint": "独立任务输出：每次运行新建一个会话，互不读取。",

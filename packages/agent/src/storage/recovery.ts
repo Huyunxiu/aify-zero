@@ -209,6 +209,9 @@ function statusOfHead(
   if (status === "wait_review") {
     return "wait_review";
   }
+  if (status === "interrupted") {
+    return "interrupted";
+  }
   if (status === "aborted") {
     return "canceled";
   }

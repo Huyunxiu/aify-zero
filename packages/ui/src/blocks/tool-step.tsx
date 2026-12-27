@@ -61,6 +61,7 @@ const TOOL_STATE_STATUS: Record<ResolvedToolState, AgentStepStatus> = {
  */
 const TURN_SETTLED = new Set<AgentTurnStatus["status"]>([
   "done",
+  "interrupted",
   "aborted",
   "error",
 ]);

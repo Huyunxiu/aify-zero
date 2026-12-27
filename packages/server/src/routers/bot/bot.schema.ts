@@ -7,6 +7,7 @@ import {
   botMcpConfigSchema,
   botModelRefSchema,
   botPluginsConfigSchema,
+  botRunGuardOverrideSchema,
   botSandboxConfigSchema,
   botSkillsConfigSchema,
   botToolGroupsInputSchema,
@@ -37,6 +38,7 @@ export const createBotInputSchema = z.object({
   toolGroups: botToolGroupsInputSchema.optional(),
   sandbox: botSandboxConfigSchema.optional(),
   compaction: botCompactionOverrideSchema.nullable().optional(),
+  runGuard: botRunGuardOverrideSchema.nullable().optional(),
   env: z.record(envKeySchema, z.string()).optional(),
 });
 
@@ -58,6 +60,7 @@ export const updateBotInputSchema = z.object({
   toolGroups: botToolGroupsInputSchema.optional(),
   sandbox: botSandboxConfigSchema.optional(),
   compaction: botCompactionOverrideSchema.nullable().optional(),
+  runGuard: botRunGuardOverrideSchema.nullable().optional(),
   /** Key updates: string writes/overwrites the value; null deletes the key. */
   envPatch: z.record(envKeySchema, z.string().nullable()).optional(),
 });
