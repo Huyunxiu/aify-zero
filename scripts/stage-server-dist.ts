@@ -88,6 +88,49 @@ await cp(MIGRATIONS_DIRECTORY, path.join(outputDirectory, "migrations"), {
   recursive: true,
 });
 
+// The packaged server reads the built-in plugin manifest, views, skills, and
+// offline runtime next to its entry file.
+const artifactsSource = path.join(
+  WORKSPACE_ROOT,
+  "packages",
+  "server",
+  "src",
+  "plugin",
+  "builtin",
+  "artifacts"
+);
+const artifactsTarget = path.join(
+  outputDirectory,
+  "builtin-plugins",
+  "artifacts"
+);
+await cp(
+  path.join(artifactsSource, "aify-plugin.json"),
+  path.join(artifactsTarget, "aify-plugin.json")
+);
+await cp(path.join(artifactsSource, "ui"), path.join(artifactsTarget, "ui"), {
+  recursive: true,
+  preserveTimestamps: true,
+});
+await cp(
+  path.join(artifactsSource, "skills"),
+  path.join(artifactsTarget, "skills"),
+  { recursive: true, preserveTimestamps: true }
+);
+await cp(
+  path.join(
+    WORKSPACE_ROOT,
+    "packages",
+    "server",
+    "assets",
+    "builtin-plugins",
+    "artifacts",
+    "runtime"
+  ),
+  path.join(artifactsTarget, "runtime"),
+  { recursive: true, preserveTimestamps: true }
+);
+
 // 没有这个文件，Node 会把复制出来的 `dist/*.js` 当成 CommonJS。
 await writeFile(
   path.join(outputDirectory, "package.json"),
