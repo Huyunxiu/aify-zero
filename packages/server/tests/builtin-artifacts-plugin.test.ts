@@ -41,6 +41,10 @@ function artifactKeysOf(res: unknown): string[] {
   return (sc?.items ?? []).map((i) => i.key).toSorted();
 }
 
+function errorTextOf(res: unknown): string {
+  return (res as { content?: { text?: string }[] }).content?.[0]?.text ?? "";
+}
+
 describe("@aify/artifacts Built-in Plugin", () => {
   afterEach(async () => {
     await server?.close();
@@ -649,6 +653,14 @@ describe("@aify/artifacts Built-in Plugin", () => {
       runtimeVersion: "react-v1",
       defaultEntryPath: "App.tsx",
       files: [{ path: "App.tsx", content: "export default () => null;" }],
+      capabilities: [ARTIFACT_CAPABILITY_STORAGE],
+    });
+    directStore.storageSet({
+      sessionId: sessionAId,
+      ancestorSessionIds: [],
+      artifactKey: "alpha",
+      key: "count",
+      value: 1,
     });
     directStore.present({
       sessionId: sessionBId,
@@ -696,6 +708,40 @@ describe("@aify/artifacts Built-in Plugin", () => {
       toolName: "artifact_get",
       input: { key: "alpha", sessionId: sessionAId },
     });
+    const ownerExport = await callTool({
+      sessionId: sessionAId,
+      viewId: "workbench",
+      toolName: "artifact_export",
+      input: {
+        key: "alpha",
+        sessionId: sessionAId,
+        mode: "portable-html",
+        includeStorage: true,
+      },
+    });
+    const ownerStorageList = await callTool({
+      sessionId: sessionAId,
+      viewId: "workbench",
+      toolName: "storage_list",
+      input: { artifactKey: "alpha", sessionId: sessionAId },
+    });
+    const crossExport = await callTool({
+      sessionId: sessionBId,
+      viewId: "workbench",
+      toolName: "artifact_export",
+      input: {
+        key: "alpha",
+        sessionId: sessionAId,
+        mode: "portable-html",
+        includeStorage: true,
+      },
+    });
+    const crossStorageList = await callTool({
+      sessionId: sessionBId,
+      viewId: "workbench",
+      toolName: "storage_list",
+      input: { artifactKey: "alpha", sessionId: sessionAId },
+    });
 
     expect({
       keysA: artifactKeysOf(listA),
@@ -704,6 +750,24 @@ describe("@aify/artifacts Built-in Plugin", () => {
       keysLibrary: artifactKeysOf(listLibrary),
       crossListError: (crossList as { isError?: boolean }).isError === true,
       crossGetError: (crossGet as { isError?: boolean }).isError === true,
+      ownerExportContent:
+        (ownerExport as { structuredContent?: { content?: string } })
+          .structuredContent?.content ?? "",
+      ownerStorageKeys: (
+        ownerStorageList as {
+          structuredContent?: { keys?: string[] };
+        }
+      ).structuredContent?.keys,
+      crossExportDenied:
+        (crossExport as { isError?: boolean }).isError === true &&
+        errorTextOf(crossExport).includes(
+          "Access to another session's Artifacts is not allowed."
+        ),
+      crossStorageListDenied:
+        (crossStorageList as { isError?: boolean }).isError === true &&
+        errorTextOf(crossStorageList).includes(
+          "Access to another session's Artifacts is not allowed."
+        ),
     }).toStrictEqual({
       keysA: ["alpha"],
       keysB: ["beta"],
@@ -711,6 +775,10 @@ describe("@aify/artifacts Built-in Plugin", () => {
       keysLibrary: ["alpha", "beta"],
       crossListError: true,
       crossGetError: true,
+      ownerExportContent: expect.stringContaining('"count":1'),
+      ownerStorageKeys: ["count"],
+      crossExportDenied: true,
+      crossStorageListDenied: true,
     });
 
     const { bot: restrictedBot } = await server.client.bot.create({

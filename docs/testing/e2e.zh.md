@@ -154,7 +154,7 @@ context，`localStorage` 是空的。
 | 会话面板的折叠与布局                 | `session-panel-collapse.e2e.ts`                    |
 | 侧边会话（打开、刷新、重定向、转正） | `side-session.e2e.ts`                              |
 | 子代理视图与审批                     | `subagent-view.e2e.ts`、`subagent-approval.e2e.ts` |
-| 产物工作台与固定版本                 | `artifact-workbench.e2e.ts`                        |
+| 产出文件与交互式产物                 | `artifacts-and-deliverables.e2e.ts`                |
 | 会话列表与侧栏                       | `sidebar-collapse.e2e.ts`、`session-order.e2e.ts`  |
 | Bot 删除（设置页、侧栏、隐藏会话）   | `bot-delete.e2e.ts`                                |
 

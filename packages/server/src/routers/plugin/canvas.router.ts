@@ -153,7 +153,12 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
       const minted = pluginCanvasService.createRenderTicket({
         ...(input.sessionId === undefined
           ? {}
-          : { sessionId: input.sessionId }),
+          : {
+              sessionId: input.sessionId,
+              ancestorSessionIds: await runtime.store.listAncestorSessionIds(
+                input.sessionId
+              ),
+            }),
         canonicalId: input.canonicalId,
         viewId: input.viewId,
         ...(input.snapshotId === undefined
@@ -249,10 +254,11 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
     .route({ method: "GET", path: "/plugins/canvas/snapshot" })
     .errors({ BAD_REQUEST: ErrorMap.BAD_REQUEST })
     .input(getToolSnapshotInputSchema)
-    .handler(({ input }) => {
+    .handler(async ({ input }) => {
       const snapshot = pluginCanvasService.getToolSnapshot(
         input.sessionId,
-        input.snapshotId
+        input.snapshotId,
+        await runtime.store.listAncestorSessionIds(input.sessionId)
       );
       if (!snapshot) {
         throw new ApiError("BAD_REQUEST", {

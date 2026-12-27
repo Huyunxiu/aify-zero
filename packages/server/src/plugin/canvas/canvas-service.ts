@@ -306,6 +306,8 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       }
       const trust =
         matched?.trust ?? declaredView?.descriptor.trust ?? "plugin";
+      const allowedTools =
+        matched?.allowedTools ?? declaredView?.descriptor.allowedTools;
       const snapshot = snapshots.save({
         sessionId: input.sessionId,
         canonicalId,
@@ -314,6 +316,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         toolName: input.toolName,
         entry,
         ...(resourceUri === undefined ? {} : { resourceUri }),
+        ...(allowedTools === undefined ? {} : { allowedTools }),
         trust,
         toolInput: input.toolInput,
         result: input.redactedResult,
@@ -326,6 +329,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         canonicalId,
         viewId,
         serverKey,
+        ...(allowedTools === undefined ? {} : { allowedTools }),
         ...(matched?.rootPath === undefined
           ? {}
           : { rootPath: matched.rootPath }),
@@ -515,6 +519,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
 
     createRenderTicket(input: {
       readonly sessionId?: string;
+      readonly ancestorSessionIds?: readonly string[];
       readonly canonicalId: string;
       readonly viewId: string;
       readonly snapshotId?: string;
@@ -609,17 +614,30 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       if (input.sessionId === undefined) {
         return null;
       }
-      const captured = snapshots.getCaptureBinding(
+      const ancestorSessionIds = input.ancestorSessionIds ?? [];
+      let captured = snapshots.getCaptureBinding(
         input.sessionId,
         input.bindingId
       );
+      if (captured === undefined) {
+        for (const ancestorSessionId of ancestorSessionIds) {
+          captured = snapshots.getCaptureBinding(
+            ancestorSessionId,
+            input.bindingId
+          );
+          if (captured !== undefined) {
+            break;
+          }
+        }
+      }
       const bound = bindings.get(input.bindingId);
       if (!captured && !bound) {
         return null;
       }
       const original = (bound ?? captured)!;
       if (
-        original.sessionId !== input.sessionId ||
+        (original.sessionId !== input.sessionId &&
+          !ancestorSessionIds.includes(original.sessionId)) ||
         original.canonicalId !== input.canonicalId ||
         original.viewId !== input.viewId
       ) {
@@ -689,9 +707,6 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         approvedDomains:
           trust === "plugin" ? (input.approvedDomains ?? []) : [],
       });
-      if (captured !== undefined) {
-        snapshots.deleteCaptureBinding(input.sessionId, input.bindingId);
-      }
       const base = `/api/plugin-sandbox/render/${encodeURIComponent(ticket.ticket)}`;
       return {
         ...ticket,
@@ -723,8 +738,20 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       return undefined;
     },
 
-    getToolSnapshot(sessionId: string, snapshotId: string) {
-      return snapshots.get(sessionId, snapshotId);
+    getToolSnapshot(
+      sessionId: string,
+      snapshotId: string,
+      ancestorSessionIds: readonly string[] = []
+    ) {
+      return (
+        snapshots.get(sessionId, snapshotId) ??
+        ancestorSessionIds
+          .map((ancestorSessionId) =>
+            snapshots.get(ancestorSessionId, snapshotId)
+          )
+          .find((snapshot) => snapshot !== null) ??
+        null
+      );
     },
 
     /** Resolve only the host-issued authority that a page presents. */
@@ -805,15 +832,9 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         viewId: rec!.viewId,
         serverKey: rec!.serverKey,
         trust: "untrusted-content" as const,
-        ...(snapshots.get(input.sessionId ?? "", input.bindingId ?? "")
-          ?.allowedTools === undefined
+        ...(rec?.allowedTools === undefined
           ? {}
-          : {
-              allowedTools: snapshots.get(
-                input.sessionId ?? "",
-                input.bindingId ?? ""
-              )!.allowedTools,
-            }),
+          : { allowedTools: rec.allowedTools }),
       };
       const targetServerKey = input.serverKey ?? descriptor.serverKey;
       if (!targetServerKey) {

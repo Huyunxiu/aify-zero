@@ -198,6 +198,10 @@ export function PluginViewFrame({
   React.useLayoutEffect(() => {
     onCanActivateRef.current = onCanActivate;
   });
+  const onMountStateRef = React.useRef(onMountState);
+  React.useLayoutEffect(() => {
+    onMountStateRef.current = onMountState;
+  });
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const pushedToolResultKeyRef = React.useRef<string | null>(null);
   const [renderUrl, setRenderUrl] = React.useState<string | null>(null);
@@ -303,10 +307,14 @@ export function PluginViewFrame({
     );
   }, [isDesktopApp, renderUrl]);
 
+  const hasFrame = renderUrl !== null;
   React.useEffect(() => {
-    onMountState?.(true);
-    return () => onMountState?.(false);
-  }, [onMountState]);
+    if (!hasFrame) {
+      return;
+    }
+    onMountStateRef.current?.(true);
+    return () => onMountStateRef.current?.(false);
+  }, [hasFrame]);
 
   const pushToolResult = React.useCallback(async () => {
     const win = iframeRef.current?.contentWindow;

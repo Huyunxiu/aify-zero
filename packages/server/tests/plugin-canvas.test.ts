@@ -597,7 +597,7 @@ describe("Plugin Canvas browser-facing security boundaries", () => {
     }
   });
 
-  it("stores snapshots with captured authority, honors tool allowlists and removes them on session delete", () => {
+  it("stores snapshots with captured authority, honors tool allowlists and removes them on session delete", async () => {
     const registry = new BuiltInPluginRegistry();
     registry.register({
       canonicalId: "@aify/capture",
@@ -662,15 +662,39 @@ describe("Plugin Canvas browser-facing security boundaries", () => {
         bindingId: "attacker-id",
       })
     ).toBeNull();
-    expect(
-      service.createRenderTicket({
-        sessionId: "s2",
-        canonicalId: ref.canonicalId,
-        viewId: ref.viewId,
-        snapshotId: ref.snapshotId,
-        bindingId: ref.bindingId,
-      })
-    ).toBeNull();
+    const crossSessionTicket = service.createRenderTicket({
+      sessionId: "s2",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      snapshotId: ref.snapshotId,
+      bindingId: ref.bindingId,
+    });
+    // A view can remount after a streaming handoff or a page reload, so the
+    // captured binding can mint another ticket for the same session and view.
+    const remount = service.createRenderTicket({
+      sessionId: "s1",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      snapshotId: ref.snapshotId,
+      bindingId: ref.bindingId!,
+    });
+    const allowedAfterRemount = await service.callViewTool({
+      sessionId: "s1",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      bindingId: ref.bindingId!,
+      toolName: "read_graph",
+      args: {},
+    });
+    expect({
+      crossSessionTicket,
+      remountCanonicalId: remount?.canonicalId,
+      allowedAfterRemount: allowedAfterRemount.ok,
+    }).toStrictEqual({
+      crossSessionTicket: null,
+      remountCanonicalId: ref.canonicalId,
+      allowedAfterRemount: true,
+    });
     void callAuthorized;
   });
 

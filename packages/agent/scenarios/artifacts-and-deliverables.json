@@ -44,7 +44,7 @@
       "when": { "stream": true },
       "toolCall": {
         "id": "call_react_artifact_v1",
-        "name": "aify-artifacts__present_artifact",
+        "name": "artifacts-main__present_artifact",
         "args": {
           "key": "habit-tracker",
           "title": "Habit Tracker",

@@ -36,6 +36,7 @@ import {
   shouldLoadStepsOnExpand,
   splitAssistantSteps,
 } from "./assistant-entries";
+import type { TurnContentStep } from "./assistant-entries";
 import { PluginGuardEscapeBanner } from "./capabilities/plugins/plugin-guard-escape-banner";
 import { collectTurnDeliverables, DeliverableStrip } from "./deliverable-strip";
 import {
@@ -235,8 +236,16 @@ export const AssistantMessage = ({
   const pendingApprovals = extractPendingApprovals(turn.content);
   const turnDeliverables = collectTurnDeliverables(turn, effectiveSummary);
   const pluginCanvas = useSessionPluginCanvas();
+  const loadedSteps: TurnContentStep[] = turnStepState?.loaded
+    ? turnStepState.steps
+        .map((entry) => entry.step)
+        .filter(
+          (step): step is TurnContentStep =>
+            step.type !== "user" && step.type !== "session.title"
+        )
+    : [];
   const turnPluginViews = extractTurnPluginViews(
-    turn.content,
+    loadedSteps.length === 0 ? turn.content : [...turn.content, ...loadedSteps],
     pluginCanvas?.uiToolNames
   );
   const inlineHandles = React.useMemo(
@@ -246,6 +255,22 @@ export const AssistantMessage = ({
         : new Set<string>(),
     [answerPart]
   );
+  const hasUnresolvedInlineView = [...inlineHandles].some(
+    (handle) => !turnPluginViews.viewsByHandle.has(handle)
+  );
+  React.useEffect(() => {
+    if (
+      !hasUnresolvedInlineView ||
+      turnStepState === undefined ||
+      turnStepState.loaded ||
+      turnStepState.loading ||
+      turnStepState.error !== undefined ||
+      onLoadTurnSteps === undefined
+    ) {
+      return;
+    }
+    onLoadTurnSteps(turn.id);
+  }, [hasUnresolvedInlineView, onLoadTurnSteps, turn.id, turnStepState]);
   const bottomPluginViews = turnPluginViews.views.filter(
     (view) => !inlineHandles.has(view.viewHandle)
   );

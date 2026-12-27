@@ -152,10 +152,24 @@ describe("createMcpTool uiRef sidecar hook & redaction", () => {
       token: "[REDACTED]",
     });
     expect((result as { output: string }).output).not.toContain("SECRET_TOKEN");
-    expect(
-      (result as { metadata: { uiRef?: { snapshotId: string } } }).metadata
-        .uiRef?.snapshotId
-    ).toBe("snap-1");
+    const modelOutput = await mcpTool.toModelOutput!({
+      toolCallId: "tc-1",
+      input: { apiKey: "SECRET_TOKEN" },
+      output: result as never,
+    });
+    expect({
+      snapshotId: (result as { metadata: { uiRef?: { snapshotId: string } } })
+        .metadata.uiRef?.snapshotId,
+      modelOutput,
+    }).toStrictEqual({
+      snapshotId: "snap-1",
+      modelOutput: {
+        type: "text",
+        value: expect.stringContaining(
+          "Plugin View handle: v1\nUse this handle in an `aify-view` Markdown block to embed the view inline."
+        ),
+      },
+    });
   });
 });
 

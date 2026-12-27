@@ -204,6 +204,12 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => {});
+    const validDownload = {
+      filename: "app.html",
+      mediaType: "text/html; charset=utf-8",
+      encoding: "utf-8",
+      content: "<h1>hi</h1>",
+    };
 
     const root = createRoot(container);
     try {
@@ -245,12 +251,7 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
               jsonrpc: "2.0",
               id: 10,
               method: "ui/download-file",
-              params: {
-                filename: "app.html",
-                mediaType: "text/html; charset=utf-8",
-                encoding: "utf-8",
-                content: "<h1>hi</h1>",
-              },
+              params: validDownload,
             },
           })
         );
@@ -280,12 +281,7 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
               jsonrpc: "2.0",
               id: 11,
               method: "ui/download-file",
-              params: {
-                filename: "app.html",
-                mediaType: "text/html; charset=utf-8",
-                encoding: "utf-8",
-                content: "<h1>hi</h1>",
-              },
+              params: validDownload,
             },
           })
         );
@@ -303,6 +299,86 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
         clicked: clickSpy.mock.calls.length,
       }).toStrictEqual({
         ok: true,
+        createdUrl: 1,
+        clicked: 1,
+      });
+
+      const invalidDownloads: {
+        name: string;
+        params: Record<string, unknown>;
+      }[] = [
+        {
+          name: "parent traversal",
+          params: { ...validDownload, filename: "../escape.html" },
+        },
+        {
+          name: "path separator",
+          params: { ...validDownload, filename: "dir/app.html" },
+        },
+        {
+          name: "backslash separator",
+          params: { ...validDownload, filename: "dir\\app.html" },
+        },
+        {
+          name: "control character",
+          params: { ...validDownload, filename: "app\u0000.html" },
+        },
+        {
+          name: "long filename",
+          params: { ...validDownload, filename: "x".repeat(121) },
+        },
+        {
+          name: "media type",
+          params: { ...validDownload, mediaType: "application/x-msdownload" },
+        },
+        {
+          name: "encoding",
+          params: { ...validDownload, encoding: "latin1" },
+        },
+        {
+          name: "content length",
+          params: {
+            ...validDownload,
+            content: "x".repeat(16 * 1024 * 1024 + 1),
+          },
+        },
+        { name: "missing fields", params: {} },
+      ];
+      for (const [offset, invalid] of invalidDownloads.entries()) {
+        const id = 20 + offset;
+        await act(async () => {
+          window.dispatchEvent(
+            new MessageEvent("message", {
+              source: iframe!.contentWindow,
+              data: {
+                jsonrpc: "2.0",
+                id,
+                method: "ui/download-file",
+                params: invalid.params,
+              },
+            })
+          );
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        });
+        const invalidMsg = (
+          postMessageSpy.mock.calls.at(-1) as unknown[] | undefined
+        )?.[0] as { id?: number; error?: { code?: number } } | undefined;
+        expect({
+          name: invalid.name,
+          id: invalidMsg?.id,
+          code: invalidMsg?.error?.code,
+        }).toStrictEqual({
+          name: invalid.name,
+          id,
+          code: JSON_RPC_ERROR_CODES.INVALID_PARAMS,
+        });
+      }
+      expect({
+        createdUrl: createObjectUrlSpy.mock.calls.length,
+        clicked: clickSpy.mock.calls.length,
+      }).toStrictEqual({
         createdUrl: 1,
         clicked: 1,
       });

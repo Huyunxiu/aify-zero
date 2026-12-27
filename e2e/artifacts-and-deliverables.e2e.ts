@@ -10,7 +10,7 @@
  * 3. Disabling `@aify/artifacts` hides its tools, skill, panel tab, and operator page while kernel
  *    `Outputs` remains fully functional.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -113,8 +113,9 @@ test("presents static CSV, audio, and Sandbox Proxy HTML report in Outputs and k
     // Disable @aify/artifacts globally and confirm Outputs remains accessible.
     const sessionUrl = page.url();
     const disableRes = await page.request.post(
-      new URL("/api/rpc/plugin/setEnabled", sessionUrl).href,
+      new URL("/api/rpc/plugin/setEnabled", stack.apiUrl).href,
       {
+        headers: { Authorization: `Bearer ${stack.token}` },
         data: {
           json: { installId: "builtin:@aify/artifacts", enabled: false },
         },
@@ -195,13 +196,69 @@ test("embeds interactive @aify/artifacts react-v1 view inline, persists storage 
         .getByRole("button", { name: "Count: 1" })
     ).toBeVisible();
 
-    // Trigger portable HTML export with stored data checked.
-    const exportBtn = page
+    // Change the host theme, then confirm the reloaded Artifact receives the
+    // dark mode class and the host theme tokens.
+    await page.evaluate(() => {
+      localStorage.setItem("theme", "dark");
+    });
+    await page.reload();
+    await expect(
+      page.getByText("Interactive artifact v1 is ready.")
+    ).toBeVisible();
+    const darkShell = page
       .locator('[data-part="plugin-view-iframe"]')
       .first()
-      .contentFrame()
-      .getByRole("button", { name: "Export .html" });
-    await expect(exportBtn).toBeVisible();
+      .contentFrame();
+    const darkInner = darkShell.locator("iframe").first().contentFrame();
+    await expect(
+      darkInner.getByRole("button", { name: "Count: 1" })
+    ).toBeVisible();
+    await expect(darkShell.locator("html")).toHaveClass(/\bdark\b/u);
+    await expect(darkInner.locator("html")).toHaveClass(/\bdark\b/u);
+    const hostBackground = await page
+      .locator("html")
+      .evaluate((element) =>
+        getComputedStyle(element).getPropertyValue("--aify-bg-page").trim()
+      );
+    const artifactBackground = await darkInner
+      .locator("html")
+      .evaluate((element) =>
+        getComputedStyle(element).getPropertyValue("--aify-bg-page").trim()
+      );
+    expect(hostBackground).not.toBe("");
+    expect(artifactBackground).toBe(hostBackground);
+
+    // Export through the host ui/download-file bridge with the stored data.
+    const dataToggle = darkShell.getByRole("checkbox", { name: "Data" });
+    await expect(dataToggle).toBeVisible();
+    await dataToggle.check();
+    const [htmlDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      darkShell.getByRole("button", { name: "Export .html" }).click(),
+    ]);
+    expect(htmlDownload.suggestedFilename()).toBe("habit-tracker.html");
+    const htmlPath = await htmlDownload.path();
+    if (htmlPath === null) {
+      throw new Error("the portable HTML export produced no file");
+    }
+    const exportedHtml = readFileSync(htmlPath, "utf-8");
+    expect(exportedHtml).toContain("<title>Habit Tracker</title>");
+    expect(exportedHtml).toContain("importmap");
+    expect(exportedHtml).toContain("@theme {");
+    expect(exportedHtml).toContain(`--aify-bg-page: ${hostBackground};`);
+    expect(exportedHtml).toContain('"count":1');
+
+    // The raw export returns the exact source file.
+    const [rawDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      darkShell.getByRole("button", { name: "Raw" }).click(),
+    ]);
+    expect(rawDownload.suggestedFilename()).toBe("App.tsx");
+    const rawPath = await rawDownload.path();
+    if (rawPath === null) {
+      throw new Error("the raw export produced no file");
+    }
+    expect(readFileSync(rawPath, "utf-8")).toContain("Habit Tracker v1");
 
     // Fork and verify Copy-on-Write isolation of storage state.
     const answer = page

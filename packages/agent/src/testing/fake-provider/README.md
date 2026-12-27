@@ -54,6 +54,8 @@ tool result returns as part of the next request, and the next rule continues.
 
 Modifiers: `slow.firstChunkMs`, `slow.chunkMs`, `hold`, `when.stream`, `when.model`. A rule
 with `hold: true` keeps its response open until the test calls `provider.releaseHeld()`.
+In an `answer`, `{{handle}}` becomes the newest Plugin View handle in the request. A
+scenario uses it to embed the Inline View that the previous tool call returned.
 
 ## Recording
 

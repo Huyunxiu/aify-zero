@@ -1,10 +1,12 @@
 import {
   cpSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import { build } from "esbuild";
@@ -12,6 +14,7 @@ import { build } from "esbuild";
 import { WORKSPACE_ROOT } from "../packages/db/src/paths";
 
 const REACT_RUNTIME_VERSION = "react-v1";
+const resolveFromWorkspace = createRequire(import.meta.url);
 const OUTPUT_ROOT = path.join(
   WORKSPACE_ROOT,
   "packages",
@@ -71,7 +74,14 @@ async function bundleCjsAsEsm(input: {
   const names = collectNamedExportsFromCjs(target);
   const exportsBlock =
     names.length > 0 ? `export const { ${names.join(", ")} } = mod;\n` : "";
-  const contents = `import * as raw from ${JSON.stringify(input.pkg)};
+  const selfExternalized = (input.external ?? []).some(
+    (specifier) =>
+      input.pkg === specifier || input.pkg.startsWith(`${specifier}/`)
+  );
+  const importSpecifier = selfExternalized
+    ? resolveFromWorkspace.resolve(input.pkg)
+    : input.pkg;
+  const contents = `import * as raw from ${JSON.stringify(importSpecifier)};
 const mod = raw.default ?? raw;
 export default mod;
 ${exportsBlock}`;
@@ -92,6 +102,44 @@ ${exportsBlock}`;
     external: [...(input.external ?? [])],
     outfile: input.outfile,
   });
+}
+
+/**
+ * esbuild leaves the `require("react")` calls of CommonJS dependencies as
+ * runtime calls in an ESM bundle. A Plugin View has no Node `require`, so give
+ * the bundle a module-scope `require` that returns the external ESM module.
+ */
+function addReactRequireShim(outfile: string): void {
+  const contents = readFileSync(outfile, "utf-8");
+  if (!contents.includes("Dynamic require")) {
+    return;
+  }
+  const fileBySpecifier: Record<string, string> = {
+    react: "react.mjs",
+    "react/jsx-runtime": "react-jsx-runtime.mjs",
+    "react-dom": "react-dom.mjs",
+    "react-dom/client": "react-dom-client.mjs",
+  };
+  const specifiers = REACT_EXTERNAL.filter(
+    (specifier) =>
+      fileBySpecifier[specifier] !== path.basename(outfile) &&
+      contents.includes(JSON.stringify(specifier))
+  );
+  const lines = specifiers.map(
+    (specifier, index) =>
+      `import * as __aifyExternal${index} from ${JSON.stringify(specifier)};`
+  );
+  lines.push("function require(specifier) {");
+  for (const [index, specifier] of specifiers.entries()) {
+    lines.push(
+      `  if (specifier === ${JSON.stringify(specifier)}) return __aifyExternal${index}.default ?? __aifyExternal${index};`
+    );
+  }
+  lines.push(
+    '  throw new Error("This Plugin View cannot require " + specifier + ".");',
+    "}"
+  );
+  writeFileSync(outfile, `${lines.join("\n")}\n${contents}`, "utf-8");
 }
 
 async function main(): Promise<void> {
@@ -332,6 +380,17 @@ async function main(): Promise<void> {
     `${JSON.stringify(manifest, null, 2)}\n`,
     "utf-8"
   );
+
+  for (const file of readdirSync(REACT_OUT)) {
+    if (file.endsWith(".mjs")) {
+      addReactRequireShim(path.join(REACT_OUT, file));
+    }
+  }
+  for (const file of readdirSync(uiSdkReactOut)) {
+    if (file.endsWith(".mjs")) {
+      addReactRequireShim(path.join(uiSdkReactOut, file));
+    }
+  }
 
   console.log(
     `[artifact-assets] Built ${REACT_RUNTIME_VERSION} (${Object.keys(importMap).length} importmap entries) + ${uiSdkWebDirName} -> ${path.relative(WORKSPACE_ROOT, OUTPUT_ROOT)}`

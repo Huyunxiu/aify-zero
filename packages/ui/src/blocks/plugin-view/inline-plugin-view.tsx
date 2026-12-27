@@ -44,34 +44,10 @@ export function InlinePluginView({
   const uiRef = spec ? ctx?.viewsByHandle.get(spec.id) : undefined;
   const rawText = spec ? ctx?.rawTextByHandle.get(spec.id) : undefined;
 
-  if (incomplete) {
-    return (
-      <div
-        aria-hidden="true"
-        className="my-3 h-28 animate-pulse rounded-lg border bg-muted/30"
-        data-part="inline-view-skeleton"
-      />
-    );
-  }
-
-  if (!spec || !uiRef) {
-    return (
-      <div
-        className="my-3 rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
-        data-part="inline-view-fallback"
-      >
-        {t(
-          "pluginCanvas.inlineViewUnavailable",
-          "Plugin View unavailable ({{id}})",
-          { id: spec?.id ?? "invalid" }
-        )}
-      </div>
-    );
-  }
-
-  const isLive = budget ? budget.isActive(uiRef.viewHandle) : true;
   const activate = budget?.activate;
-  const { viewHandle } = uiRef;
+  const viewHandle = uiRef?.viewHandle;
+  const isLive =
+    viewHandle !== undefined && (budget ? budget.isActive(viewHandle) : true);
   const inlineVisible = React.useRef(false);
   const panelStillOpen = React.useRef(false);
   React.useEffect(() => {
@@ -102,6 +78,35 @@ export function InlinePluginView({
       observer.disconnect();
     };
   }, [viewHandle, activate, docked, expanded]);
+
+  if (incomplete) {
+    return (
+      <div
+        aria-hidden="true"
+        className="my-3 h-28 animate-pulse rounded-lg border bg-muted/30"
+        data-part="inline-view-skeleton"
+      />
+    );
+  }
+
+  if (!spec || !uiRef) {
+    return (
+      <div
+        className="my-3 rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
+        data-part="inline-view-fallback"
+      >
+        {t(
+          "pluginCanvas.inlineViewUnavailable",
+          "Plugin View unavailable ({{id}})",
+          { id: spec?.id ?? "invalid" }
+        )}
+      </div>
+    );
+  }
+
+  if (viewHandle === undefined) {
+    return null;
+  }
 
   if (docked) {
     return (

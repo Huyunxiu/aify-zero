@@ -200,11 +200,14 @@ export async function startFakeProvider(
       return;
     }
 
-    const rule = book?.take({
-      stream: seen.stream,
-      model: seen.model,
-      body: parsed,
-    });
+    const rule = resolveAnswerHandle(
+      book?.take({
+        stream: seen.stream,
+        model: seen.model,
+        body: parsed,
+      }),
+      parsed
+    );
     options.log?.(describeRule(rule));
     await writeChatCompletions({
       response,
@@ -297,6 +300,27 @@ export async function startFakeProvider(
       });
     },
   };
+}
+
+/**
+ * Fill `{{handle}}` in an answer with the newest Plugin View handle that the
+ * request carries. An Inline View scenario echoes the handle that the model
+ * reads from the tool result.
+ */
+function resolveAnswerHandle(
+  rule: Rule | undefined,
+  body: unknown
+): Rule | undefined {
+  if (rule?.answer === undefined || !rule.answer.includes("{{handle}}")) {
+    return rule;
+  }
+  const handle = [
+    ...JSON.stringify(body).matchAll(/Plugin View handle: (v-[0-9a-f]{8})/gu),
+  ].at(-1)?.[1];
+  if (handle === undefined) {
+    return rule;
+  }
+  return { ...rule, answer: rule.answer.replaceAll("{{handle}}", handle) };
 }
 
 /** 一条规则在终端里怎么念；场景用完时也要说清楚。 */

@@ -43,6 +43,7 @@ export class PluginToolSnapshotStore {
         readonly canonicalId: string;
         readonly viewId: string;
         readonly serverKey: string;
+        readonly allowedTools?: readonly string[];
         readonly rootPath?: string;
       }
     >
@@ -57,6 +58,7 @@ export class PluginToolSnapshotStore {
       readonly canonicalId: string;
       readonly viewId: string;
       readonly serverKey: string;
+      readonly allowedTools?: readonly string[];
       readonly rootPath?: string;
     }
   ): void {
