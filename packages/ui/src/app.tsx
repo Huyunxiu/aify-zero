@@ -16,8 +16,8 @@ import { createRoot } from "react-dom/client";
 
 import "@workspace/ui/styles/globals.css";
 import { subscribeWorkspaceTrustNotices } from "./blocks/capabilities/plugins/workspace-trust-dialog";
-import { subscribeArtifactsChanged } from "./lib/artifacts-changed";
 import { subscribeBotsChanged } from "./lib/bots-changed";
+import { subscribeDeliverablesChanged } from "./lib/deliverables-changed";
 import { isDesktopShell } from "./lib/desktop";
 import { queryClient } from "./lib/orpc";
 import { routeTree } from "./routeTree.gen";
@@ -52,8 +52,8 @@ export default function App() {
   // candidates, and the open Bot settings without a page reload.
   useEffect(() => subscribeBotsChanged(queryClient), []);
 
-  // An Artifact change from any client refreshes open Artifacts Views and standalone Artifact Pages.
-  useEffect(() => subscribeArtifactsChanged(queryClient), []);
+  // A Deliverable change from any client refreshes open Outputs Views and standalone Output Pages.
+  useEffect(() => subscribeDeliverablesChanged(queryClient), []);
 
   // Unattended safe-mode Workspace Trust notices refresh trust banners and show a toast.
   useEffect(() => subscribeWorkspaceTrustNotices(queryClient), []);

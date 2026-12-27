@@ -20,12 +20,12 @@ import type { AgentSession } from "./agent-session";
 import { Agent } from "./agents";
 import type { ApprovalAdapter } from "./approval";
 import { createApprovalPattern } from "./approval";
-import type { ArtifactStorePort } from "./artifacts";
 import type { CompactionPolicyOverrides } from "./compaction/types";
+import type { DeliverableStorePort } from "./deliverables";
 import { joinBlocks } from "./extensions/block";
 import {
   ApprovalPolicyExtension,
-  ArtifactsExtension,
+  DeliverablesExtension,
   AutomationsToolsExtension,
   BotsToolsExtension,
   CompactionExtension,
@@ -155,9 +155,9 @@ export interface SessionHostConfig {
   bots?: BotToolsPort;
   /** The Automation management surface of the owning Bot; omitted means no Automation tools. */
   automations?: AutomationToolsPort;
-  /** Host-owned Artifact store port; omitted means `present-artifact` does not register. */
-  artifacts?: ArtifactStorePort;
-  /** Session id owning stored Artifact objects when shared with a parent session. */
+  /** Host-owned Deliverable store port; omitted means `present-deliverable` does not register. */
+  deliverables?: DeliverableStorePort;
+  /** Session id owning stored Deliverable objects when shared with a parent session. */
   blobOwnerSessionId?: string;
   /** Active Allow Rules (session + project or bot) evaluated before edit asks and the judge. */
   allowRules?: readonly AllowRule[];
@@ -311,10 +311,7 @@ export async function createSessionAgent(
       toolGroups.automations && options.automations !== undefined
         ? options.automations
         : undefined,
-    artifacts:
-      toolGroups.artifacts && options.artifacts !== undefined
-        ? options.artifacts
-        : undefined,
+    deliverables: options.deliverables,
     ...(options.blobOwnerSessionId === undefined
       ? {}
       : { blobOwnerSessionId: options.blobOwnerSessionId }),
@@ -444,8 +441,8 @@ export async function createSessionAgent(
           new AutomationsToolsExtension({ id: "automations-tools" })
         );
       }
-      if (toolGroups.artifacts && options.artifacts !== undefined) {
-        await agent.registerExtension(new ArtifactsExtension());
+      if (options.deliverables !== undefined) {
+        await agent.registerExtension(new DeliverablesExtension());
       }
       // Host extensions (MCP and others) register after this call, so
       // `entries` must read the live tool set, not a snapshot taken here.

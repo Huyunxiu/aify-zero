@@ -393,7 +393,7 @@ export const attachWebSocket = (
               websocket,
               runtime.outboxChannels,
               runtime.botsChanged,
-              runtime.artifactsChanged,
+              runtime.deliverablesChanged,
               runtime.workspaceTrustNotices
             );
           } catch (error) {

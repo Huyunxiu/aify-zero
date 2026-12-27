@@ -5,6 +5,8 @@ import { mediaTypeOfPath } from "@workspace/agent-client";
 import type { Context, Hono } from "hono";
 
 import type { HonoEnv } from "../../hono-env";
+import type { SQLiteDeliverableStore } from "../../storage/deliverable-store";
+import type { BuiltInPluginRegistry } from "../builtin-plugins";
 import { resolveContainedPackagePath } from "../path-containment";
 import type { PluginRenderAuthority } from "./render-authority";
 import { buildPluginViewCsp } from "./render-ticket";
@@ -39,23 +41,49 @@ window.addEventListener("message", (event) => {
 </html>`;
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function injectBuiltinAssetMeta(html: string, prefix: string): string {
+  const tag = `<meta name="aify-builtin-assets" content="${escapeHtmlAttr(prefix)}" />`;
+  if (/<head(?:\s[^>]*)?>/iu.test(html)) {
+    return html.replace(/<head(?:\s[^>]*)?>/iu, (m) => `${m}\n${tag}`);
+  }
+  return `${tag}\n${html}`;
+}
+
+export interface PluginSandboxRouteDeps {
+  readonly deliverableStore?: Pick<
+    SQLiteDeliverableStore,
+    "resolveRevisionFile"
+  >;
+  readonly builtInPlugins?: BuiltInPluginRegistry;
+}
+
 /**
- * Register pre-authentication Sandbox Proxy routes for Plugin Views.
+ * Register pre-authentication Sandbox Proxy routes for Plugin Views,
+ * read-only static HTML Deliverables, and bundled Built-in Plugin runtime assets.
  *
- * Every response carries a strict `Content-Security-Policy` header (`sandbox allow-scripts`,
- * never `allow-same-origin`), `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
- * Relative `./ui/` sub-assets enforce strict `realpath` containment inside `pluginRoot`.
+ * Every render response carries a strict `Content-Security-Policy` header
+ * (`sandbox allow-scripts`, never `allow-same-origin`), `X-Content-Type-Options: nosniff`,
+ * and `Cache-Control: no-store`.
  */
 export function registerPluginSandboxRoutes(
   app: Hono<HonoEnv>,
   tickets: PluginRenderTicketStore,
-  renderAuthorities: PluginRenderAuthority
+  renderAuthorities: PluginRenderAuthority,
+  deps: PluginSandboxRouteDeps = {}
 ): void {
-  const serveTicket = (
+  const serveTicket = async (
     c: Context<HonoEnv>,
     ticketId: string,
     subPath: string | null
-  ): Response => {
+  ): Promise<Response> => {
     const ticket = tickets.get(ticketId);
     const authority = renderAuthorities.get(ticketId);
     if (!ticket || (ticket.bindingId !== undefined && !authority)) {
@@ -63,6 +91,71 @@ export function registerPluginSandboxRoutes(
     }
 
     const hostOrigin = new URL(c.req.url).origin;
+    const ticketBaseUrl = `${hostOrigin}/api/plugin-sandbox/render/${encodeURIComponent(ticketId)}/`;
+    const builtinAssetPrefix = ticket.allowBuiltinAssets
+      ? `${hostOrigin}/api/plugin-sandbox/builtin-assets/${ticket.canonicalId}/`
+      : undefined;
+
+    if (ticket.staticDeliverable !== undefined) {
+      const binding = ticket.staticDeliverable;
+      const entryDir = path.posix.dirname(
+        binding.entryPath.replace(/^\.\/+/, "")
+      );
+      const targetRel =
+        subPath === null
+          ? binding.entryPath.replace(/^\.\/+/, "")
+          : entryDir === "."
+            ? subPath
+            : path.posix.join(entryDir, subPath);
+      const csp = buildPluginViewCsp({
+        trust: "untrusted-content",
+        isDynamicResource: false,
+        hostOrigin,
+        ticketBaseUrl,
+      });
+      const headers = new Headers({
+        "content-security-policy": csp,
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+        "access-control-allow-origin": "*",
+      });
+
+      if (binding.kind === "deliverable") {
+        if (!deps.deliverableStore) {
+          return c.text("Deliverable store unavailable", 404);
+        }
+        const resolved = await deps.deliverableStore.resolveRevisionFile({
+          sessionId: binding.sessionId,
+          revisionId: binding.revisionId,
+          relativePath: targetRel,
+        });
+        if (!resolved) {
+          return c.text("Asset not found", 404);
+        }
+        try {
+          const bytes = readFileSync(resolved.absolutePath);
+          headers.set("content-type", resolved.mediaType);
+          return new Response(bytes, { status: 200, headers });
+        } catch {
+          return c.text("Asset not found", 404);
+        }
+      }
+
+      try {
+        const resolved = resolveContainedPackagePath(
+          binding.rootPath,
+          `./${targetRel}`,
+          { allowMissing: false }
+        );
+        const bytes = readFileSync(resolved);
+        headers.set("content-type", mediaTypeOfPath(resolved));
+        return new Response(bytes, { status: 200, headers });
+      } catch {
+        return c.text("Asset not found", 404);
+      }
+    }
+
     // Only server-captured dynamic resources may execute in a sandboxed frame.
     const entry =
       ticket.bindingId === undefined
@@ -104,6 +197,9 @@ export function registerPluginSandboxRoutes(
       approvedDomains:
         ticket.bindingId === undefined ? ticket.approvedDomains : [],
       hostOrigin,
+      ticketBaseUrl,
+      ...(builtinAssetPrefix === undefined ? {} : { builtinAssetPrefix }),
+      ...(ticket.allowBuiltinAssets ? { allowBlobScripts: true } : {}),
     });
 
     const headers = new Headers({
@@ -111,11 +207,16 @@ export function registerPluginSandboxRoutes(
       "x-content-type-options": "nosniff",
       "cache-control": "no-store",
       "referrer-policy": "no-referrer",
+      "access-control-allow-origin": "*",
     });
 
     if (ticket.htmlContent !== undefined && subPath === null) {
       headers.set("content-type", "text/html; charset=utf-8");
-      return new Response(ticket.htmlContent, { status: 200, headers });
+      const body =
+        builtinAssetPrefix === undefined
+          ? ticket.htmlContent
+          : injectBuiltinAssetMeta(ticket.htmlContent, builtinAssetPrefix);
+      return new Response(body, { status: 200, headers });
     }
 
     if (ticket.rootPath === undefined || ticket.entry.startsWith("ui://")) {
@@ -129,13 +230,77 @@ export function registerPluginSandboxRoutes(
       const bytes = readFileSync(resolved);
       const mime = mediaTypeOfPath(resolved);
       headers.set("content-type", mime);
+      if (
+        subPath === null &&
+        builtinAssetPrefix !== undefined &&
+        mime.startsWith("text/html")
+      ) {
+        return new Response(
+          injectBuiltinAssetMeta(bytes.toString("utf-8"), builtinAssetPrefix),
+          { status: 200, headers }
+        );
+      }
       return new Response(bytes, { status: 200, headers });
     } catch {
       return c.text("Asset not found", 404);
     }
   };
 
-  app.get("/api/plugin-sandbox/render/:ticket", (c) => {
+  // Pre-auth immutable runtime assets for enabled Built-in Plugins (e.g. `@aify/artifacts` react-v1).
+  app.on(
+    ["GET", "HEAD"],
+    "/api/plugin-sandbox/builtin-assets/:scope/:pkg/*",
+    (c) => {
+      const scope = c.req.param("scope");
+      const pkg = c.req.param("pkg");
+      const canonicalId = `${scope}/${pkg}`;
+      const prefix = `/api/plugin-sandbox/builtin-assets/${scope}/${pkg}/`;
+      if (!c.req.path.startsWith(prefix)) {
+        return c.text("Invalid asset path", 400);
+      }
+      const registry = deps.builtInPlugins;
+      const def = registry?.get(canonicalId);
+      if (
+        !registry ||
+        !def ||
+        !def.assetsRoot ||
+        !registry.isEnabled(canonicalId)
+      ) {
+        return c.text("Asset not found", 404);
+      }
+      let relPath: string;
+      try {
+        relPath = decodeURIComponent(c.req.path.slice(prefix.length));
+      } catch {
+        return c.text("Invalid asset path", 400);
+      }
+      if (!relPath || relPath.includes("..") || relPath.includes("\\")) {
+        return c.text("Invalid asset path", 400);
+      }
+      try {
+        const resolved = resolveContainedPackagePath(
+          def.assetsRoot,
+          `./${relPath}`,
+          { allowMissing: false }
+        );
+        const bytes = readFileSync(resolved);
+        const headers = new Headers({
+          "content-type": mediaTypeOfPath(resolved),
+          "cache-control": "public, max-age=31536000, immutable",
+          "x-content-type-options": "nosniff",
+          "access-control-allow-origin": "*",
+        });
+        return new Response(c.req.method === "HEAD" ? null : bytes, {
+          status: 200,
+          headers,
+        });
+      } catch {
+        return c.text("Asset not found", 404);
+      }
+    }
+  );
+
+  app.get("/api/plugin-sandbox/render/:ticket", async (c) => {
     const ticketId = c.req.param("ticket");
     if (c.req.query("proxy") === "1") {
       const innerUrl = `/api/plugin-sandbox/render/${encodeURIComponent(ticketId)}`;
@@ -151,10 +316,10 @@ export function registerPluginSandboxRoutes(
         },
       });
     }
-    return serveTicket(c, ticketId, null);
+    return await serveTicket(c, ticketId, null);
   });
 
-  app.get("/api/plugin-sandbox/render/:ticket/*", (c) => {
+  app.get("/api/plugin-sandbox/render/:ticket/*", async (c) => {
     const ticketId = c.req.param("ticket");
     const prefix = `/api/plugin-sandbox/render/${ticketId}/`;
     if (!c.req.path.startsWith(prefix)) {
@@ -169,6 +334,6 @@ export function registerPluginSandboxRoutes(
     if (!subPath || subPath.includes("..") || subPath.includes("\\")) {
       return c.text("Invalid asset path", 400);
     }
-    return serveTicket(c, ticketId, subPath);
+    return await serveTicket(c, ticketId, subPath);
   });
 }

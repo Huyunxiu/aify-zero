@@ -231,7 +231,6 @@ describe("bot session integration", () => {
 
     expect(resources.skills.map((skill) => skill.name)).toStrictEqual([
       "bot-only",
-      "artifact-html",
     ]);
     expect(resources.context.map((file) => file.content)).toStrictEqual([
       "Bot agents",

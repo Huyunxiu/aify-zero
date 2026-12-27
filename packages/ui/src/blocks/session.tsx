@@ -38,7 +38,7 @@ import {
 } from "../components/resizable";
 import { toast } from "../components/toast";
 import { useSessionConfig } from "../hooks/use-session-config";
-import { invalidateArtifacts } from "../lib/artifacts-changed";
+import { invalidateDeliverables } from "../lib/deliverables-changed";
 import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
 import { validateSessionSearch } from "../lib/session-search";
@@ -222,7 +222,7 @@ export function Session({
       void queryClient.invalidateQueries({
         queryKey: ["listSideSessions", sessionId],
       });
-      void invalidateArtifacts(queryClient, { sessionId });
+      void invalidateDeliverables(queryClient, { sessionId });
     }
   }, [sessionId]);
 
@@ -561,7 +561,7 @@ export function Session({
                       onFork: (turnId: string) =>
                         forkSessionMutation.mutate({ sessionId, turnId }),
                     })}
-                onOpenArtifact={panel.openArtifact}
+                onOpenDeliverable={panel.openDeliverable}
                 onDockPluginView={(uiRef) => {
                   panel.openPluginView({
                     canonicalId: uiRef.canonicalId,

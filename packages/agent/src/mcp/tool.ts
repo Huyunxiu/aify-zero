@@ -270,9 +270,17 @@ export function createMcpTool({
     },
     toModelOutput({ output }) {
       const result = output;
-      return result.code === "error"
-        ? { type: "error-text", value: result.output }
-        : { type: "text", value: result.output };
+      if (result.code === "error") {
+        return { type: "error-text", value: result.output };
+      }
+      const viewHandle = result.metadata?.uiRef?.viewHandle;
+      return {
+        type: "text",
+        value:
+          viewHandle === undefined
+            ? result.output
+            : `${result.output}\n\nPlugin View handle: ${viewHandle}\nUse this handle in an \`aify-view\` Markdown block to embed the view inline.`,
+      };
     },
   });
 }

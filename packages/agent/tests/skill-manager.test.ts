@@ -15,7 +15,6 @@ import {
   FileSystemSkillSource,
   loadSkillManager,
 } from "../src/resources/load-skills.js";
-import { BuiltinSkillSource } from "../src/skill/builtin/index.js";
 import { SkillManager } from "../src/skill/skill-manager.js";
 import type { SkillCategory, SkillInfo } from "../src/skill/skill-types.js";
 
@@ -813,11 +812,26 @@ describe(SkillManager, () => {
 
     test("falls back to Built-in Skill when a global override with the same name is disabled", async () => {
       const homeDir = path.join(projectDir, "home");
+      const builtinSource = {
+        load: () =>
+          Promise.resolve<SkillInfo[]>([
+            {
+              name: "sample-builtin",
+              description: "Built-in baseline.",
+              location: "builtin://sample-builtin/SKILL.md",
+              dir: "builtin",
+              content: "Built-in body",
+              category: "builtin",
+              metadata: { name: "sample-builtin" },
+              source: "builtin",
+            },
+          ]),
+      };
       await writeHomeSkill(
         homeDir,
         ".agents",
-        "artifact-html",
-        "---\nname: artifact-html\ndescription: Custom global override.\n---\nCustom body\n"
+        "sample-builtin",
+        "---\nname: sample-builtin\ndescription: Custom global override.\n---\nCustom body\n"
       );
 
       const enabled = await loadSkillManager(
@@ -828,12 +842,12 @@ describe(SkillManager, () => {
             scanProject: false,
             globalMode: "all",
           }),
-          new BuiltinSkillSource(),
+          builtinSource,
         ],
         { projectDir },
         ALL_DIRS
       );
-      expect(enabled.getByName("artifact-html")).toMatchObject({
+      expect(enabled.getByName("sample-builtin")).toMatchObject({
         category: "global",
         description: "Custom global override.",
       });
@@ -845,14 +859,14 @@ describe(SkillManager, () => {
             homeDir,
             scanProject: false,
             globalMode: "all",
-            disabledGlobalNames: ["artifact-html"],
+            disabledGlobalNames: ["sample-builtin"],
           }),
-          new BuiltinSkillSource(),
+          builtinSource,
         ],
         { projectDir },
         ALL_DIRS
       );
-      expect(disabled.getByName("artifact-html")).toMatchObject({
+      expect(disabled.getByName("sample-builtin")).toMatchObject({
         category: "builtin",
         source: "builtin",
       });

@@ -57,9 +57,10 @@
   「历史检索」「记忆工具」定义在 `packages/agent/GLOSSARY.md`。记忆扩展与上下文构成里的「记忆」
   类目沿用这些词，服务端把底层存储实现隔离在「记忆适配器」后面。
 - **packages/agent → packages/ui, packages/server**：「Artifact（产物）」「Artifact Revision
-  （产物版本）」与「Deliverable（交付物）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」
-  「产物卡片条」「产物页」（`packages/ui/GLOSSARY.md`）以及服务端的产物路由都沿用这些词；
-  「交付物」专指常驻静态会话文件输出，与可切换的交互式**内置插件**区分。
+  （产物版本）」与「Deliverable（交付物）」定义在 `packages/agent/GLOSSARY.md`。「产出文件视图」
+  「产出文件卡片条」「产出文件详情标签」「产出文件页」与「预览器注册表」
+  （`packages/ui/GLOSSARY.md`）以及服务端的交付物路由都使用「交付物」（`Outputs`）；
+  「Artifact」专指由 `@aify/artifacts` 或第三方**插件**提供的交互式创作画布。
 - **packages/agent ↔ packages/server → packages/ui**：「Skill」「内置技能」「MCP 服务器」「扩展」
   与「插件钩子」定义在 `packages/agent/GLOSSARY.md`；「MCP 宿主」「插件」「内置插件」「插件清单」
   「注册源」「源条目」「安装记录」「安装修订版」「能力来源」「能力作用域」「托管密钥」「工作区信任」

@@ -95,9 +95,9 @@ export type TranscriptProps = {
   ) => void;
   /** Forks the session at one of its answers. Left out for a read-only one. */
   readonly onFork?: (turnId: string) => void;
-  /** Opens an Artifact from a turn card inside the session workbench panel. */
-  readonly onOpenArtifact?: (target: {
-    readonly artifactId: string;
+  /** Opens an Output (`Deliverable`) from a turn card inside the session workbench panel. */
+  readonly onOpenDeliverable?: (target: {
+    readonly deliverableId: string;
     readonly revisionNumber?: number;
   }) => void;
   /**
@@ -179,7 +179,7 @@ export function Transcript({
   onFork,
   onLoadOlderTurns,
   onLoadTurnSteps,
-  onOpenArtifact,
+  onOpenDeliverable,
   onRespondToolApproval,
   outline,
   questionnairePlacement,
@@ -245,7 +245,7 @@ export function Transcript({
                             bot={bot}
                             onFork={onFork}
                             onLoadTurnSteps={onLoadTurnSteps}
-                            onOpenArtifact={onOpenArtifact}
+                            onOpenDeliverable={onOpenDeliverable}
                             onRespondToolApproval={onRespondToolApproval}
                             questionnairePlacement={questionnairePlacement}
                             sessionId={sessionId}
@@ -322,7 +322,7 @@ type TurnProps = {
   readonly bot?: BotIdentity | null;
   readonly onRespondToolApproval?: TranscriptProps["onRespondToolApproval"];
   readonly onFork?: (turnId: string) => void;
-  readonly onOpenArtifact?: TranscriptProps["onOpenArtifact"];
+  readonly onOpenDeliverable?: TranscriptProps["onOpenDeliverable"];
   readonly questionnairePlacement?: QuestionnairePlacement;
   readonly sessionId?: string;
 };
@@ -332,7 +332,7 @@ function Turn({
   bot,
   onFork,
   onLoadTurnSteps,
-  onOpenArtifact,
+  onOpenDeliverable,
   onRespondToolApproval,
   questionnairePlacement,
   sessionId,
@@ -359,7 +359,7 @@ function Turn({
         bot={bot}
         onFork={onFork}
         onLoadTurnSteps={onLoadTurnSteps}
-        onOpenArtifact={onOpenArtifact}
+        onOpenDeliverable={onOpenDeliverable}
         onRespondToolApproval={onRespondToolApproval}
         questionnairePlacement={questionnairePlacement}
         sessionId={sessionId}

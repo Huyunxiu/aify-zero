@@ -23,15 +23,26 @@ import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 
 import type { SubagentIdentity } from "../../lib/subagent-call";
-import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
+import { DeliverableKindIcon } from "../preview/deliverable-kind-icon";
 import type { OpenablePanelView, PanelTab, SessionPanelView } from "./tabs";
+
+/** Allowlisted icon lookup for plugin-declared `ui.panelTabs` icons. */
+export function resolvePluginTabIcon(icon?: string): ReactNode {
+  if (icon === "layers") {
+    return <LayersIcon className="size-3.5" />;
+  }
+  if (icon === "activity") {
+    return <ActivityIcon className="size-3.5" />;
+  }
+  return <PlugIcon className="size-3.5" />;
+}
 
 /** The icon of each view. A new view adds one line here. */
 export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   activity: <ActivityIcon className="size-3.5" />,
-  artifact: <LayersIcon className="size-3.5" />,
-  artifacts: <LayersIcon className="size-3.5" />,
+  deliverable: <LayersIcon className="size-3.5" />,
   files: <FolderIcon size={14} />,
+  outputs: <LayersIcon className="size-3.5" />,
   "plugin-view": <PlugIcon className="size-3.5" />,
   review: <FileDiffIcon size={14} />,
   side: <MessagesSquareIcon className="size-3.5" />,
@@ -47,9 +58,9 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
  */
 export const TAB_LABEL_KEYS = {
   activity: "panel.tabs.activity",
-  artifact: "panel.tabs.artifact",
-  artifacts: "panel.tabs.artifacts",
+  deliverable: "panel.tabs.output",
   files: "panel.tabs.files",
+  outputs: "panel.tabs.outputs",
   "plugin-view": "panel.tabs.pluginView",
   review: "panel.tabs.review",
   side: "panel.tabs.side",
@@ -60,14 +71,14 @@ export const TAB_LABEL_KEYS = {
 /**
  * The views the new-tab page can create.
  *
- * A subagent view needs a session id and an artifact detail view needs an
- * artifact; that page has no input for either. The `task` row and the Artifacts
- * list row are the ways into those views.
+ * A subagent view needs a session id and a deliverable detail view needs a
+ * deliverable; that page has no input for either. The `task` row and the
+ * Outputs list row are the ways into those views.
  */
 export const PICKABLE_VIEWS = [
   "activity",
-  "artifacts",
   "files",
+  "outputs",
   "review",
   "side",
   "terminal",
@@ -102,8 +113,8 @@ function tabLabel(
     case null: {
       return t("panel.tabs.new");
     }
-    case "artifact": {
-      return tab.artifact.title;
+    case "deliverable": {
+      return tab.deliverable.title;
     }
     case "plugin-view": {
       return tab.pluginView.title;
@@ -133,7 +144,7 @@ function tabLabel(
       return tab.files.rootName ?? t(TAB_LABEL_KEYS.files);
     }
     case "activity":
-    case "artifacts":
+    case "outputs":
     case "review":
     case "terminal": {
       return t(TAB_LABEL_KEYS[tab.view]);
@@ -160,11 +171,13 @@ export function describeTab(
 ): TabDescription {
   const label = tabLabel(tab, t, identity);
 
-  if (tab.view === "artifact") {
-    const pinned = tab.artifact.pinnedRevisionNumber;
+  if (tab.view === "deliverable") {
+    const pinned = tab.deliverable.pinnedRevisionNumber;
     const description: TabDescription = {
       closeLabel: t("panel.closeTab", { name: label }),
-      icon: <ArtifactKindIcon className="size-3.5" kind={tab.artifact.kind} />,
+      icon: (
+        <DeliverableKindIcon className="size-3.5" kind={tab.deliverable.kind} />
+      ),
       label,
     };
     if (pinned === undefined) {
@@ -188,7 +201,14 @@ export function describeTab(
       tab.view === null
         ? t("panel.closeNewTab")
         : t("panel.closeTab", { name: label }),
-    icon: tab.view === null ? <PlusIcon size={14} /> : TAB_ICONS[tab.view],
+    icon:
+      tab.view === null ? (
+        <PlusIcon size={14} />
+      ) : tab.view === "plugin-view" ? (
+        resolvePluginTabIcon(tab.pluginView.icon)
+      ) : (
+        TAB_ICONS[tab.view]
+      ),
     label,
   };
 }

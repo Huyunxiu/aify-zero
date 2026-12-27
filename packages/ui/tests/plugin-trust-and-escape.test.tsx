@@ -298,7 +298,7 @@ describe("Workspace Trust & Guard Escape Hatch", () => {
         <QueryClientProvider client={queryClient!}>
           <AssistantMessage
             bot={{ id: "default", name: "Aify" } as never}
-            onOpenArtifact={vi.fn<() => void>()}
+            onOpenDeliverable={vi.fn<() => void>()}
             onRespondToolApproval={vi.fn<() => void>()}
             sessionId="sess-1"
             turn={turn as never}

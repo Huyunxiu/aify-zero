@@ -30,10 +30,10 @@ import type { SubagentIdentity } from "../../lib/subagent-call";
 import { ActivityView } from "../background-activity/activity-view";
 import { PluginViewFrame } from "../plugin-view/plugin-view-frame";
 import { SubagentOpenerProvider } from "../subagent-open";
-import { ArtifactTabView } from "./artifact-tab-view";
-import { ArtifactsView } from "./artifacts-view";
+import { DeliverableTabView } from "./deliverable-tab-view";
 import { FilesView } from "./files-view";
 import { NewTabView } from "./new-tab-view";
+import { OutputsView } from "./outputs-view";
 import { ReviewView } from "./review-view";
 import { SideSessionView } from "./side-session-view";
 import { useSubagentIdentities } from "./subagent-identities";
@@ -254,34 +254,34 @@ function TabContent({
         </TabsContent>
       );
     }
-    case "artifact": {
+    case "deliverable": {
       return (
         <TabsContent className={className} keepMounted value={tab.id}>
-          <ArtifactTabView
+          <DeliverableTabView
             active={active}
-            artifact={tab.artifact}
+            deliverable={tab.deliverable}
             onCloseTab={() => {
               controller.closeTab(tab.id);
             }}
             onPinCleared={() => {
-              controller.clearArtifactPin(tab.id);
+              controller.clearDeliverablePin(tab.id);
             }}
             sessionId={sessionId}
           />
         </TabsContent>
       );
     }
-    case "artifacts": {
+    case "outputs": {
       return (
         <TabsContent className={className} keepMounted value={tab.id}>
-          <ArtifactsView
+          <OutputsView
             onDismissRequest={() => {
-              controller.clearArtifactRequest(tab.id);
+              controller.clearDeliverableRequest(tab.id);
             }}
-            onOpenArtifact={(artifact) => {
-              controller.openArtifactDetail(artifact);
+            onOpenDeliverable={(deliverable) => {
+              controller.openDeliverableDetail(deliverable);
             }}
-            request={tab.artifacts.request}
+            request={tab.outputs.request}
             sessionId={sessionId}
           />
         </TabsContent>

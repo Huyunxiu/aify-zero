@@ -400,7 +400,9 @@ describe("Seam 4: Config, Managed Secret, 3-tier Scope, Workspace Trust & Lifecy
       model: { providerId: "test-provider", modelId: "m1" },
     });
     await initMcpExtension(blockedHost);
-    const blockedCount = acquiredServers.length;
+    const externalAcquired = () =>
+      acquiredServers.filter((s) => !s.id.startsWith("builtin:"));
+    const blockedCount = externalAcquired().length;
 
     await server.client.plugin.confirmUrlSecretInheritance({
       installId,
@@ -415,15 +417,16 @@ describe("Seam 4: Config, Managed Secret, 3-tier Scope, Workspace Trust & Lifecy
       model: { providerId: "test-provider", modelId: "m1" },
     });
     await initMcpExtension(confirmedHost);
+    const confirmedExternal = externalAcquired();
 
     expect({
       breakerActive: projectView.urlCircuitBreaker.active,
       breakerConfirmed: projectView.urlCircuitBreaker.confirmed,
       blockedCount,
-      confirmedCount: acquiredServers.length,
+      confirmedCount: confirmedExternal.length,
       confirmedUrl:
-        acquiredServers[0]?.transport.type === "http"
-          ? acquiredServers[0].transport.url
+        confirmedExternal[0]?.transport.type === "http"
+          ? confirmedExternal[0].transport.url
           : undefined,
     }).toStrictEqual({
       breakerActive: true,
@@ -1193,7 +1196,7 @@ describe("Seam 4: Config, Managed Secret, 3-tier Scope, Workspace Trust & Lifecy
       fakeWs,
       server.runtime.outboxChannels,
       server.runtime.botsChanged,
-      server.runtime.artifactsChanged,
+      server.runtime.deliverablesChanged,
       server.runtime.workspaceTrustNotices
     );
 

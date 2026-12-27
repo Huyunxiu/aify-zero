@@ -10,7 +10,7 @@ import type {
   ListBotsToolMetadata,
   RecurrenceDraft,
   RecurrenceRule,
-  SubagentArtifactSummary,
+  SubagentDeliverableSummary,
   SubagentDelegateBot,
   UpdateBotToolInput,
   UpdateBotToolMetadata,
@@ -18,7 +18,7 @@ import type {
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelRef } from "@workspace/shared/model";
 
-import type { ArtifactStorePort } from "../artifacts";
+import type { DeliverableStorePort } from "../deliverables";
 import type { HooksManager } from "../hooks-manager";
 import type { NoticeWriter } from "../inbox/notice-writer";
 import type { SteeringSignal } from "../inbox/steering";
@@ -79,9 +79,9 @@ export interface ToolEnvironment {
    * arithmetic. The port is where the two meet.
    */
   readonly automations?: AutomationToolsPort;
-  /** Host-owned Artifact store port; omitted means `present-artifact` does not register. */
-  readonly artifacts?: ArtifactStorePort;
-  /** Session id whose directory holds stored Artifact digest objects. */
+  /** Host-owned Deliverable store port; omitted means `present-deliverable` does not register. */
+  readonly deliverables?: DeliverableStorePort;
+  /** Session id whose directory holds stored Deliverable digest objects. */
   readonly blobOwnerSessionId?: string;
   /** Whether the running session is a Subagent child. */
   readonly isSubagent?: boolean;
@@ -188,8 +188,8 @@ export interface SubagentSettlement {
    * the first is still unread.
    */
   readonly runKey?: string;
-  /** Structured summary of Artifacts submitted by this Subagent run. */
-  readonly artifacts?: readonly SubagentArtifactSummary[];
+  /** Structured summary of Deliverables submitted by this Subagent run. */
+  readonly deliverables?: readonly SubagentDeliverableSummary[];
 }
 
 /**

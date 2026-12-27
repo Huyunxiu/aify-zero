@@ -18,8 +18,6 @@ import type { MiddlewareHandler } from "hono";
 import { languageDetector } from "hono/language";
 import { requestId } from "hono/request-id";
 
-import { registerArtifactAssetRoutes } from "./artifact/artifact-assets.route";
-import { registerArtifactRoutes } from "./artifact/artifact.route";
 import {
   registerAssetRoutes,
   registerPublicAssetRoutes,
@@ -27,6 +25,7 @@ import {
 import { registerAttachmentRoutes } from "./attachment/attachment.route";
 import type { AuthService } from "./auth";
 import { createContext } from "./context";
+import { registerDeliverableRoutes } from "./deliverable/deliverable.route";
 import type { HonoEnv } from "./hono-env";
 import { renderMcpAuthorizationPage } from "./mcp/oauth-callback";
 import { registerPluginSandboxRoutes } from "./plugin/canvas/sandbox-proxy.route";
@@ -161,14 +160,16 @@ export const createApp = ({
   });
   // Stored attachments: one address per immutable object, so no version redirect.
   registerAttachmentRoutes(app, { paths: runtime.paths });
-  // Versioned Artifact snapshots: immutable opaque-sandbox preview & Range byte outlet.
-  registerArtifactRoutes(app, runtime.artifactStore);
-  // Version-pinned @ui-sdk/web runtime assets for interactive HTML Artifacts.
-  registerArtifactAssetRoutes(app);
+  // Versioned Deliverable snapshots: immutable download & Range byte outlet.
+  registerDeliverableRoutes(app, runtime.deliverableStore);
   registerPluginSandboxRoutes(
     app,
     runtime.pluginRenderTickets,
-    runtime.pluginRenderAuthority
+    runtime.pluginRenderAuthority,
+    {
+      deliverableStore: runtime.deliverableStore,
+      builtInPlugins: runtime.builtInPlugins,
+    }
   );
 
   // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.

@@ -1,119 +1,51 @@
-# 产物
+# 产出文件与交互式产物
 
 > 中文副本。以 [`artifacts.md`](./artifacts.md) 为准。
 
-产物是助手从会话工作区的文件里呈现出来的交付物。这一页讲产物列表、并列的产物详情标签、版本、图库和 HTML 预览。
+Aify Zero 将静态文件交付与交互式创意产物拆分为两层：
+
+- **产出文件（Outputs）**（内核 **Deliverable**，工具为 `present-deliverable`）：常驻的静态文件和文件包（9 个稳定 OS 分类：`image`、`audio`、`video`、`document`、`spreadsheet`、`presentation`、`code`、`bundle`、`file`），在 **Outputs** 和 **Files View** 中共享同一套扩展名/MIME **Viewer Registry**。
+- **产物（Artifacts）**（官方内置插件 `@aify/artifacts`，工具为 `present_artifact`）：可关闭、可替换的交互式 React（`react-v1`）和 `@ui-sdk/web` HTML 应用，支持 `aify-view` 内嵌、不可变版本、按需启用的 `window.aify.storage`、Fork 写时复制隔离和便携 `.html` 导出。
 
 ## 子特性
 
-- 助手呈现产物后，这一回合显示一条产物卡片栏。每张卡片有标题和 `v<n>` 徽标。点卡片会选中该
-  产物：产物列表来到前面，对应行高亮。此时还不打开详情；再点高亮的那一行才打开产物详情标签。
-- 产物列表是全宽列表。每一行显示类型和大小。点一行会在会话面板里打开一个并列的产物详情标签，
-  产物标签仍留在那里。再次选中同一产物会复用它的标签。
-- 新的 `present-artifact` 调用产生新版本后，正在查看的产物详情标签会跟随最新版本。未激活的标签
-  等激活后再跟随。
-- 固定旧版本后，标签名带 `v<n>`，内容是那个旧版本。点最新版本的卡片会取消固定。固定版本消失
-  时，详情回退到最新版本并显示 toast。
-- `Preview` 和 `Source` 是切换按钮。Markdown 的 `Source` 显示 `# Notes`，`Preview` 显示
-  渲染后的文字。
-- 对 HTML，`Preview` 在沙箱 iframe 里挂载预览；`Source` 用源码替换 iframe，`Preview` 再恢复。
-  `HTML URL` 输入框显示 iframe 的 URL。按 Enter 加载输入的 URL，按 `Reload` 重新请求当前
-  URL。
-- 图库一次显示一张图。点 `Zoom in` 后按钮变成 `Reset zoom` 并显示 `125%`；方向键切换图片。
-- Bot 产物页有 `Continue in new session`。新会话会列出这份产物的副本，且不打开详情标签。
-  Fork 会继承产物卡片；点旧版本卡会选中 Fork 的副本，再点行后打开同一个固定的 `v1`。
+- 调用 `present-deliverable` 的回答会显示 **Output Strip**（带 `v<n>` 徽标）。点击卡片会切到 **Outputs View** 并高亮对应行；点击该行会打开并列的产出详情标签。
+- **Outputs View** 和 **Files View** 共享同一套 **Viewer Registry**：单图/多图画廊、HTML5 音频、视频、PDF、Markdown、CSV/TSV 表格、经宿主 Sandbox Proxy 渲染的只读静态 HTML（`sandbox="allow-scripts"`，禁用 `allow-same-origin`）、代码视图和通用下载卡片。
+- 关闭 `@aify/artifacts` 后，它的工具、`artifacts` Skill、`Artifacts` 面板标签和侧栏 `Artifacts` 库页面会隐藏，内核 **Outputs** 仍可正常使用。
+- `@aify/artifacts` 在 `/api/plugin-sandbox/builtin-assets/@aify/artifacts/` 下提供预打包的离线 `react-v1` 和 `@ui-sdk/web` 资源，并强制执行 `untrusted-content` CSP（`connect-src 'none'`）。
+- 交互式产物通过 `capabilities: ["storage"]` 按需开启持久化 JSON 存储。Fork 会话只读继承父会话产物与存储，并在写入时执行写时复制。
 
 ## 人以什么路径到达（用户视角）
 
-启动 `artifact-workbench` 现场，打开登录链接。新建一个项目，目录填 `.e2e/verify/current.json`
-里的 `projectDir`。现场已在该目录写好 `notes.md`，内容是 `first line` 和 `second line`；
-在该目录里再放任意两张 PNG：`gallery/one.png` 和 `gallery/two.png`。
+启动 `artifacts-and-deliverables` 现场并打开登录链接，创建一个指向 `.e2e/verify/current.json` 中 `projectDir` 的项目，然后新建会话。
 
-按 `New session in this project`，发送 `Create the first artifact`。出现
-`First artifact is ready.` 后，回答下方的产物卡片栏有 `E2E Gallery v1` 和 `E2E Report v1`。
-
-点右上角的 `Files`，再选 `Artifacts`。产物标签列出 `E2E Report`（Markdown）和
-`E2E Gallery`。此时没有打开详情。点 `E2E Report`：产物标签旁打开一个 `E2E Report` 产物详情
-标签，显示报告文字。
-
-发送 `Update the artifact`，等 `Second artifact is ready.`。正在查看的详情跟到 v2，显示改过
-的文字。点 `Source`：看到 `# Notes`，`Source` 按钮的 `aria-pressed="true"`。点 `Preview`
-恢复渲染后的文字。
-
-点第一个回答里的 `E2E Report v1` 卡片。产物标签来到前面，`E2E Report` 那一行高亮；此时还
-没有详情。点这一行：标签名带 `v1`，显示旧文字，没有这处改动。再点 `v2` 卡片和高亮的同一
-行：版本后缀消失，改过的文字回来。
-
-点 `Artifacts` 标签，再点 `E2E Gallery` 行。详情显示 `1 / 2`。点 `Zoom in`：按钮变成
-`Reset zoom`，显示 `125%`。按方向键右，计数变成 `2 / 2`。
+- 验证 **Outputs**：发送 `Create static outputs`，打开 `Files` → `Outputs`，依次查看 `.csv` 表格、`.mp3` 播放器和只读 `.html` 报告。
+- 验证 **@aify/artifacts**：发送 `Build habit tracker artifact`，操作内嵌的 `aify-view` 卡片；刷新页面确认存储持久化，导出 `.html`，或执行 Fork 验证写时复制隔离。
+- 验证解耦：在能力页禁用 `builtin:@aify/artifacts` 并刷新页面，确认 `Outputs` 仍可见而 `Artifacts` 已隐藏。
 
 ## 怎么驱动
 
-启动 workbench 现场：
-
 ```bash
-vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario artifact-workbench
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario artifacts-and-deliverables
 ```
 
-它需要现场的 `projectDir` 里有 `gallery/one.png` 和 `gallery/two.png`。这个剧本先呈现图库，
-再呈现 Markdown 报告；第二轮修改 `notes.md`，再呈现报告 v2。
-
-一个现场用完一套规则后就不能再用。另一趟验收要停掉它，再起一个新现场。
-
-HTML 预览另起一个新现场：
+对应无头 E2E 用例：
 
 ```bash
-vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario artifact-v2-html
-```
-
-等 `[verify] ready` 后，在 `projectDir` 里加入 `site/index.html` 和
-`site/styles/theme.css`。`e2e/artifact-workbench.e2e.ts` 第二个用例里的夹具会加载本地
-`@ui-sdk/web` 脚本和样式，渲染 `ui-tabs` 元素，并把页面背景设为 `rgb(15, 23, 42)`。v2
-会把背景改成 `rgb(20, 83, 45)`。
-
-为现场新建项目，在项目里开会话，发送 `Create interactive html`。出现
-`Interactive v1 is ready.` 后，点 `Files`，选 `Artifacts`，再选 `E2E Interactive HTML`。
-
-- 沙箱 iframe 显示 `Overview panel body`。点 iframe 里的 `Details` 标签：显示
-  `Details panel body`。
-- `HTML URL` 输入框的值就是 iframe 的 `src`。在 URL 后追加 `?via=address`，按 Enter，确认
-  iframe 的 `src` 和输入框都是这个新 URL。
-- 点 `Reload`。iframe 再请求同一个 URL，页面仍可见。
-- 点 `Source`：`Source` 的 `aria-pressed="true"`，iframe 消失，看到 HTML 文本。点
-  `Preview`：iframe 回来，`Preview` 的 `aria-pressed="true"`。
-- 发送 `Tweak theme css`。出现 `Interactive v2 is ready.` 后，iframe 的 URL 不再带
-  `?via=address`，输入框跟到新的 `src`，页面背景是 `rgb(20, 83, 45)`。
-- 在新浏览器标签里打开当前 iframe URL。页面渲染同样的内容；`window.origin` 是 `"null"`，
-  访问 `localStorage` 会抛 `SecurityError`。
-
-同一条路写成无头用例，各用自己的栈：
-
-```bash
-vp exec playwright test --config e2e/playwright.config.ts e2e/artifact-workbench.e2e.ts
+vp exec playwright test --config e2e/playwright.config.ts e2e/artifacts-and-deliverables.e2e.ts
 ```
 
 常用选择器：
 
-- 产物标签面板：`getByRole("tabpanel", { name: /Artifacts/u })`。
-- 列表行：`[data-part="artifact-list"] button`。
-- 详情：`[data-part="artifact-detail"]`。
-- 产物卡片栏：`[data-part="artifact-strip"]`。
-- HTML iframe：`[data-part="artifact-html-frame"]`。
-- HTML URL：`getByRole("textbox", { name: "HTML URL" })`。
+- Outputs 标签面板：`getByRole("tabpanel", { name: /Outputs/u })`。
+- 列表行：`[data-part="deliverable-list"] button`。
+- 详情视图：`[data-part="deliverable-detail"]`。
+- Output Strip：`[data-part="deliverable-strip"]`。
+- 只读静态 HTML iframe：`[data-part="deliverable-html-frame"]`。
+- 插件视图 iframe：`[data-part="plugin-view-iframe"]`。
 
 ## 容易踩的点
 
-- 点产物卡片栏里的卡片不会打开详情。它只选中并高亮列表行。点那一行才打开产物详情标签。
-- workbench 剧本修改 `notes.md` 里的 `second line`。文件改过以后，这条修改规则就匹配不上了。
-  换一个新现场，或在更新前把初始文字恢复。
-- 图库标题会同时匹配列表行和详情标签。列表选择器限定在 `[data-part="artifact-list"]` 里，
-  详情标签用 `tab` 角色来查。
-- 整页刷新会把会话面板重置回初始的 `New tab`。产物和版本仍在数据库里；用
-  `Files` → `Artifacts` 重新打开再继续。
-- 当前的 `ARTIFACT_UI_FEATURES` 值会隐藏 `Archive`、`Restore to workspace`、独立页面入口和
-  版本胶囊。固定版本只能在详情标签名的 `v<n>` 后缀上看到。某个开关改为 true 时，要在同一个
-  改动里更新本指南和 `e2e/artifact-workbench.e2e.ts`。
-- HTML 夹具必须使用现场里的本地 `@ui-sdk/web` URL。资源缺失时 `ui-tabs` 不会升级，面板文字
-  也不会出现。
-- HTML 预览按设计具有不透明沙箱来源。`localStorage` 抛 `SecurityError` 证明沙箱生效，不要把它
-  报成产品缺陷。
+- 直接请求 `/api/deliverable/.../*.html` 会按设计省略 `allow-scripts`（`sandbox; default-src 'none'; ...`）。可渲染的静态 HTML 和交互式产物都经过带 `connect-src 'none'` 的 `/api/plugin-sandbox/render/:ticket`。
+- `@aify/artifacts` 内部的嵌套 `srcdoc` iframe 依赖 Sandbox Proxy 路由注入的 `<meta name="aify-builtin-assets">` 标签来解析离线 `react-v1` 资源地址。
+- 当前 `DELIVERABLE_UI_FEATURES` 暂时隐藏了 `Archive`、`Restore to workspace`、独立页面入口和版本胶囊，但后端路由与单元测试仍保留。

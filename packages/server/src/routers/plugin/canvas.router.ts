@@ -90,8 +90,28 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
           data: { installId: `${input.canonicalId}:${input.viewId}` },
         });
       }
+      if (input.sessionId !== undefined && input.bindingId === undefined) {
+        const allowedViews = await pluginCanvasService.listSessionViews(
+          input.sessionId
+        );
+        const permitted = allowedViews.some(
+          (view) =>
+            view.slot === "panelTab" &&
+            view.canonicalId === input.canonicalId &&
+            view.viewId === input.viewId
+        );
+        if (!permitted) {
+          throw new ApiError("PLUGIN_NOT_FOUND", {
+            data: { installId: `${input.canonicalId}:${input.viewId}` },
+          });
+        }
+      }
 
       const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);
+      const ancestorSessionIds =
+        input.sessionId === undefined
+          ? []
+          : await runtime.store.listAncestorSessionIds(input.sessionId);
       let htmlContent: string | undefined;
       let serverOrigin: string | undefined;
       const snapshot =
@@ -100,7 +120,8 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         input.snapshotId !== undefined
           ? pluginCanvasService.getToolSnapshot(
               input.sessionId,
-              input.snapshotId
+              input.snapshotId,
+              ancestorSessionIds
             )
           : null;
       const resourceUri =
@@ -110,6 +131,11 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
           : target.resourceUri;
 
       if (resourceUri !== undefined) {
+        await runtime.ensureBuiltInMcpServer?.(
+          target.canonicalId,
+          target.serverKey,
+          input.sessionId
+        );
         const targetServer = resolvePluginViewMcpServer(
           runtime.mcpHost.manager,
           target.canonicalId,
@@ -163,7 +189,7 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
               ...ticketInput,
               ...(input.sessionId === undefined
                 ? {}
-                : { sessionId: input.sessionId }),
+                : { sessionId: input.sessionId, ancestorSessionIds }),
               ...(input.snapshotId === undefined
                 ? {}
                 : { snapshotId: input.snapshotId }),
@@ -251,10 +277,11 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
     .route({ method: "GET", path: "/plugins/canvas/snapshot" })
     .errors({ BAD_REQUEST: ErrorMap.BAD_REQUEST })
     .input(getToolSnapshotInputSchema)
-    .handler(({ input }) => {
+    .handler(async ({ input }) => {
       const snapshot = pluginCanvasService.getToolSnapshot(
         input.sessionId,
-        input.snapshotId
+        input.snapshotId,
+        await runtime.store.listAncestorSessionIds(input.sessionId)
       );
       if (!snapshot) {
         throw new ApiError("BAD_REQUEST", {
@@ -269,6 +296,11 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
     .errors({ BAD_REQUEST: ErrorMap.BAD_REQUEST })
     .input(callViewToolInputSchema)
     .handler(async ({ input }) => {
+      await runtime.ensureBuiltInMcpServer?.(
+        input.canonicalId,
+        input.serverKey,
+        input.sessionId
+      );
       const res = await pluginCanvasService.callViewTool({
         ...(input.sessionId === undefined
           ? {}

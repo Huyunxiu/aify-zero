@@ -3,7 +3,6 @@ import type { ModelRef } from "@workspace/shared/model";
 import type { Tool } from "ai";
 
 import type { ApprovalPolicy } from "./approval-policy";
-import type { TurnArtifactSummary } from "./artifact";
 import type { AttachmentRef, AttachmentRegion } from "./attachment";
 import type {
   BotCompactionOverride,
@@ -14,6 +13,7 @@ import type {
   BotToolGroups,
   BotToolPatch,
 } from "./bot";
+import type { TurnDeliverableSummary } from "./deliverable";
 import type { QuestionnaireAnswers } from "./questionnaire";
 
 export type { BotToolPatch } from "./bot";
@@ -585,7 +585,7 @@ export type UpdateBotToolInput = BotToolPatch & {
 export type UpdateBotToolMetadata = { bot: BotToolDetail };
 export type UpdateBotToolOutput = ToolOutput<string, UpdateBotToolMetadata>;
 
-export type PresentArtifactInput = {
+export type PresentDeliverableInput = {
   key: string;
   title: string;
   paths?: string[];
@@ -601,11 +601,14 @@ export type PresentArtifactInput = {
   };
 };
 
-export type PresentArtifactMetadata = {
-  artifact?: TurnArtifactSummary;
+export type PresentDeliverableMetadata = {
+  deliverable?: TurnDeliverableSummary;
 };
 
-export type PresentArtifactOutput = ToolOutput<string, PresentArtifactMetadata>;
+export type PresentDeliverableOutput = ToolOutput<
+  string,
+  PresentDeliverableMetadata
+>;
 
 /**
  * 会话里所有工具的名字与它们的入参/出参形状。
@@ -653,7 +656,10 @@ export type AgentToolSet = {
   "memory-delete": Tool<MemoryDeleteInput, MemoryDeleteOutput>;
   "search-transcripts": Tool<SearchTranscriptsInput, SearchTranscriptsOutput>;
   "read-transcript": Tool<ReadTranscriptInput, ReadTranscriptOutput>;
-  "present-artifact": Tool<PresentArtifactInput, PresentArtifactOutput>;
+  "present-deliverable": Tool<
+    PresentDeliverableInput,
+    PresentDeliverableOutput
+  >;
 };
 
 /** Built-in tools represented as statically typed `tool-<name>` protocol parts. */
@@ -692,5 +698,5 @@ export const BUILTIN_STATIC_TOOL_NAMES: ReadonlySet<string> = new Set<
   "memory-delete",
   "search-transcripts",
   "read-transcript",
-  "present-artifact",
+  "present-deliverable",
 ]);

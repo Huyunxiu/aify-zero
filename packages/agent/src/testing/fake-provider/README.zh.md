@@ -51,6 +51,8 @@ const provider = await startFakeProvider({ scenario: "retry-then-succeed" });
 
 修饰：`slow.firstChunkMs`、`slow.chunkMs`、`hold`、`when.stream`、`when.model`。
 `hold: true` 的规则会把响应挂起，直到测试调用 `provider.releaseHeld()`。
+`answer` 里的 `{{handle}}` 会换成请求中最新的 Plugin View 句柄。场景用它嵌入上一次
+工具调用返回的内嵌视图。
 
 ## 录制
 

@@ -562,22 +562,30 @@ export const turn_table = sqliteTable(
       pendingStepSeqs: number[];
       startedSubagentIds: string[];
       startedJobIds: string[];
-      artifacts?: {
-        artifactId: string;
+      deliverables?: {
+        deliverableId: string;
         key: string;
         revisionNumber: number;
         title: string;
         kind:
           | "image"
-          | "gallery"
-          | "html"
+          | "audio"
           | "video"
-          | "markdown"
-          | "pdf"
-          | "csv"
-          | "office"
+          | "document"
+          | "spreadsheet"
+          | "presentation"
+          | "code"
           | "bundle"
           | "file";
+        thumbPath?: string;
+      }[];
+      artifacts?: {
+        artifactId?: string;
+        deliverableId?: string;
+        key: string;
+        revisionNumber: number;
+        title: string;
+        kind: string;
         thumbPath?: string;
       }[];
     }>(),
@@ -1324,6 +1332,13 @@ export type ArtifactRevisionInsertModel = InferInsertModel<
   typeof artifact_revision_table
 >;
 
+/** Kernel Deliverable alias backed by the existing `artifact` table (zero SQL migration). */
+export const deliverable_table = artifact_table;
+export const deliverable_revision_table = artifact_revision_table;
+export type DeliverableModel = ArtifactModel;
+export type DeliverableRevisionModel = ArtifactRevisionModel;
+export type DeliverableFileColumn = ArtifactFileColumn;
+
 /**
  * One source Artifact id that a Fork inherited, and the Fork's own Artifact id.
  *
@@ -1346,6 +1361,9 @@ export const artifact_fork_reference_table = sqliteTable(
     ),
   ]
 );
+
+/** Kernel Deliverable fork reference alias backed by `artifact_fork_reference`. */
+export const deliverable_fork_reference_table = artifact_fork_reference_table;
 
 /** Aligns with `ArtifactSource` in `@workspace/shared/plugin`. */
 export type PluginArtifactSourceColumn = {

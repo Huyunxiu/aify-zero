@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest";
 import { createSessionAgent } from "../../src/agent-factory.js";
 import { AgentSession } from "../../src/agent-session.js";
 import { builtinToolRule } from "../../src/approval/classes.js";
-import type { ArtifactStorePort } from "../../src/artifacts/index.js";
+import type { DeliverableStorePort } from "../../src/deliverables/index.js";
 import type {
   AutomationToolsPort,
   BotToolsPort,
@@ -42,12 +42,12 @@ const refusingAutomations = (): AutomationToolsPort => ({
   delete: unused,
 });
 
-const refusingArtifacts = (): ArtifactStorePort => ({
+const refusingDeliverables = (): DeliverableStorePort => ({
   present: unused,
   adoptFromSubagent: unused,
   getLatestByKey: unused,
-  listSessionArtifacts: unused,
-  listSubagentArtifacts: unused,
+  listSessionDeliverables: unused,
+  listSubagentDeliverables: unused,
 });
 
 const idleTimerStore = (): TimerStore => ({
@@ -81,7 +81,7 @@ const BUILTIN_TOOL_NAMES = [
   "search-tools",
   "call-tool",
   "load-skill",
-  "present-artifact",
+  "present-deliverable",
   "questionnaire",
   "list-bots",
   "get-bot",
@@ -135,13 +135,12 @@ describe("the built-in approval rule table", () => {
         subagent: true,
         bots: true,
         automations: true,
-        artifacts: true,
       },
       jobs: new JobRegistry(),
       timers: idleTimerStore(),
       bots: refusingBots(),
       automations: refusingAutomations(),
-      artifacts: refusingArtifacts(),
+      deliverables: refusingDeliverables(),
       extensions: [
         new SkillExtension({ id: "skills", sources: [] }),
         new MemoryExtension({

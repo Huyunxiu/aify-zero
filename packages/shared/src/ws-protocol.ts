@@ -51,13 +51,13 @@ export type BotsChangedData = {
   readonly action: "created" | "updated" | "deleted";
 };
 
-/** An Artifact in a session was presented, updated, archived, or deleted. */
-export const ARTIFACTS_CHANGED_MESSAGE_TYPE = "artifacts.changed";
+/** A Deliverable in a session was presented, updated, archived, or deleted. */
+export const DELIVERABLES_CHANGED_MESSAGE_TYPE = "deliverables.changed";
 
-/** Which session Artifact changed. */
-export type ArtifactsChangedData = {
+/** Which session Deliverable changed. */
+export type DeliverablesChangedData = {
   readonly sessionId: string;
-  readonly artifactId?: string;
+  readonly deliverableId?: string;
 };
 
 /** An unattended Automation Session downgraded a Project to safe-mode due to Workspace Trust. */
@@ -187,32 +187,36 @@ export function parseBotsChanged(data: unknown): BotsChangedData {
 }
 
 /**
- * Validate one `artifacts.changed` payload.
+ * Validate one `deliverables.changed` payload.
  *
  * @param data - The `data` of the message.
  * @returns The checked payload.
  * @throws {Error} When the payload is not an object or lacks a valid sessionId.
  */
-export function parseArtifactsChanged(data: unknown): ArtifactsChangedData {
+export function parseDeliverablesChanged(
+  data: unknown
+): DeliverablesChangedData {
   if (!isRecord(data)) {
-    throw new Error("ws: artifacts.changed data must be an object");
+    throw new Error("ws: deliverables.changed data must be an object");
   }
 
-  const { sessionId, artifactId } = data;
+  const { sessionId, deliverableId } = data;
 
   if (!isNonEmptyString(sessionId)) {
     throw new Error(
-      "ws: artifacts.changed sessionId must be a non-empty string"
+      "ws: deliverables.changed sessionId must be a non-empty string"
     );
   }
 
-  if (artifactId !== undefined && !isNonEmptyString(artifactId)) {
+  if (deliverableId !== undefined && !isNonEmptyString(deliverableId)) {
     throw new Error(
-      "ws: artifacts.changed artifactId must be a non-empty string"
+      "ws: deliverables.changed deliverableId must be a non-empty string"
     );
   }
 
-  return artifactId === undefined ? { sessionId } : { artifactId, sessionId };
+  return deliverableId === undefined
+    ? { sessionId }
+    : { deliverableId, sessionId };
 }
 
 /**

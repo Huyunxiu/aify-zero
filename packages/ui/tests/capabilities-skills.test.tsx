@@ -54,11 +54,11 @@ const disabledHostSkill: CapabilitySkillRow = {
 };
 
 const builtinSkill: CapabilitySkillRow = {
-  name: "artifact-html",
-  description: "Interactive HTML artifact builder.",
+  name: "artifacts",
+  description: "Interactive React and HTML artifact builder.",
   content: "# Builtin",
-  location: "builtin://artifact-html/SKILL.md",
-  dirPath: "builtin://artifact-html",
+  location: "plugin://@aify/artifacts/skills/artifacts/SKILL.md",
+  dirPath: "plugin://@aify/artifacts/skills/artifacts",
   origin: { kind: "builtin" },
   enabled: true,
   toggleable: false,
@@ -75,7 +75,7 @@ describe("Capabilities Skills view", () => {
     ).toStrictEqual(["alpha", "beta"]);
     expect(
       filterCapabilitySkills(all, "builtin", "").map((skill) => skill.name)
-    ).toStrictEqual(["artifact-html"]);
+    ).toStrictEqual(["artifacts"]);
     expect(
       filterCapabilitySkills(all, "all", ".agents").map((skill) => skill.name)
     ).toStrictEqual(["beta"]);
@@ -125,7 +125,7 @@ describe("Capabilities Skills view", () => {
     expect(html).toContain("alpha");
     expect(html).toContain(".aify-studio");
     expect(html).toContain("beta");
-    expect(html).toContain("artifact-html");
+    expect(html).toContain("artifacts");
     expect(html).toContain("Overridden by global skill in .agents");
   });
 
@@ -152,7 +152,7 @@ describe("Capabilities Skills view", () => {
     expect(html).toContain("Always on");
     expect(html).toContain('aria-label="Enable skill alpha"');
     expect(html).toContain('aria-label="Enable skill beta"');
-    expect(html).not.toContain('aria-label="Enable skill artifact-html"');
+    expect(html).not.toContain('aria-label="Enable skill artifacts"');
   });
 
   test("removes legacy MCP section from Settings navigation", () => {
@@ -307,7 +307,7 @@ describe(SkillDetailDialog, () => {
     expect(html).toContain("Always on");
     expect(html).toContain("Overridden by global skill in .agents");
     expect(html).toContain("# Builtin");
-    expect(html).not.toContain('aria-label="Enable skill artifact-html"');
+    expect(html).not.toContain('aria-label="Enable skill artifacts"');
   });
 });
 

@@ -37,7 +37,7 @@ describe("Plugin MCP direct exposure override and managed statuses", () => {
         mcp: {
           echo: {
             type: "http",
-            url: "https://echo.example.com/mcp",
+            url: "http://127.0.0.1:1/mcp",
             exposure: "direct",
             autoApprove: true,
           },
@@ -85,11 +85,12 @@ describe("Plugin MCP direct exposure override and managed statuses", () => {
         botPlugins: { mode: "all", installIds: [], disabledInstallIds: [] },
         sessionKind: "main",
       });
+    const echoServer = resolved.mcpServers.find((s) => s.id === serverId);
     expect({
       directExposureMcpIds: updatedSettings.directExposureMcpIds,
       overviewExposure: afterPromote.mcpServers[0]?.exposure,
-      sessionExposure: resolved.mcpServers[0]?.exposure,
-      sessionAutoApprove: resolved.mcpServers[0]?.autoApprove,
+      sessionExposure: echoServer?.exposure,
+      sessionAutoApprove: echoServer?.autoApprove,
     }).toStrictEqual({
       directExposureMcpIds: ["host:keep-me", serverId],
       overviewExposure: "direct",

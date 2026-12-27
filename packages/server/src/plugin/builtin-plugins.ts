@@ -1,4 +1,9 @@
 import type { MCPTransport } from "@ai-sdk/mcp";
+import {
+  computeMcpConfigFingerprint,
+  computeMcpTransportDigest,
+} from "@workspace/agent";
+import type { RuntimeMcpServer } from "@workspace/agent";
 import type {
   GenericPluginSessionContext,
   InstallRecord,
@@ -8,6 +13,7 @@ import type {
 import { validateAifyPluginManifest } from "@workspace/shared/plugin";
 
 import type { LoadedPluginSkill } from "./manifest-loader";
+import { buildPluginMcpServerName } from "./plugin.service";
 
 /** Definition of one app-bundled first-party Built-in Plugin (`Origin: builtin`). */
 export interface BuiltInPluginDefinition {
@@ -17,6 +23,8 @@ export interface BuiltInPluginDefinition {
   readonly manifest: PluginManifest;
   /** Optional bundled root directory holding `./ui/` or `./skills/` assets. */
   readonly rootPath?: string;
+  /** Optional bundled static runtime asset directory served via `/api/plugin-sandbox/builtin-assets/`. */
+  readonly assetsRoot?: string;
   /** Optional persistent data directory for this Built-in Plugin. */
   readonly dataDir: string;
   /** Optional bundled skills shipped by this Built-in Plugin. */
@@ -33,6 +41,8 @@ export interface BuiltInPluginDefinition {
       {
         readonly description?: string;
         readonly exposure?: "direct" | "deferred";
+        /** Tool names allowed to run without prompting under non-readonly session policies. */
+        readonly autoApproveTools?: readonly string[];
         readonly createTransport: (
           context: GenericPluginSessionContext
         ) => MCPTransport;
@@ -255,4 +265,53 @@ export function viewDescriptorsFromManifest(input: {
 /** Check whether an `installId` belongs to a bundled Built-in Plugin. */
 export function isBuiltInPluginInstallId(installId: string): boolean {
   return installId.startsWith("builtin:");
+}
+
+/**
+ * Build the runtime-only in-process `RuntimeMcpServer` definition for one
+ * Built-in Plugin server. Shared by session assembly and canvas on-demand access.
+ */
+export function buildBuiltInRuntimeMcpServer(input: {
+  readonly definition: BuiltInPluginDefinition;
+  readonly serverKey: string;
+  readonly transportKey: string;
+  readonly exposure?: "direct" | "deferred";
+}): RuntimeMcpServer {
+  const { definition, serverKey, transportKey } = input;
+  const installId = `builtin:${definition.canonicalId}`;
+  const serverId = `builtin:${definition.canonicalId}:${serverKey}`;
+  const serverName = buildPluginMcpServerName({
+    canonicalId: definition.canonicalId,
+    pluginName: definition.manifest.name,
+    serverKey,
+    serverCount: Object.keys(definition.inProcessServers ?? {}).length,
+  });
+  const transport = {
+    type: "stdio" as const,
+    command: "__in_process__",
+    args: [] as string[],
+    env: {} as Record<string, string>,
+  };
+  const baseConfig = {
+    id: serverId,
+    name: serverName,
+    enabled: true,
+    autoApprove: false,
+    exposure: input.exposure ?? "direct",
+    transport,
+  };
+  return {
+    ...baseConfig,
+    runtime: {
+      origin: "builtin",
+      serverIdentity: serverId,
+      configFingerprint: computeMcpConfigFingerprint(baseConfig, transportKey),
+      transportDigest: computeMcpTransportDigest(transport, transportKey),
+      canonicalId: definition.canonicalId,
+      installId,
+      serverKey,
+      rootPath: definition.rootPath ?? definition.dataDir,
+      inProcessTransportKey: transportKey,
+    },
+  };
 }

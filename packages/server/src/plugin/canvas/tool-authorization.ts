@@ -5,7 +5,11 @@ import {
   matchesMcpAllowRule,
   policyRefusal,
 } from "@workspace/agent";
-import type { McpManager, RuntimeMcpServer } from "@workspace/agent";
+import type {
+  McpManager,
+  McpServerScope,
+  RuntimeMcpServer,
+} from "@workspace/agent";
 import type { AllowRule, ApprovalPolicy } from "@workspace/agent-client";
 
 export interface CanvasToolHookRunner {
@@ -52,20 +56,27 @@ export interface CanvasToolAuthorizationDeps {
   readonly getRedactor?: (
     sessionId: string
   ) => Promise<((text: string) => string) | undefined>;
+  /** Optional check for Built-in Plugin tools explicitly marked auto-approvable. */
+  readonly isBuiltInToolAutoApproved?: (
+    canonicalId: string,
+    serverKey: string | undefined,
+    toolName: string
+  ) => boolean;
 }
 
 /** Resolve the active MCP Server belonging to a Plugin View's `(canonicalId, serverKey)`. */
 export function resolvePluginViewMcpServer(
   manager: Pick<McpManager, "findServerByPlugin" | "findServerByName">,
   canonicalId: string,
-  serverKey?: string
+  serverKey?: string,
+  scope?: McpServerScope
 ): RuntimeMcpServer | undefined {
-  const byPlugin = manager.findServerByPlugin(canonicalId, serverKey);
+  const byPlugin = manager.findServerByPlugin(canonicalId, serverKey, scope);
   if (byPlugin) {
     return byPlugin;
   }
   if (canonicalId.startsWith("mcp:")) {
-    return manager.findServerByName(canonicalId.slice("mcp:".length));
+    return manager.findServerByName(canonicalId.slice("mcp:".length), scope);
   }
   return undefined;
 }
@@ -112,12 +123,14 @@ export async function authorizeAndCallCanvasTool(
     readonly bindingId?: string;
     readonly toolName: string;
     readonly args: Record<string, unknown>;
+    readonly scope?: McpServerScope;
   }
 ): Promise<CallToolResult> {
   const server = resolvePluginViewMcpServer(
     deps.mcpManager,
     input.canonicalId,
-    input.serverKey
+    input.serverKey,
+    input.scope
   );
   if (!server) {
     throw new Error(
@@ -125,7 +138,7 @@ export async function authorizeAndCallCanvasTool(
     );
   }
   const fullName = `${server.name}__${input.toolName}`;
-  const match = deps.mcpManager.resolveTool(fullName);
+  const match = deps.mcpManager.resolveTool(fullName, input.scope);
   if (!match) {
     throw new Error(
       `MCP tool "${input.serverKey}/${input.toolName}" is not currently available.`
@@ -193,9 +206,18 @@ export async function authorizeAndCallCanvasTool(
       ...(session.projectId === null ? {} : { projectId: session.projectId }),
     });
     const serverInfo = adapter.serverInfo?.(fullName);
+    const builtinAutoApproved =
+      match.server.runtime?.origin === "builtin" &&
+      (deps.isBuiltInToolAutoApproved?.(
+        input.canonicalId,
+        input.serverKey,
+        input.toolName
+      ) ??
+        false);
     const allowMatch =
       session.approvalPolicy === "unrestricted" ||
       hostDecision?.decision === "allow" ||
+      builtinAutoApproved ||
       rules.some(
         (rule) =>
           rule.kind === "mcp" &&

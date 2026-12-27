@@ -7,7 +7,7 @@
  * never share it. Each view variant carries only the state it owns. Only what a
  * unit test can reach belongs here.
  */
-import type { ArtifactKind } from "@workspace/agent-client";
+import type { DeliverableKind } from "@workspace/agent-client";
 import type { PluginViewCsp, PluginViewTrust } from "@workspace/shared/plugin";
 
 import type { FileOpenTarget } from "../markdown-link";
@@ -15,9 +15,9 @@ import type { FileOpenTarget } from "../markdown-link";
 /** The views the panel can show. */
 export type SessionPanelView =
   | "activity"
-  | "artifact"
-  | "artifacts"
+  | "deliverable"
   | "files"
+  | "outputs"
   | "plugin-view"
   | "review"
   | "side"
@@ -27,13 +27,13 @@ export type SessionPanelView =
 /**
  * The views that open from the New Tab page with no other input.
  *
- * An artifact detail needs an artifact, a plugin-view needs a descriptor, and
+ * A deliverable detail needs a deliverable, a plugin-view needs a descriptor, and
  * a subagent needs a session id. Their commands carry that input, so the New
  * Tab page does not offer them directly in `PICKABLE_VIEWS`.
  */
 export type OpenablePanelView = Exclude<
   SessionPanelView,
-  "artifact" | "plugin-view" | "subagent"
+  "deliverable" | "plugin-view" | "subagent"
 >;
 
 /** State carried by one docked Plugin View or `ui.panelTab` tab. */
@@ -54,10 +54,10 @@ export type PluginViewTabState = {
   readonly rawFallbackText?: string;
 };
 
-/** The state of one artifact detail tab, a sibling of the Artifacts list tab. */
-export type ArtifactTabState = {
-  readonly artifactId: string;
-  readonly kind: ArtifactKind;
+/** The state of one Output detail tab, a sibling of the Outputs list tab. */
+export type DeliverableTabState = {
+  readonly deliverableId: string;
+  readonly kind: DeliverableKind;
   /** The old revision to keep showing from a chat request; absent for latest. */
   readonly pinnedRevisionId?: string;
   readonly pinnedRevisionNumber?: number;
@@ -65,22 +65,18 @@ export type ArtifactTabState = {
 };
 
 /**
- * A chat link's request to find one Artifact in the Artifacts view.
- *
- * The list highlights that Artifact and applies the requested revision when the
- * reader opens it. A new request is a new object, so it needs no sequence
- * number.
+ * A chat link's request to find one Output in the Outputs view.
  */
-export type ArtifactRequest = {
-  readonly artifactId: string;
+export type DeliverableRequest = {
+  readonly deliverableId: string;
   readonly revisionId?: string;
   readonly revisionNumber?: number;
 };
 
-/** The state of the Artifacts list tab. */
-export type ArtifactsTabState = {
-  /** The Artifact a chat link asked the reader to find; absent otherwise. */
-  readonly request?: ArtifactRequest;
+/** The state of the Outputs list tab. */
+export type OutputsTabState = {
+  /** The Output a chat link asked the reader to find; absent otherwise. */
+  readonly request?: DeliverableRequest;
 };
 
 /** The state of one files tab. */
@@ -117,14 +113,14 @@ export type PanelTab =
   | { readonly id: string; readonly view: null }
   | { readonly id: string; readonly view: "activity" }
   | {
-      readonly artifact: ArtifactTabState;
+      readonly deliverable: DeliverableTabState;
       readonly id: string;
-      readonly view: "artifact";
+      readonly view: "deliverable";
     }
   | {
-      readonly artifacts: ArtifactsTabState;
+      readonly outputs: OutputsTabState;
       readonly id: string;
-      readonly view: "artifacts";
+      readonly view: "outputs";
     }
   | {
       readonly files: FilesTabState;
@@ -154,14 +150,14 @@ export type PanelState = {
 /** The panel operations; the caller makes the id of a new tab, so the reducer stays pure. */
 export type PanelAction =
   | { readonly id: string; readonly type: "addTab" }
-  | { readonly id: string; readonly type: "clearArtifactPin" }
-  | { readonly id: string; readonly type: "clearArtifactRequest" }
-  | { readonly type: "clearArtifactRequests" }
+  | { readonly id: string; readonly type: "clearDeliverablePin" }
+  | { readonly id: string; readonly type: "clearDeliverableRequest" }
+  | { readonly type: "clearDeliverableRequests" }
   | { readonly id: string; readonly type: "close" }
   | {
-      readonly artifact: ArtifactTabState;
+      readonly deliverable: DeliverableTabState;
       readonly id: string;
-      readonly type: "openArtifact";
+      readonly type: "openDeliverable";
     }
   | {
       readonly id: string;
@@ -191,8 +187,8 @@ export type PanelAction =
     }
   | {
       readonly id: string;
-      readonly request: ArtifactRequest;
-      readonly type: "requestArtifact";
+      readonly request: DeliverableRequest;
+      readonly type: "requestDeliverable";
     }
   | {
       readonly id: string;
@@ -223,8 +219,8 @@ export type PanelAction =
 
 type FilesPanelTab = Extract<PanelTab, { readonly view: "files" }>;
 type PluginViewPanelTab = Extract<PanelTab, { readonly view: "plugin-view" }>;
-type ArtifactPanelTab = Extract<PanelTab, { readonly view: "artifact" }>;
-type ArtifactsPanelTab = Extract<PanelTab, { readonly view: "artifacts" }>;
+type DeliverablePanelTab = Extract<PanelTab, { readonly view: "deliverable" }>;
+type OutputsPanelTab = Extract<PanelTab, { readonly view: "outputs" }>;
 type SidePanelTab = Extract<PanelTab, { readonly view: "side" }>;
 type SubagentPanelTab = Extract<PanelTab, { readonly view: "subagent" }>;
 
@@ -250,8 +246,8 @@ function tabForView(id: string, view: OpenablePanelView): PanelTab {
     case "activity": {
       return { id, view };
     }
-    case "artifacts": {
-      return { artifacts: {}, id, view };
+    case "outputs": {
+      return { outputs: {}, id, view };
     }
     case "files": {
       return { files: emptyFiles(), id, view };
@@ -350,13 +346,13 @@ function targetAfterSelect(
   return current?.path === path ? current : { path };
 }
 
-/** Clear the request of every artifacts tab that is not active. */
-function keepActiveArtifactRequest(state: PanelState): PanelState {
+/** Clear the request of every outputs tab that is not active. */
+function keepActiveDeliverableRequest(state: PanelState): PanelState {
   const hasInactiveRequest = state.tabs.some(
     (tab) =>
-      tab.view === "artifacts" &&
+      tab.view === "outputs" &&
       tab.id !== state.activeId &&
-      tab.artifacts.request !== undefined
+      tab.outputs.request !== undefined
   );
 
   if (!hasInactiveRequest) {
@@ -366,10 +362,10 @@ function keepActiveArtifactRequest(state: PanelState): PanelState {
   return {
     ...state,
     tabs: state.tabs.map((tab) =>
-      tab.view === "artifacts" &&
+      tab.view === "outputs" &&
       tab.id !== state.activeId &&
-      tab.artifacts.request !== undefined
-        ? { ...tab, artifacts: {} }
+      tab.outputs.request !== undefined
+        ? { ...tab, outputs: {} }
         : tab
     ),
   };
@@ -386,7 +382,7 @@ export function panelReducer(
   state: PanelState,
   action: PanelAction
 ): PanelState {
-  return keepActiveArtifactRequest(reducePanel(state, action));
+  return keepActiveDeliverableRequest(reducePanel(state, action));
 }
 
 function reducePanel(state: PanelState, action: PanelAction): PanelState {
@@ -403,34 +399,37 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
         tabs: [...state.tabs, newTab(action.id)],
       };
     }
-    case "openArtifact": {
+    case "openDeliverable": {
       const open = state.tabs.find(
-        (tab): tab is ArtifactPanelTab =>
-          tab.view === "artifact" &&
-          tab.artifact.artifactId === action.artifact.artifactId
+        (tab): tab is DeliverablePanelTab =>
+          tab.view === "deliverable" &&
+          tab.deliverable.deliverableId === action.deliverable.deliverableId
       );
 
       if (open !== undefined) {
         return {
           ...state,
           activeId: open.id,
-          tabs: replaceTab(state.tabs, { ...open, artifact: action.artifact }),
+          tabs: replaceTab(state.tabs, {
+            ...open,
+            deliverable: action.deliverable,
+          }),
         };
       }
 
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
-          artifact: action.artifact,
+          deliverable: action.deliverable,
           id: action.id,
-          view: "artifact",
+          view: "deliverable",
         }),
       };
     }
-    case "clearArtifactPin": {
+    case "clearDeliverablePin": {
       const tab = state.tabs.find(
-        (item): item is ArtifactPanelTab =>
-          item.id === action.id && item.view === "artifact"
+        (item): item is DeliverablePanelTab =>
+          item.id === action.id && item.view === "deliverable"
       );
 
       if (tab === undefined) {
@@ -441,34 +440,33 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
         ...state,
         tabs: replaceTab(state.tabs, {
           ...tab,
-          artifact: {
-            artifactId: tab.artifact.artifactId,
-            kind: tab.artifact.kind,
-            title: tab.artifact.title,
+          deliverable: {
+            deliverableId: tab.deliverable.deliverableId,
+            kind: tab.deliverable.kind,
+            title: tab.deliverable.title,
           },
         }),
       };
     }
-    case "clearArtifactRequest": {
+    case "clearDeliverableRequest": {
       const tab = state.tabs.find(
-        (item): item is ArtifactsPanelTab =>
-          item.id === action.id && item.view === "artifacts"
+        (item): item is OutputsPanelTab =>
+          item.id === action.id && item.view === "outputs"
       );
 
-      if (tab === undefined || tab.artifacts.request === undefined) {
+      if (tab === undefined || tab.outputs.request === undefined) {
         return state;
       }
 
       return {
         ...state,
-        tabs: replaceTab(state.tabs, { ...tab, artifacts: {} }),
+        tabs: replaceTab(state.tabs, { ...tab, outputs: {} }),
       };
     }
-    case "clearArtifactRequests": {
+    case "clearDeliverableRequests": {
       if (
         !state.tabs.some(
-          (tab) =>
-            tab.view === "artifacts" && tab.artifacts.request !== undefined
+          (tab) => tab.view === "outputs" && tab.outputs.request !== undefined
         )
       ) {
         return state;
@@ -477,8 +475,8 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
       return {
         ...state,
         tabs: state.tabs.map((tab) =>
-          tab.view === "artifacts" && tab.artifacts.request !== undefined
-            ? { ...tab, artifacts: {} }
+          tab.view === "outputs" && tab.outputs.request !== undefined
+            ? { ...tab, outputs: {} }
             : tab
         ),
       };
@@ -489,9 +487,9 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
         tabs: placeTab(state.tabs, tabForView(action.id, action.view)),
       };
     }
-    case "requestArtifact": {
+    case "requestDeliverable": {
       const open = state.tabs.find(
-        (tab): tab is ArtifactsPanelTab => tab.view === "artifacts"
+        (tab): tab is OutputsPanelTab => tab.view === "outputs"
       );
 
       if (open !== undefined) {
@@ -499,7 +497,7 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
           activeId: open.id,
           tabs: replaceTab(state.tabs, {
             ...open,
-            artifacts: { request: action.request },
+            outputs: { request: action.request },
           }),
         };
       }
@@ -507,9 +505,9 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
-          artifacts: { request: action.request },
+          outputs: { request: action.request },
           id: action.id,
-          view: "artifacts",
+          view: "outputs",
         }),
       };
     }

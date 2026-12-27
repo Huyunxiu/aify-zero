@@ -4,7 +4,6 @@ import path from "node:path";
 
 import { AgentSession, createSessionAgent } from "@workspace/agent";
 import { CUSTOM_BOT_TOOL_GROUPS } from "@workspace/agent-client";
-import { ARTIFACT_HTML_SKILL_NAME } from "@workspace/agent/skill";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
@@ -38,7 +37,7 @@ describe("Capabilities global skills and MCP assignment", () => {
     await rm(tempHome, { recursive: true, force: true });
   });
 
-  test("lists host global skills and Built-in Skills with origin, roots, and override metadata", async () => {
+  test("lists host global skills with origin and roots, and no kernel artifact-html Built-in Skill", async () => {
     await writeSkillFile(
       path.join(tempHome, ".aify-studio", "skills"),
       "alpha",
@@ -46,7 +45,7 @@ describe("Capabilities global skills and MCP assignment", () => {
     );
     await writeSkillFile(
       path.join(tempHome, ".agents", "skills"),
-      ARTIFACT_HTML_SKILL_NAME,
+      "artifact-html",
       "---\nname: artifact-html\ndescription: User override.\n---\n# Override\n"
     );
 
@@ -89,23 +88,16 @@ describe("Capabilities global skills and MCP assignment", () => {
 
     const builtin = result.skills.find(
       (skill) =>
-        skill.name === ARTIFACT_HTML_SKILL_NAME &&
-        skill.origin.kind === "builtin"
+        skill.name === "artifact-html" && skill.origin.kind === "builtin"
     );
-    expect(builtin).toMatchObject({
-      name: ARTIFACT_HTML_SKILL_NAME,
-      origin: { kind: "builtin" },
-      enabled: true,
-      toggleable: false,
-      overriddenBy: { kind: "host", dir: ".agents" },
-    });
+    expect(builtin).toBeUndefined();
   });
 
-  test("clears Built-in Skill overriddenBy when the overriding global skill is disabled", async () => {
+  test("toggles a host global skill without reintroducing removed Built-in Skills", async () => {
     await writeSkillFile(
       path.join(tempHome, ".agents", "skills"),
-      ARTIFACT_HTML_SKILL_NAME,
-      "---\nname: artifact-html\ndescription: User override.\n---\n# Override\n"
+      "artifact-html",
+      "---\nname: artifact-html\ndescription: User skill.\n---\n# Body\n"
     );
 
     server = await createTestServer("aify-cap-override-", {
@@ -113,23 +105,15 @@ describe("Capabilities global skills and MCP assignment", () => {
     });
 
     const toggled = await server.client.skill.setGlobalEnabled({
-      name: ARTIFACT_HTML_SKILL_NAME,
+      name: "artifact-html",
       enabled: false,
     });
-    expect(toggled.disabledGlobalSkills).toContain(ARTIFACT_HTML_SKILL_NAME);
+    expect(toggled.disabledGlobalSkills).toContain("artifact-html");
 
     const after = await server.client.skill.listGlobal();
-    const builtinAfter = after.skills.find(
-      (skill) =>
-        skill.name === ARTIFACT_HTML_SKILL_NAME &&
-        skill.origin.kind === "builtin"
-    );
-    expect(builtinAfter).toMatchObject({
-      name: ARTIFACT_HTML_SKILL_NAME,
-      enabled: true,
-      toggleable: false,
-    });
-    expect(builtinAfter?.overriddenBy).toBeUndefined();
+    expect(
+      after.skills.some((skill) => skill.origin.kind === "builtin")
+    ).toBeFalsy();
   });
 
   test("toggles global skills idempotently and keeps disabledGlobalSkills across unrelated patches", async () => {
@@ -247,7 +231,6 @@ describe("Capabilities global skills and MCP assignment", () => {
     });
     expect(resources.skills.map((skill) => skill.name)).toStrictEqual([
       "shared",
-      ARTIFACT_HTML_SKILL_NAME,
     ]);
 
     await server.client.setting.update({
@@ -286,7 +269,6 @@ describe("Capabilities global skills and MCP assignment", () => {
     expect(
       !skillsSection.includes("**only-global**") &&
         skillsSection.includes("**shared**: Bot private shared.") &&
-        skillsSection.includes(`**${ARTIFACT_HTML_SKILL_NAME}**`) &&
         !skillsSection.includes("Bot body") &&
         !skillsSection.includes("Global body") &&
         !skillsSection.includes("Only global body")

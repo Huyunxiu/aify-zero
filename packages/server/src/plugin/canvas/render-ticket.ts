@@ -7,6 +7,21 @@ import type { PluginRenderTicketAuthority } from "./render-authority";
 
 const DEFAULT_TICKET_TTL_MS = 10 * 60 * 1000;
 
+/** Source binding for read-only static HTML Deliverable or Workspace previews. */
+export type StaticDeliverableTicketBinding =
+  | {
+      readonly kind: "deliverable";
+      readonly sessionId: string;
+      readonly revisionId: string;
+      readonly entryPath: string;
+    }
+  | {
+      readonly kind: "workspace";
+      readonly sessionId: string;
+      readonly rootPath: string;
+      readonly entryPath: string;
+    };
+
 /** Bound metadata carried by one short-lived Sandbox Proxy render ticket. */
 export interface PluginRenderTicket {
   readonly ticket: string;
@@ -25,6 +40,10 @@ export interface PluginRenderTicket {
   readonly approvedDomains: readonly string[];
   readonly serverOrigin?: string;
   readonly htmlContent?: string;
+  /** Allow bundled `react-v1` offline runtime assets and `blob:` ES modules. */
+  readonly allowBuiltinAssets?: boolean;
+  /** Read-only static HTML file preview served without SEP-1865 storage or runtime. */
+  readonly staticDeliverable?: StaticDeliverableTicketBinding;
   readonly createdAt: number;
   readonly expiresAt: number;
 }
@@ -68,9 +87,9 @@ export function sanitizeAllowedDomain(
  * - Always enforces `sandbox allow-scripts` (never `allow-same-origin`) and `default-src 'none'`.
  * - For `trust === "untrusted-content"`, forces strict zero egress (`connect-src 'none'`)
  *   and ignores declared or approved third-party domains.
- * - For `trust === "plugin"`, static `./ui/` defaults to zero egress unless declared
- *   non-local HTTPS domains are approved; dynamic `ui://` auto-allows only its own HTTPS
- *   MCP server origin plus explicitly approved non-local HTTPS domains.
+ * - Optional `ticketBaseUrl` and `builtinAssetPrefix` allow only the exact sandbox sub-paths
+ *   needed for opaque-origin `<script type="module">` / `importmap` loading of sibling assets
+ *   and bundled offline Built-in Plugin runtimes (never general host `/api/*`).
  */
 export function buildPluginViewCsp(input: {
   readonly trust: PluginViewTrust;
@@ -79,15 +98,27 @@ export function buildPluginViewCsp(input: {
   readonly serverOrigin?: string;
   readonly approvedDomains?: readonly string[];
   readonly hostOrigin?: string;
+  readonly ticketBaseUrl?: string;
+  readonly builtinAssetPrefix?: string;
+  readonly allowBlobScripts?: boolean;
 }): string {
+  const localPrefixes = [
+    ...(input.ticketBaseUrl ? [input.ticketBaseUrl] : []),
+    ...(input.builtinAssetPrefix ? [input.builtinAssetPrefix] : []),
+  ];
+  const scriptLocal =
+    localPrefixes.length > 0 ? ` ${localPrefixes.join(" ")}` : "";
+  const blobScript = input.allowBlobScripts ? " blob:" : "";
+
   if (input.trust === "untrusted-content") {
     return [
       "sandbox allow-scripts",
       "default-src 'none'",
-      "script-src 'unsafe-inline' 'self'",
-      "style-src 'unsafe-inline' 'self'",
-      "img-src data: blob: 'self'",
-      "font-src data: 'self'",
+      `script-src 'unsafe-inline' 'self'${blobScript}${scriptLocal}`,
+      `style-src 'unsafe-inline' 'self'${scriptLocal}`,
+      `img-src data: blob: 'self'${scriptLocal}`,
+      `media-src data: blob: 'self'${scriptLocal}`,
+      `font-src data: 'self'${scriptLocal}`,
       "connect-src 'none'",
       "frame-src 'none'",
       "object-src 'none'",
@@ -140,14 +171,10 @@ export function buildPluginViewCsp(input: {
     connectOrigins.size > 0
       ? `connect-src ${[...connectOrigins].join(" ")}`
       : "connect-src 'none'";
-  const imgSrc =
-    resourceOrigins.size > 0
-      ? `img-src data: blob: 'self' ${[...resourceOrigins].join(" ")}`
-      : "img-src data: blob: 'self'";
-  const fontSrc =
-    resourceOrigins.size > 0
-      ? `font-src data: 'self' ${[...resourceOrigins].join(" ")}`
-      : "font-src data: 'self'";
+  const extraRes =
+    resourceOrigins.size > 0 ? ` ${[...resourceOrigins].join(" ")}` : "";
+  const imgSrc = `img-src data: blob: 'self'${scriptLocal}${extraRes}`;
+  const fontSrc = `font-src data: 'self'${scriptLocal}${extraRes}`;
   const frameSrc =
     frameOrigins.size > 0
       ? `frame-src ${[...frameOrigins].join(" ")}`
@@ -156,8 +183,8 @@ export function buildPluginViewCsp(input: {
   return [
     "sandbox allow-scripts",
     "default-src 'none'",
-    `script-src 'unsafe-inline' 'self'${resourceOrigins.size > 0 ? ` ${[...resourceOrigins].join(" ")}` : ""}`,
-    `style-src 'unsafe-inline' 'self'${resourceOrigins.size > 0 ? ` ${[...resourceOrigins].join(" ")}` : ""}`,
+    `script-src 'unsafe-inline' 'self'${blobScript}${scriptLocal}${extraRes}`,
+    `style-src 'unsafe-inline' 'self'${scriptLocal}${extraRes}`,
     imgSrc,
     fontSrc,
     connectSrc,

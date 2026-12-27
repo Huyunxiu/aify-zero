@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 1,
+  "name": "artifacts",
+  "displayName": "Artifacts",
+  "version": "1.0.0",
+  "description": "Interactive React and HTML creative Artifacts with immutable revisions, persistent storage, and portable single-file HTML export.",
+  "skills": ["./skills/artifacts"],
+  "ui": {
+    "toolViews": [
+      {
+        "id": "artifact-preview",
+        "title": "Artifact",
+        "server": "main",
+        "tools": ["present_artifact"],
+        "entry": "ui://aify-artifacts/preview",
+        "trust": "untrusted-content",
+        "allowedTools": [
+          "artifact_get",
+          "artifact_export",
+          "storage_get",
+          "storage_set",
+          "storage_delete",
+          "storage_list"
+        ],
+        "permissions": ["clipboardWrite"]
+      }
+    ],
+    "panelTabs": [
+      {
+        "id": "workbench",
+        "title": "Artifacts",
+        "icon": "layers",
+        "server": "main",
+        "entry": "./ui/workbench.html",
+        "trust": "untrusted-content",
+        "allowedTools": [
+          "artifact_list",
+          "artifact_get",
+          "artifact_delete",
+          "artifact_export",
+          "storage_get",
+          "storage_set",
+          "storage_delete",
+          "storage_list"
+        ],
+        "permissions": ["clipboardWrite"]
+      }
+    ],
+    "pages": [
+      {
+        "id": "library",
+        "title": "Artifacts",
+        "icon": "layers",
+        "server": "main",
+        "entry": "./ui/library.html",
+        "trust": "untrusted-content",
+        "allowedTools": [
+          "artifact_list",
+          "artifact_get",
+          "artifact_export",
+          "storage_list"
+        ],
+        "permissions": ["clipboardWrite"]
+      }
+    ]
+  }
+}

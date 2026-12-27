@@ -443,7 +443,9 @@ describe("dual-view, two-severity plugin diagnostics (global and contextual)", (
         projectId: projectA!.id,
         sessionKind: "main",
       });
-    const serverA = resolvedA.mcpServers[0]!;
+    const serverA = resolvedA.mcpServers.find(
+      (s) => s.runtime?.origin !== "builtin"
+    )!;
     const realNow = Date.now;
     let fakeNow = realNow();
     Date.now = () => fakeNow;

@@ -31,11 +31,10 @@ import { Route as ShellSettingsMcpRouteImport } from "./routes/_shell/settings/m
 import { Route as ShellSettingsMemoryRouteImport } from "./routes/_shell/settings/memory"
 import { Route as ShellSettingsProviderRouteImport } from "./routes/_shell/settings/provider"
 import { Route as ShellSettingsShortcutsRouteImport } from "./routes/_shell/settings/shortcuts"
-import { Route as ArtifactsSessionIdArtifactIdRouteImport } from "./routes/artifacts/$sessionId/$artifactId"
+import { Route as OutputsSessionIdDeliverableIdRouteImport } from "./routes/outputs/$sessionId/$deliverableId"
 import { Route as ShellBotsBotIdIndexRouteImport } from "./routes/_shell/bots/$botId/index"
 import { Route as ShellPluginPagesInstallIdPageIdRouteImport } from "./routes/_shell/plugin-pages/$installId/$pageId"
 import { Route as ShellBotsBotIdSettingsIndexRouteImport } from "./routes/_shell/bots/$botId/settings/index"
-import { Route as ShellBotsBotIdSettingsArtifactsRouteImport } from "./routes/_shell/bots/$botId/settings/artifacts"
 import { Route as ShellBotsBotIdSettingsDelegationRouteImport } from "./routes/_shell/bots/$botId/settings/delegation"
 import { Route as ShellBotsBotIdSettingsGeneralRouteImport } from "./routes/_shell/bots/$botId/settings/general"
 import { Route as ShellBotsBotIdSettingsMcpRouteImport } from "./routes/_shell/bots/$botId/settings/mcp"
@@ -155,10 +154,10 @@ const ShellSettingsShortcutsRoute = ShellSettingsShortcutsRouteImport.update({
   path: "/shortcuts",
   getParentRoute: () => ShellSettingsRoute,
 } as any)
-const ArtifactsSessionIdArtifactIdRoute =
-  ArtifactsSessionIdArtifactIdRouteImport.update({
-    id: "/artifacts/$sessionId/$artifactId",
-    path: "/artifacts/$sessionId/$artifactId",
+const OutputsSessionIdDeliverableIdRoute =
+  OutputsSessionIdDeliverableIdRouteImport.update({
+    id: "/outputs/$sessionId/$deliverableId",
+    path: "/outputs/$sessionId/$deliverableId",
     getParentRoute: () => rootRouteImport,
   } as any)
 const ShellBotsBotIdIndexRoute = ShellBotsBotIdIndexRouteImport.update({
@@ -176,12 +175,6 @@ const ShellBotsBotIdSettingsIndexRoute =
   ShellBotsBotIdSettingsIndexRouteImport.update({
     id: "/settings/",
     path: "/settings/",
-    getParentRoute: () => ShellBotsBotIdRoute,
-  } as any)
-const ShellBotsBotIdSettingsArtifactsRoute =
-  ShellBotsBotIdSettingsArtifactsRouteImport.update({
-    id: "/settings/artifacts",
-    path: "/settings/artifacts",
     getParentRoute: () => ShellBotsBotIdRoute,
   } as any)
 const ShellBotsBotIdSettingsDelegationRoute =
@@ -245,14 +238,13 @@ export interface FileRoutesByFullPath {
   "/settings/memory": typeof ShellSettingsMemoryRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
   "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
-  "/artifacts/$sessionId/$artifactId": typeof ArtifactsSessionIdArtifactIdRoute
+  "/outputs/$sessionId/$deliverableId": typeof OutputsSessionIdDeliverableIdRoute
   "/automations/": typeof ShellAutomationsIndexRoute
   "/capabilities/": typeof ShellCapabilitiesIndexRoute
   "/sessions/": typeof ShellSessionsIndexRoute
   "/settings/": typeof ShellSettingsIndexRoute
   "/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/bots/$botId/": typeof ShellBotsBotIdIndexRoute
-  "/bots/$botId/settings/artifacts": typeof ShellBotsBotIdSettingsArtifactsRoute
   "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
@@ -276,14 +268,13 @@ export interface FileRoutesByTo {
   "/settings/memory": typeof ShellSettingsMemoryRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
   "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
-  "/artifacts/$sessionId/$artifactId": typeof ArtifactsSessionIdArtifactIdRoute
+  "/outputs/$sessionId/$deliverableId": typeof OutputsSessionIdDeliverableIdRoute
   "/automations": typeof ShellAutomationsIndexRoute
   "/capabilities": typeof ShellCapabilitiesIndexRoute
   "/sessions": typeof ShellSessionsIndexRoute
   "/settings": typeof ShellSettingsIndexRoute
   "/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/bots/$botId": typeof ShellBotsBotIdIndexRoute
-  "/bots/$botId/settings/artifacts": typeof ShellBotsBotIdSettingsArtifactsRoute
   "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
@@ -313,14 +304,13 @@ export interface FileRoutesById {
   "/_shell/settings/memory": typeof ShellSettingsMemoryRoute
   "/_shell/settings/provider": typeof ShellSettingsProviderRoute
   "/_shell/settings/shortcuts": typeof ShellSettingsShortcutsRoute
-  "/artifacts/$sessionId/$artifactId": typeof ArtifactsSessionIdArtifactIdRoute
+  "/outputs/$sessionId/$deliverableId": typeof OutputsSessionIdDeliverableIdRoute
   "/_shell/automations/": typeof ShellAutomationsIndexRoute
   "/_shell/capabilities/": typeof ShellCapabilitiesIndexRoute
   "/_shell/sessions/": typeof ShellSessionsIndexRoute
   "/_shell/settings/": typeof ShellSettingsIndexRoute
   "/_shell/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/_shell/bots/$botId/": typeof ShellBotsBotIdIndexRoute
-  "/_shell/bots/$botId/settings/artifacts": typeof ShellBotsBotIdSettingsArtifactsRoute
   "/_shell/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/_shell/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/_shell/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
@@ -350,14 +340,13 @@ export interface FileRouteTypes {
     | "/settings/memory"
     | "/settings/provider"
     | "/settings/shortcuts"
-    | "/artifacts/$sessionId/$artifactId"
+    | "/outputs/$sessionId/$deliverableId"
     | "/automations/"
     | "/capabilities/"
     | "/sessions/"
     | "/settings/"
     | "/plugin-pages/$installId/$pageId"
     | "/bots/$botId/"
-    | "/bots/$botId/settings/artifacts"
     | "/bots/$botId/settings/delegation"
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
@@ -381,14 +370,13 @@ export interface FileRouteTypes {
     | "/settings/memory"
     | "/settings/provider"
     | "/settings/shortcuts"
-    | "/artifacts/$sessionId/$artifactId"
+    | "/outputs/$sessionId/$deliverableId"
     | "/automations"
     | "/capabilities"
     | "/sessions"
     | "/settings"
     | "/plugin-pages/$installId/$pageId"
     | "/bots/$botId"
-    | "/bots/$botId/settings/artifacts"
     | "/bots/$botId/settings/delegation"
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
@@ -417,14 +405,13 @@ export interface FileRouteTypes {
     | "/_shell/settings/memory"
     | "/_shell/settings/provider"
     | "/_shell/settings/shortcuts"
-    | "/artifacts/$sessionId/$artifactId"
+    | "/outputs/$sessionId/$deliverableId"
     | "/_shell/automations/"
     | "/_shell/capabilities/"
     | "/_shell/sessions/"
     | "/_shell/settings/"
     | "/_shell/plugin-pages/$installId/$pageId"
     | "/_shell/bots/$botId/"
-    | "/_shell/bots/$botId/settings/artifacts"
     | "/_shell/bots/$botId/settings/delegation"
     | "/_shell/bots/$botId/settings/general"
     | "/_shell/bots/$botId/settings/mcp"
@@ -438,7 +425,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ShellRoute: typeof ShellRouteWithChildren
-  ArtifactsSessionIdArtifactIdRoute: typeof ArtifactsSessionIdArtifactIdRoute
+  OutputsSessionIdDeliverableIdRoute: typeof OutputsSessionIdDeliverableIdRoute
 }
 
 declare module "@tanstack/react-router" {
@@ -597,11 +584,11 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellSettingsShortcutsRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
-    "/artifacts/$sessionId/$artifactId": {
-      id: "/artifacts/$sessionId/$artifactId"
-      path: "/artifacts/$sessionId/$artifactId"
-      fullPath: "/artifacts/$sessionId/$artifactId"
-      preLoaderRoute: typeof ArtifactsSessionIdArtifactIdRouteImport
+    "/outputs/$sessionId/$deliverableId": {
+      id: "/outputs/$sessionId/$deliverableId"
+      path: "/outputs/$sessionId/$deliverableId"
+      fullPath: "/outputs/$sessionId/$deliverableId"
+      preLoaderRoute: typeof OutputsSessionIdDeliverableIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     "/_shell/bots/$botId/": {
@@ -623,13 +610,6 @@ declare module "@tanstack/react-router" {
       path: "/settings"
       fullPath: "/bots/$botId/settings/"
       preLoaderRoute: typeof ShellBotsBotIdSettingsIndexRouteImport
-      parentRoute: typeof ShellBotsBotIdRoute
-    }
-    "/_shell/bots/$botId/settings/artifacts": {
-      id: "/_shell/bots/$botId/settings/artifacts"
-      path: "/settings/artifacts"
-      fullPath: "/bots/$botId/settings/artifacts"
-      preLoaderRoute: typeof ShellBotsBotIdSettingsArtifactsRouteImport
       parentRoute: typeof ShellBotsBotIdRoute
     }
     "/_shell/bots/$botId/settings/delegation": {
@@ -742,7 +722,6 @@ const ShellSettingsRouteWithChildren = ShellSettingsRoute._addFileChildren(
 
 interface ShellBotsBotIdRouteChildren {
   ShellBotsBotIdIndexRoute: typeof ShellBotsBotIdIndexRoute
-  ShellBotsBotIdSettingsArtifactsRoute: typeof ShellBotsBotIdSettingsArtifactsRoute
   ShellBotsBotIdSettingsDelegationRoute: typeof ShellBotsBotIdSettingsDelegationRoute
   ShellBotsBotIdSettingsGeneralRoute: typeof ShellBotsBotIdSettingsGeneralRoute
   ShellBotsBotIdSettingsMcpRoute: typeof ShellBotsBotIdSettingsMcpRoute
@@ -755,7 +734,6 @@ interface ShellBotsBotIdRouteChildren {
 
 const ShellBotsBotIdRouteChildren: ShellBotsBotIdRouteChildren = {
   ShellBotsBotIdIndexRoute: ShellBotsBotIdIndexRoute,
-  ShellBotsBotIdSettingsArtifactsRoute: ShellBotsBotIdSettingsArtifactsRoute,
   ShellBotsBotIdSettingsDelegationRoute: ShellBotsBotIdSettingsDelegationRoute,
   ShellBotsBotIdSettingsGeneralRoute: ShellBotsBotIdSettingsGeneralRoute,
   ShellBotsBotIdSettingsMcpRoute: ShellBotsBotIdSettingsMcpRoute,
@@ -795,7 +773,7 @@ const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ShellRoute: ShellRouteWithChildren,
-  ArtifactsSessionIdArtifactIdRoute: ArtifactsSessionIdArtifactIdRoute,
+  OutputsSessionIdDeliverableIdRoute: OutputsSessionIdDeliverableIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

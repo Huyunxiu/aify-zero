@@ -71,6 +71,37 @@ describe("fake provider", () => {
     expect(provider.requests[0]?.body).toMatchObject({ messages });
   });
 
+  test("fills {{handle}} with the newest Plugin View handle in the request", async () => {
+    const provider = await start({
+      scenario: {
+        name: "inline-view",
+        rules: [
+          { when: { stream: true }, answer: "```aify-view\n{{handle}}\n```" },
+        ],
+      },
+    });
+
+    const { text } = await post(provider.baseURL, {
+      stream: true,
+      messages: [
+        { role: "assistant", content: "Plugin View handle: v-aaaaaaaa" },
+        { role: "tool", content: "Plugin View handle: v-2b3bcabe" },
+      ],
+    });
+    const content = text
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && !line.includes("[DONE]"))
+      .map((line) => {
+        const payload = JSON.parse(line.slice(6)) as {
+          choices?: { delta?: { content?: string } }[];
+        };
+        return payload.choices?.[0]?.delta?.content ?? "";
+      })
+      .join("");
+
+    expect(content).toBe("```aify-view\nv-2b3bcabe\n```");
+  });
+
   test("answers a non-streaming request with a JSON completion", async () => {
     const provider = await start({
       scenario: { name: "title", rules: [{ answer: "假标题" }] },

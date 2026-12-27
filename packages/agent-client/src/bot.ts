@@ -25,7 +25,6 @@ export const BOT_TOOL_GROUPS = [
   "subagent",
   "bots",
   "automations",
-  "artifacts",
 ] as const;
 
 export type BotToolGroup = (typeof BOT_TOOL_GROUPS)[number];
@@ -42,7 +41,6 @@ export const CUSTOM_BOT_TOOL_GROUPS: BotToolGroups = {
   subagent: true,
   bots: false,
   automations: true,
-  artifacts: true,
 };
 
 /**
@@ -68,7 +66,6 @@ const botToolGroupsObject = z
     subagent: z.boolean(),
     bots: z.boolean(),
     automations: z.boolean(),
-    artifacts: z.boolean(),
   })
   .strict();
 
@@ -94,6 +91,7 @@ export const botToolGroupsPatchSchema = botToolGroupsObject.partial();
 export const botToolGroupsInputSchema = botToolGroupsObject.extend({
   bots: z.boolean().optional(),
   automations: z.boolean().optional(),
+  // Accept legacy stored Bot rows that carried the removed kernel artifacts flag.
   artifacts: z.boolean().optional(),
 });
 

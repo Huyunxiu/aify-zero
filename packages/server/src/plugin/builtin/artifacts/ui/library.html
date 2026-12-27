@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Artifacts Library</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ui-bg: var(--aify-bg-page, var(--background, #ffffff));
+        --ui-fg: var(--aify-text-primary, var(--foreground, #111827));
+        --ui-muted-fg: var(--aify-text-muted, var(--muted-foreground, #6b7280));
+        --ui-card: var(--aify-bg-card, var(--card, #ffffff));
+        --ui-border: var(--aify-border, var(--border, #e5e7eb));
+        --ui-accent: var(--aify-hover-wash, var(--accent, rgba(0, 0, 0, 0.06)));
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--ui-bg);
+        color: var(--ui-fg);
+        font:
+          12px/1.4 ui-sans-serif,
+          system-ui,
+          sans-serif;
+      }
+      .shell {
+        display: grid;
+        grid-template-columns: 280px 1fr;
+        height: 100%;
+      }
+      .rail {
+        display: flex;
+        flex-direction: column;
+        border-right: 1px solid var(--ui-border);
+        background: var(--ui-card);
+        min-height: 0;
+      }
+      .controls {
+        display: flex;
+        gap: 6px;
+        padding: 10px;
+        border-bottom: 1px solid var(--ui-border);
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        color: var(--ui-fg);
+        background: var(--ui-bg);
+        border: 1px solid var(--ui-border);
+        border-radius: 6px;
+        padding: 4px 8px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+      }
+      button {
+        cursor: pointer;
+        background: transparent;
+      }
+      button[data-active="true"] {
+        background: var(--ui-accent);
+        font-weight: 600;
+      }
+      .list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .row {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 8px 10px;
+        border: 1px solid var(--ui-border);
+        border-radius: 8px;
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+        background: var(--ui-bg);
+      }
+      .row:hover,
+      .row[data-active="true"] {
+        background: var(--ui-accent);
+      }
+      .meta {
+        color: var(--ui-muted-fg);
+        font-size: 11px;
+      }
+      .main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--ui-border);
+        flex-wrap: wrap;
+      }
+      .stage {
+        flex: 1;
+        min-height: 0;
+      }
+      iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: var(--ui-bg);
+        display: block;
+      }
+      pre {
+        margin: 0;
+        padding: 12px;
+        height: 100%;
+        overflow: auto;
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+      }
+      .empty {
+        padding: 32px;
+        color: var(--ui-muted-fg);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="rail">
+        <div class="controls">
+          <input id="search" placeholder="Search artifacts..." />
+          <select id="format">
+            <option value="">All</option>
+            <option value="react">React</option>
+            <option value="html">HTML</option>
+          </select>
+        </div>
+        <div class="list" id="list"><div class="empty">Loading…</div></div>
+      </aside>
+      <main class="main" id="main">
+        <div class="empty">Select an Artifact to inspect or export.</div>
+      </main>
+    </div>
+    <script>
+      (function () {
+        let nextId = 1;
+        const pending = new Map();
+        let hostContext = null;
+        let allItems = [];
+        let selected = null;
+        let mode = "preview";
+        let innerFrame = null;
+
+        const resolvePreviewHtml = (html) => {
+          if (!html) return "";
+          const meta = document.querySelector(
+            'meta[name="aify-builtin-assets"]'
+          );
+          const base =
+            meta && meta.content ? meta.content.replace(/\/+$/, "") : "";
+          return base
+            ? html.replaceAll(
+                "/api/plugin-sandbox/builtin-assets/@aify/artifacts",
+                base
+              )
+            : html;
+        };
+
+        const callTool = (name, args) =>
+          new Promise((resolve, reject) => {
+            const id = nextId++;
+            pending.set(id, { resolve, reject });
+            parent.postMessage(
+              {
+                jsonrpc: "2.0",
+                id,
+                method: "tools/call",
+                params: { name, arguments: args },
+              },
+              "*"
+            );
+          });
+        const unwrap = (res) => {
+          if (res && res.isError)
+            throw new Error(
+              (res.content && res.content[0] && res.content[0].text) ||
+                "Tool error"
+            );
+          if (res && res.structuredContent !== undefined)
+            return res.structuredContent;
+          const text =
+            res && res.content && res.content[0] && res.content[0].text;
+          return typeof text === "string" ? JSON.parse(text) : res;
+        };
+        const applyCtx = (ctx) => {
+          hostContext = ctx || hostContext;
+          if (!ctx) return;
+          document.documentElement.classList.toggle(
+            "dark",
+            ctx.theme === "dark"
+          );
+          const vars = ctx.styles && ctx.styles.variables;
+          if (vars) {
+            for (const [k, v] of Object.entries(vars)) {
+              if (k.startsWith("--") && typeof v === "string")
+                document.documentElement.style.setProperty(k, v);
+            }
+          }
+          if (innerFrame && innerFrame.contentWindow) {
+            innerFrame.contentWindow.postMessage(
+              {
+                jsonrpc: "2.0",
+                method: "ui/notifications/host-context-changed",
+                params: { hostContext: ctx },
+              },
+              "*"
+            );
+          }
+        };
+        const callHost = (method, params) =>
+          new Promise((resolve, reject) => {
+            const id = nextId++;
+            pending.set(id, { resolve, reject });
+            parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+          });
+        const download = async (out) => {
+          if (window.parent !== window) {
+            await callHost("ui/download-file", {
+              filename: out.filename,
+              mediaType: out.mediaType,
+              encoding: out.encoding,
+              content: out.content,
+            });
+            return;
+          }
+          const blob =
+            out.encoding === "base64"
+              ? new Blob(
+                  [Uint8Array.from(atob(out.content), (c) => c.charCodeAt(0))],
+                  { type: out.mediaType }
+                )
+              : new Blob([out.content], { type: out.mediaType });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = out.filename;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        };
+        const renderList = () => {
+          const q = document
+            .getElementById("search")
+            .value.trim()
+            .toLowerCase();
+          const fmt = document.getElementById("format").value;
+          const filtered = allItems.filter((item) => {
+            if (fmt && item.format !== fmt) return false;
+            if (
+              q &&
+              !item.title.toLowerCase().includes(q) &&
+              !item.key.toLowerCase().includes(q)
+            )
+              return false;
+            return true;
+          });
+          const list = document.getElementById("list");
+          if (filtered.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "empty";
+            empty.textContent = "No Artifacts found.";
+            list.replaceChildren(empty);
+            return;
+          }
+          list.replaceChildren(
+            ...filtered.map((item) => {
+              const btn = document.createElement("button");
+              btn.className = "row";
+              btn.dataset.active = String(
+                Boolean(selected && selected.id === item.id)
+              );
+              const title = document.createElement("strong");
+              title.textContent = item.title;
+              const meta = document.createElement("span");
+              meta.className = "meta";
+              meta.textContent =
+                item.key + " · v" + item.latestRevision + " · " + item.format;
+              btn.append(title, meta);
+              btn.onclick = () => openArtifact(item);
+              return btn;
+            })
+          );
+        };
+        const renderMain = () => {
+          const main = document.getElementById("main");
+          if (!selected) return;
+          const rev =
+            selected.revisions.find(
+              (r) => r.revision === selected.activeRevision
+            ) || selected.revisions.at(-1);
+          const bar = document.createElement("div");
+          bar.className = "bar";
+          const left = document.createElement("div");
+          left.style.cssText =
+            "display:flex;align-items:center;gap:6px;flex-wrap:wrap";
+          const label = document.createElement("strong");
+          label.textContent = selected.title;
+          left.append(label);
+          for (const r of selected.revisions) {
+            const b = document.createElement("button");
+            b.textContent = "v" + r.revision;
+            b.dataset.active = String(r.revision === selected.activeRevision);
+            b.onclick = () =>
+              openArtifact(
+                { key: selected.key, sessionId: selected.sessionId },
+                r.revision
+              );
+            left.append(b);
+          }
+          const right = document.createElement("div");
+          right.style.cssText = "display:flex;align-items:center;gap:4px";
+          const pBtn = document.createElement("button");
+          pBtn.textContent = "Preview";
+          pBtn.dataset.active = String(mode === "preview");
+          pBtn.onclick = () => {
+            mode = "preview";
+            renderMain();
+          };
+          const sBtn = document.createElement("button");
+          sBtn.textContent = "Source";
+          sBtn.dataset.active = String(mode === "source");
+          sBtn.onclick = () => {
+            mode = "source";
+            renderMain();
+          };
+          const hasStorage =
+            rev &&
+            Array.isArray(rev.capabilities) &&
+            rev.capabilities.includes("storage");
+          const chkWrap = document.createElement("label");
+          chkWrap.style.cssText =
+            "display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ui-muted-fg)";
+          const chk = document.createElement("input");
+          chk.type = "checkbox";
+          chkWrap.append(chk, document.createTextNode("Include data"));
+          chkWrap.hidden = !hasStorage;
+          const expHtml = document.createElement("button");
+          expHtml.textContent = "Export .html";
+          expHtml.onclick = async () => {
+            await download(
+              unwrap(
+                await callTool("artifact_export", {
+                  key: selected.key,
+                  sessionId: selected.sessionId,
+                  revision: selected.activeRevision,
+                  mode: "portable-html",
+                  includeStorage: hasStorage && chk.checked,
+                  themeVariables:
+                    (hostContext &&
+                      hostContext.styles &&
+                      hostContext.styles.variables) ||
+                    {},
+                })
+              )
+            );
+          };
+          const expRaw = document.createElement("button");
+          expRaw.textContent = "Raw";
+          expRaw.onclick = async () => {
+            await download(
+              unwrap(
+                await callTool("artifact_export", {
+                  key: selected.key,
+                  sessionId: selected.sessionId,
+                  revision: selected.activeRevision,
+                  mode: "raw-source",
+                })
+              )
+            );
+          };
+          right.append(pBtn, sBtn, chkWrap, expHtml, expRaw);
+          bar.append(left, right);
+          const stage = document.createElement("div");
+          stage.className = "stage";
+          if (mode === "source") {
+            innerFrame = null;
+            const pre = document.createElement("pre");
+            const entry =
+              (selected.files || []).find(
+                (f) => f.path === (rev && rev.entryPath)
+              ) || (selected.files || [])[0];
+            pre.textContent = entry ? entry.content : "";
+            stage.append(pre);
+          } else {
+            const iframe = document.createElement("iframe");
+            iframe.setAttribute("sandbox", "allow-scripts");
+            iframe.title = selected.title;
+            iframe.srcdoc = resolvePreviewHtml(selected.previewHtml || "");
+            innerFrame = iframe;
+            stage.append(iframe);
+          }
+          main.replaceChildren(bar, stage);
+        };
+        const openArtifact = async (item, revision) => {
+          selected = unwrap(
+            await callTool("artifact_get", {
+              key: item.key,
+              sessionId: item.sessionId,
+              ...(revision ? { revision } : {}),
+              includeHtml: true,
+            })
+          );
+          renderList();
+          renderMain();
+        };
+        const load = async () => {
+          const res = unwrap(await callTool("artifact_list", { scope: "all" }));
+          allItems = res.items || [];
+          renderList();
+        };
+        document.getElementById("search").oninput = renderList;
+        document.getElementById("format").onchange = renderList;
+        window.addEventListener("message", (event) => {
+          const msg = event.data;
+          if (!msg || typeof msg !== "object") return;
+          if (innerFrame && event.source === innerFrame.contentWindow) {
+            if (msg.method === "ui/initialize") {
+              innerFrame.contentWindow.postMessage(
+                {
+                  jsonrpc: "2.0",
+                  id: msg.id,
+                  result: { protocolVersion: "2026-01-26", hostContext },
+                },
+                "*"
+              );
+              return;
+            }
+            if (msg.method === "ui/notifications/size-changed") {
+              parent.postMessage(msg, "*");
+              return;
+            }
+            return;
+          }
+          if (msg.id !== undefined && pending.has(msg.id)) {
+            const waiter = pending.get(msg.id);
+            pending.delete(msg.id);
+            if (msg.error)
+              waiter.reject(new Error(msg.error.message || "Bridge error"));
+            else waiter.resolve(msg.result);
+            return;
+          }
+          if (msg.method === "ui/notifications/host-context-changed")
+            applyCtx(msg.params && msg.params.hostContext);
+        });
+        const initId = nextId++;
+        pending.set(initId, {
+          resolve: (res) => {
+            applyCtx(res && res.hostContext);
+            parent.postMessage(
+              {
+                jsonrpc: "2.0",
+                method: "ui/notifications/initialized",
+                params: {},
+              },
+              "*"
+            );
+            load();
+          },
+          reject: () => {},
+        });
+        parent.postMessage(
+          {
+            jsonrpc: "2.0",
+            id: initId,
+            method: "ui/initialize",
+            params: { protocolVersion: "2026-01-26" },
+          },
+          "*"
+        );
+      })();
+    </script>
+  </body>
+</html>

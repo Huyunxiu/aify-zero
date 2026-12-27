@@ -275,11 +275,14 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     });
 
     const list = await server.client.plugin.list();
+    const externalItems = list.items.filter(
+      (i) => i.record.installMode !== "builtin"
+    );
     const pluginDataDir = server.runtime.paths.getPluginDataDir(
       linkedNative.record.installId
     );
     expect({
-      count: list.items.length,
+      count: externalItems.length,
       formats: [
         linkedNative.record.format,
         linkedAgent.record.format,
@@ -328,7 +331,10 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
 
     expect(
       mcpLog
-        .filter((entry) => entry.event === "connect")
+        .filter(
+          (entry) =>
+            entry.event === "connect" && !entry.server.id.startsWith("builtin:")
+        )
         .map((entry) => ({
           id: entry.server.id,
           name: entry.server.name,
@@ -446,9 +452,12 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     const [nextServer] = server.runtime.pluginService.getActiveMcpServers();
     const lease2 = await server.runtime.mcpHost.manager.acquire(nextServer!);
     lease2.release();
-    const latestTransport = mcpLog.at(-1)?.server.transport;
+    const externalMcpLog = mcpLog.filter(
+      (e) => !e.server.id.startsWith("builtin:")
+    );
+    const latestTransport = externalMcpLog.at(-1)?.server.transport;
     expect({
-      connectCount: mcpLog.filter((e) => e.event === "connect").length,
+      connectCount: externalMcpLog.filter((e) => e.event === "connect").length,
       latestArgs: latestTransport?.type === "stdio" ? latestTransport.args : [],
     }).toStrictEqual({
       connectCount: 2,
@@ -590,7 +599,9 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     expect({
       deleted: uninstalled.deleted,
       dataStillExists: existsSync(dataFile),
-      remainingCount: remaining.items.length,
+      remainingCount: remaining.items.filter(
+        (i) => i.record.installMode !== "builtin"
+      ).length,
     }).toStrictEqual({
       deleted: true,
       dataStillExists: true,
@@ -772,7 +783,9 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     expect({
       before: beforeUninstall !== undefined,
       after: afterUninstall !== undefined,
-      remaining: remaining.items.length,
+      remaining: remaining.items.filter(
+        (i) => i.record.installMode !== "builtin"
+      ).length,
     }).toStrictEqual({ before: true, after: false, remaining: 0 });
   });
 

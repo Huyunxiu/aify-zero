@@ -2,12 +2,12 @@
   "name": "artifact-workbench",
   "models": ["fake-fast"],
   "rules": [
-    { "when": { "stream": false }, "answer": "Artifact workbench" },
+    { "when": { "stream": false }, "answer": "Outputs workbench" },
     {
       "when": { "stream": true },
       "toolCall": {
-        "id": "call_artifact_gallery",
-        "name": "present-artifact",
+        "id": "call_deliverable_gallery",
+        "name": "present-deliverable",
         "args": {
           "key": "e2e-gallery",
           "title": "E2E Gallery",
@@ -18,8 +18,8 @@
     {
       "when": { "stream": true },
       "toolCall": {
-        "id": "call_artifact_v1",
-        "name": "present-artifact",
+        "id": "call_deliverable_v1",
+        "name": "present-deliverable",
         "args": {
           "key": "e2e-report",
           "title": "E2E Report",
@@ -27,7 +27,7 @@
         }
       }
     },
-    { "when": { "stream": true }, "answer": "First artifact is ready." },
+    { "when": { "stream": true }, "answer": "First output is ready." },
     {
       "when": { "stream": true },
       "toolCall": {
@@ -44,8 +44,8 @@
     {
       "when": { "stream": true },
       "toolCall": {
-        "id": "call_artifact_v2",
-        "name": "present-artifact",
+        "id": "call_deliverable_v2",
+        "name": "present-deliverable",
         "args": {
           "key": "e2e-report",
           "title": "E2E Report",
@@ -54,6 +54,6 @@
         }
       }
     },
-    { "when": { "stream": true }, "answer": "Second artifact is ready." }
+    { "when": { "stream": true }, "answer": "Second output is ready." }
   ]
 }

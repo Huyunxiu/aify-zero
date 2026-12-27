@@ -7,7 +7,7 @@ import { frameText } from "@workspace/shared/ws-frame";
  * 不认识调用、响应、超时这些概念，需要它们的东西应该走 `/api/rpc`。
  */
 import {
-  ARTIFACTS_CHANGED_MESSAGE_TYPE,
+  DELIVERABLES_CHANGED_MESSAGE_TYPE,
   BOTS_CHANGED_MESSAGE_TYPE,
   encodeChannelMessage,
   ERROR_MESSAGE_TYPE,
@@ -22,7 +22,7 @@ import {
   WORLD_MESSAGE_TYPE,
 } from "@workspace/shared/ws-protocol";
 import type {
-  ArtifactsChangedData,
+  DeliverablesChangedData,
   BotsChangedData,
   ChannelMessage,
   WorkspaceTrustNoticeData,
@@ -42,7 +42,8 @@ export interface BroadcastChannel<T> {
 }
 
 export type BotsChangedChannel = BroadcastChannel<BotsChangedData>;
-export type ArtifactsChangedChannel = BroadcastChannel<ArtifactsChangedData>;
+export type DeliverablesChangedChannel =
+  BroadcastChannel<DeliverablesChangedData>;
 export type WorkspaceTrustNoticeChannel =
   BroadcastChannel<WorkspaceTrustNoticeData>;
 
@@ -73,9 +74,12 @@ function createBroadcastChannel<T>(eventType: string): BroadcastChannel<T> {
 export const createBotsChangedChannel = (): BotsChangedChannel =>
   createBroadcastChannel<BotsChangedData>(BOTS_CHANGED_MESSAGE_TYPE);
 
-/** Create the Artifact change broadcast registry a runtime owns. */
-export const createArtifactsChangedChannel = (): ArtifactsChangedChannel =>
-  createBroadcastChannel<ArtifactsChangedData>(ARTIFACTS_CHANGED_MESSAGE_TYPE);
+/** Create the Deliverable change broadcast registry a runtime owns. */
+export const createDeliverablesChangedChannel =
+  (): DeliverablesChangedChannel =>
+    createBroadcastChannel<DeliverablesChangedData>(
+      DELIVERABLES_CHANGED_MESSAGE_TYPE
+    );
 
 /** Create the Workspace Trust safe-mode notice broadcast registry a runtime owns. */
 export const createWorkspaceTrustNoticeChannel =
@@ -116,7 +120,7 @@ export const upgradeChannel = (
   websocket: WebSocket,
   outboxChannels: OutboxChannels,
   botsChanged: BotsChangedChannel,
-  artifactsChanged?: ArtifactsChangedChannel,
+  deliverablesChanged?: DeliverablesChangedChannel,
   workspaceTrustNotices?: WorkspaceTrustNoticeChannel
 ): void => {
   /** 这条连接退出时取消订阅；没订阅过就是空的。 */
@@ -132,13 +136,13 @@ export const upgradeChannel = (
     );
   });
 
-  const unsubscribeArtifacts = artifactsChanged?.add((data) => {
+  const unsubscribeDeliverables = deliverablesChanged?.add((data) => {
     if (websocket.readyState !== WEBSOCKET_OPEN) {
       return;
     }
 
     websocket.send(
-      encodeChannelMessage({ data, type: ARTIFACTS_CHANGED_MESSAGE_TYPE })
+      encodeChannelMessage({ data, type: DELIVERABLES_CHANGED_MESSAGE_TYPE })
     );
   });
 
@@ -159,7 +163,7 @@ export const upgradeChannel = (
     unsubscribe?.();
     unsubscribe = undefined;
     unsubscribeBots();
-    unsubscribeArtifacts?.();
+    unsubscribeDeliverables?.();
     unsubscribeTrustNotices?.();
   });
 

@@ -254,7 +254,7 @@ describe("the session Context Breakdown API", () => {
       "Prefer small files. ".repeat(12)
     );
 
-    // One Bot skill plus Built-in Skills (such as artifact-html) so the
+    // One Bot skill plus Built-in Plugin Skills (such as artifacts) so the
     // Available Skills index and the load-skill call have real entries to name.
     const skillDir = path.join(
       server.runtime.paths.getBotSkillsDir(bot.id),
@@ -348,7 +348,7 @@ describe("the session Context Breakdown API", () => {
         "messages",
       ],
       contextFiles: 2,
-      indexCount: 2,
+      indexCount: 1,
       loadedSkill: expect.objectContaining({ count: 1, name: "alpha" }),
       messageToolCalls: undefined,
     });

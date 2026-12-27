@@ -722,7 +722,7 @@ export const everyStepParts = (): StepPart[] => [
     }
   ),
   finishedToolPart(
-    "present-artifact",
+    "present-deliverable",
     {
       key: "story-preview",
       title: "Story Preview",
@@ -731,14 +731,14 @@ export const everyStepParts = (): StepPart[] => [
     {
       code: "ok",
       output:
-        'Presented artifact "story-preview" (v1, html, 1 file(s), 1.2 KB).',
+        'Presented deliverable "story-preview" (v1, document, 1 file(s), 1.2 KB).',
       metadata: {
-        artifact: {
-          artifactId: "art-fixture-1",
+        deliverable: {
+          deliverableId: "dlv-fixture-1",
           key: "story-preview",
           revisionNumber: 1,
           title: "Story Preview",
-          kind: "html",
+          kind: "document",
         },
       },
     }

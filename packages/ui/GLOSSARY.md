@@ -121,29 +121,36 @@ The row above the Composer that says what the session runs behind itself. A chip
 units of its kind in a popover, and the row's action opens the `Activity View`.
 _Avoid_: Activity bar, status bar, jobs bar
 
-**Artifacts View**:
-A view in the session panel that lists a session's **Artifacts** newest first. Clicking a row opens
-that **Artifact** in an **Artifact Detail Tab**.
-_Avoid_: Deliverables panel, preview workbench, canvas
+**Outputs View**:
+A view in the session panel that lists a session's kernel **Deliverables** newest first. Clicking
+a row opens that **Deliverable** in an **Output Detail Tab**. This surface stays enabled even
+when `@aify/artifacts` is disabled.
+_Avoid_: Artifacts panel, preview workbench, canvas
 
-**Artifact Detail Tab**:
-A session panel tab beside the **Artifacts View** that shows one **Artifact**. It switches between
-**Artifact Revisions**, renders their previews, and offers actions to export, restore, archive, or
-delete the Artifact.
+**Output Detail Tab**:
+A session panel tab beside the **Outputs View** that shows one **Deliverable**. It switches between
+Deliverable revisions, dispatches read-only previews through the **Viewer Registry**, and offers
+actions to download, restore, archive, or delete the Deliverable.
 _Avoid_: Artifact detail view, artifact preview tab
 
-**Artifact Strip**:
-The compact row of **Artifact** cards at the bottom of an assistant turn that presented or updated
-one or more **Artifacts**. Clicking a card selects that **Artifact** in the **Artifacts View**;
-clicking its row opens the **Artifact Detail Tab**.
-_Avoid_: Output bar, deliverables strip, attachment bar
+**Output Strip**:
+The compact row of **Deliverable** cards at the bottom of an assistant turn that presented or
+updated one or more **Deliverables**. Clicking a card selects that **Deliverable** in the
+**Outputs View**; clicking its row opens the **Output Detail Tab**.
+_Avoid_: Artifact bar, attachment bar
 
-**Artifact Page**:
-A standalone full-viewport screen at `/artifacts/$sessionId/$artifactId` that displays one
-**Artifact** and its **Artifact Revisions** outside the sidebar shell and without mounting a
+**Output Page**:
+A standalone full-viewport screen at `/outputs/$sessionId/$deliverableId` that displays one
+**Deliverable** and its revisions outside the sidebar shell and without mounting a
 **Session Host**. Opening it from a browser launches a new tab; opening it from the desktop shell
 navigates the current window to full screen.
 _Avoid_: Fullscreen canvas, standalone preview, artifact popup
+
+**Viewer Registry**:
+The shared extension and MIME type dispatcher used by both **Outputs View** and `Files View` to
+select a built-in read-only previewer (image/gallery, audio, video, PDF, Markdown, CSV/TSV table,
+read-only static HTML via **Sandbox Proxy**, code, or fallback file card).
+_Avoid_: Kind switch, preview map
 
 **Block**:
 One segment of the interface, made of components, that owns the code computing its own

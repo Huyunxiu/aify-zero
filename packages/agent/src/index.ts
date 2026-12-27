@@ -2,7 +2,7 @@ export * from "./agents";
 export * from "./agent-context";
 export * from "./agent-factory";
 export * from "./agent-session";
-export * from "./artifacts";
+export * from "./deliverables";
 export * from "./compaction";
 export * from "./context-breakdown";
 export * from "./context-files";

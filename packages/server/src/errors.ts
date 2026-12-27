@@ -239,21 +239,21 @@ export const ErrorMap = {
     message: "The response would exceed the size limit.",
     data: z.object({ path: z.string(), limit: z.number() }),
   },
-  ARTIFACT_NOT_FOUND: {
+  DELIVERABLE_NOT_FOUND: {
     status: 404,
-    message: "The requested Artifact was not found.",
-    data: z.object({ artifactId: z.string() }),
+    message: "The requested Deliverable was not found.",
+    data: z.object({ deliverableId: z.string() }),
   },
-  ARTIFACT_REVISION_NOT_FOUND: {
+  DELIVERABLE_REVISION_NOT_FOUND: {
     status: 404,
-    message: "The requested Artifact Revision was not found.",
-    data: z.object({ artifactId: z.string(), revisionId: z.string() }),
+    message: "The requested Deliverable revision was not found.",
+    data: z.object({ deliverableId: z.string(), revisionId: z.string() }),
   },
-  ARTIFACT_RESTORE_NO_TARGET: {
+  DELIVERABLE_RESTORE_NO_TARGET: {
     status: 400,
     message:
-      "This Artifact Revision has no original workspace path. Specify a target path to restore it.",
-    data: z.object({ artifactId: z.string(), revisionId: z.string() }),
+      "This Deliverable revision has no original workspace path. Specify a target path to restore it.",
+    data: z.object({ deliverableId: z.string(), revisionId: z.string() }),
   },
   PLUGIN_NOT_FOUND: {
     status: 404,

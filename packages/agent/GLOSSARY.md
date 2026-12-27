@@ -163,11 +163,11 @@ owns it, and the source keeps its own record. After the fork, neither session ch
 other.
 _Avoid_: 分支、副本、克隆
 
-**Fork Artifact Reference (分叉产物引用)**:
-The mapping from one ancestral Artifact id to the Artifact that a Fork copied it to. A Fork
-records one for every Artifact id it can inherit, and a reader of an inherited turn resolves
-the source id through it, so the reader opens the Fork's Artifact and revision. It holds no
-bytes and is not an Artifact Revision.
+**Fork Deliverable Reference (分叉交付物引用)**:
+The mapping from one ancestral Deliverable id to the Deliverable that a Fork copied it to. A Fork
+records one for every Deliverable id it can inherit, and a reader of an inherited turn resolves
+the source id through it, so the reader opens the Fork's Deliverable and revision. It holds no
+bytes and is not a Deliverable Revision.
 _Avoid_: alias、ID 映射、reference map
 
 **Run (运行)**:
@@ -497,19 +497,22 @@ orientation. A region is what a caller asks for; a crop box is what the read did
 _Avoid_: 矩形、rect、bounding box
 
 **Artifact (产物)**:
-A versioned deliverable that an Assistant presents in a session for the Operator to inspect or
-export. It holds a stable `key` within its session and consists of one file or a bundle of files.
-It is not an Asset (a mutable owner file) or an Attachment (an immutable read record).
-_Avoid_: 成果、成品、交付物、deliverable、output
+An interactive creative canvas item (such as a React app or interactive HTML page) owned by
+`@aify/artifacts` or a swappable third-party Artifact **Plugin** on the shared **Plugin View**
+platform. It holds a stable `key` within its session and is distinct from always-on kernel
+**Deliverables** (`Outputs`).
+_Avoid_: 交付物、deliverable、output、static file
 
 **Artifact Revision (产物版本)**:
-One numbered immutable snapshot (`v1`, `v2`, …) of an **Artifact**, identified by the content
-digests of its files and optionally recording the workspace path it came from. A later
-presentation with the same `key` appends the next revision without changing earlier ones.
+One numbered immutable snapshot (`v1`, `v2`, …) of an interactive **Artifact**, identified by its
+content digests, format, and runtime version (such as `react-v1`). A later presentation with the
+same `key` appends the next revision without changing earlier ones.
 _Avoid_: 快照、版本副本、snapshot
 
 **Deliverable (交付物)**:
-An always-on kernel output file or file bundle produced during a session (such as a CSV table,
-PDF, image, audio, video, code file, or read-only static HTML report) so the Operator always sees
-generated files when disabling interactive **Built-in Plugins**.
-_Avoid_: 交互产物, Interactive Artifact, 插件视图
+An always-on kernel output file or file bundle produced during a session (UI label: `Outputs`).
+Each Deliverable belongs to one of 9 stable OS categories (`image`, `audio`, `video`, `document`,
+`spreadsheet`, `presentation`, `code`, `bundle`, `file`), while read-only previewers dispatch by
+file extension and MIME type. Operators always see Deliverables even when disabling interactive
+**Built-in Plugins**.
+_Avoid_: 交互产物、Interactive Artifact、插件视图

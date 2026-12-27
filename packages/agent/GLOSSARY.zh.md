@@ -141,10 +141,10 @@ _Avoid_: 操作、点击、用户事件
 记录。分叉之后，两条会话互不改变对方。
 _Avoid_: 分支、副本、克隆
 
-**分叉产物引用 (Fork Artifact Reference)**:
-从某个祖先 **Artifact** 的 id 到 **Fork** 复制出的 **Artifact** 的 id 的映射。Fork 为每个
-可继承的 **Artifact** id 记录一条；读取继承回合时通过它解析来源 id，从而打开 Fork 自己的
-**Artifact** 和 **Artifact Revision**。它不含字节，也不是 **Artifact Revision**。
+**分叉交付物引用 (Fork Deliverable Reference)**:
+从某个祖先 **Deliverable** 的 id 到 **Fork** 复制出的 **Deliverable** 的 id 的映射。Fork 为每个
+可继承的 **Deliverable** id 记录一条；读取继承回合时通过它解析来源 id，从而打开 Fork 自己的
+**Deliverable** 和版本。它不含字节，也不是交付物版本。
 _Avoid_: 别名、ID 映射、reference map
 
 **运行 (Run)**:
@@ -427,17 +427,19 @@ _Avoid_: 裁剪框、crop、视口
 _Avoid_: 矩形、rect、bounding box
 
 **Artifact (产物)**:
-助理在会话中向操作者正式呈现、供检视或导出的带版本交付成果。它在所属会话内拥有稳定的
-`key`，由单个文件或一组文件包构成。它不是资源（归属者按名覆盖的可变文件），也不是附件
-（一次读取留下的不可变记录）。
-_Avoid_: 成果、成品、交付物、deliverable、output
+由 `@aify/artifacts` 或可替换的第三方 Artifact **插件**在共享**插件视图**平台上提供的交互式
+创作画布条目（例如 React 应用或交互式 HTML 页面）。它在所属会话内拥有稳定的 `key`，与常驻
+内核的**交付物（Outputs）**严格区分。
+_Avoid_: 交付物、deliverable、output、静态文件
 
 **Artifact Revision (产物版本)**:
-某个 **Artifact** 的一次带编号的不可变快照（`v1`、`v2`……），由其所含文件的内容摘要标识，
-并可选记录它来自哪个工作区路径。后续用同一 `key` 再次呈现会追加下一版本，不改写旧版本。
+某个交互式 **Artifact** 的一次带编号的不可变快照（`v1`、`v2`……），由内容摘要、格式和运行时
+版本（例如 `react-v1`）标识。后续用同一 `key` 再次呈现会追加下一版本，不改写旧版本。
 _Avoid_: 快照、版本副本、snapshot
 
 **Deliverable (交付物)**:
-会话期间产出的常驻内核静态文件或文件包（如 CSV 表格、PDF、图片、音频、视频、代码文件或只读
-静态 HTML 报告），确保**操作者**在关闭交互式**内置插件**后依然能明显感知生成的文件。
-_Avoid_: 交互产物, Interactive Artifact, 插件视图
+会话期间产出的常驻内核静态文件或文件包（界面名称：`Outputs` / 产出文件）。每个交付物归入
+9 个稳定操作系统分类之一（`image`、`audio`、`video`、`document`、`spreadsheet`、
+`presentation`、`code`、`bundle`、`file`），而只读预览器按文件扩展名与 MIME 类型分发。即使
+关闭交互式**内置插件**，**操作者**依然能看到所有交付物。
+_Avoid_: 交互产物、Interactive Artifact、插件视图

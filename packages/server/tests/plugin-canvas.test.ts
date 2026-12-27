@@ -597,7 +597,7 @@ describe("Plugin Canvas browser-facing security boundaries", () => {
     }
   });
 
-  it("stores snapshots with captured authority, honors tool allowlists and removes them on session delete", () => {
+  it("stores snapshots with captured authority, honors tool allowlists and removes them on session delete", async () => {
     const registry = new BuiltInPluginRegistry();
     registry.register({
       canonicalId: "@aify/capture",
@@ -687,7 +687,81 @@ describe("Plugin Canvas browser-facing security boundaries", () => {
       againResourceUri: "ui://capture/graph",
       invalidGrants: [null, null],
     });
+    const allowedAfterRemount = await service.callViewTool({
+      sessionId: "s1",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      bindingId: ref.bindingId,
+      toolName: "read_graph",
+      args: {},
+    });
+    expect(allowedAfterRemount.ok).toBeTruthy();
     void callAuthorized;
+  });
+
+  it("keeps a captured plugin-trust view usable after a ticket is minted", async () => {
+    const registry = new BuiltInPluginRegistry();
+    registry.register({
+      canonicalId: "@aify/plugin-trust",
+      dataDir: "/tmp/plugin-trust",
+      manifest: {
+        manifestVersion: 1,
+        name: "plugin-trust",
+        version: "1.0.0",
+        ui: {
+          toolViews: [
+            {
+              id: "widget",
+              title: "Widget",
+              server: "main",
+              tools: ["open"],
+              entry: "./ui/widget.html",
+              trust: "plugin",
+            },
+          ],
+        },
+      },
+    });
+    const callAuthorizedTool = vi
+      .fn<() => Promise<{ content: { type: "text"; text: string }[] }>>()
+      .mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+    const service = createPluginCanvasService({
+      pluginService: { listLoadedRecords: () => [] },
+      builtInPlugins: registry,
+      snapshots: new PluginToolSnapshotStore(),
+      modelContext: new PluginModelContextStore(),
+      tickets: new PluginRenderTicketStore(),
+      callAuthorizedTool,
+    });
+    const ref = service.captureToolViewSnapshot({
+      sessionId: "s-trust",
+      serverCanonicalId: "@aify/plugin-trust",
+      serverKey: "main",
+      serverName: "plugin-trust",
+      toolName: "open",
+      toolInput: {},
+      redactedResult: { content: [] },
+    })!;
+    const ticket = service.createRenderTicket({
+      sessionId: "s-trust",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      snapshotId: ref.snapshotId,
+      bindingId: ref.bindingId,
+    });
+    const allowed = await service.callViewTool({
+      sessionId: "s-trust",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      bindingId: ref.bindingId,
+      toolName: "save_note",
+      args: {},
+    });
+    expect({ ticket: ticket !== null, allowed: allowed.ok }).toStrictEqual({
+      ticket: true,
+      allowed: true,
+    });
+    expect(callAuthorizedTool).toHaveBeenCalledOnce();
   });
 
   it("renders a captured MCP resource instead of the manifest's static entry", () => {

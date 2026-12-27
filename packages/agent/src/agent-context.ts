@@ -3,12 +3,12 @@ import type { Sandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 
-import type { ArtifactStorePort } from "./artifacts";
 import type {
   CompactionPolicyOverrides,
   ResolvedCompactionPolicy,
   SummarizeFn,
 } from "./compaction/types";
+import type { DeliverableStorePort } from "./deliverables";
 import type { AutomationToolsPort } from "./extensions/capabilities";
 import type { InstructionsSection } from "./extensions/types";
 import type { SteeringSignal } from "./inbox/steering";
@@ -122,9 +122,9 @@ export type AgentContextOptions = {
    * Automations from any chat. Omitted means the tools do not register.
    */
   automations?: AutomationToolsPort;
-  /** Host-owned Artifact store port for presenting and adopting deliverables. */
-  artifacts?: ArtifactStorePort;
-  /** Session id whose directory owns stored Artifact objects (`sessionId` when unset). */
+  /** Host-owned Deliverable store port for presenting static session outputs. */
+  deliverables?: DeliverableStorePort;
+  /** Session id whose directory owns stored Deliverable objects (`sessionId` when unset). */
   blobOwnerSessionId?: string;
   /** Whether this context belongs to a child Subagent session. */
   isSubagent?: boolean;
@@ -168,7 +168,7 @@ export class AgentContext {
    * Automations from any chat. Omitted means the tools do not register.
    */
   automations?: AutomationToolsPort;
-  artifacts?: ArtifactStorePort;
+  deliverables?: DeliverableStorePort;
   blobOwnerSessionId?: string;
   isSubagent?: boolean;
   sessionKind: SessionKind;
@@ -205,7 +205,7 @@ export class AgentContext {
     this.steering = options.steering;
     this.timers = options.timers;
     this.automations = options.automations;
-    this.artifacts = options.artifacts;
+    this.deliverables = options.deliverables;
     this.blobOwnerSessionId = options.blobOwnerSessionId;
     this.isSubagent = options.isSubagent;
     this.sessionKind =

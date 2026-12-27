@@ -36,6 +36,99 @@ import { useTranslation } from "react-i18next";
 import { useOptionalTheme } from "../theme-provider";
 import { buildPluginViewHostContext } from "./host-theme";
 
+const ALLOWED_DOWNLOAD_MEDIA_TYPES = [
+  "text/html",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+  "application/zip",
+  "image/svg+xml",
+] as const;
+
+const MAX_DOWNLOAD_CONTENT_CHARS = 16 * 1024 * 1024;
+const MAX_DOWNLOAD_FILENAME_LENGTH = 120;
+
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.codePointAt(i) ?? 0;
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseUiDownloadParams(raw: unknown): {
+  filename: string;
+  mediaType: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+} | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const filename = typeof obj.filename === "string" ? obj.filename.trim() : "";
+  const mediaType =
+    typeof obj.mediaType === "string" ? obj.mediaType.trim() : "";
+  const { encoding, content } = obj;
+  if (
+    !filename ||
+    filename.length > MAX_DOWNLOAD_FILENAME_LENGTH ||
+    filename.includes("/") ||
+    filename.includes("\\") ||
+    filename.includes("..") ||
+    hasControlCharacter(filename)
+  ) {
+    return null;
+  }
+  const baseMedia = mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (
+    !ALLOWED_DOWNLOAD_MEDIA_TYPES.includes(
+      baseMedia as (typeof ALLOWED_DOWNLOAD_MEDIA_TYPES)[number]
+    )
+  ) {
+    return null;
+  }
+  if (encoding !== "utf-8" && encoding !== "base64") {
+    return null;
+  }
+  if (
+    typeof content !== "string" ||
+    content.length > MAX_DOWNLOAD_CONTENT_CHARS
+  ) {
+    return null;
+  }
+  return { filename, mediaType, encoding, content };
+}
+
+function triggerHostFileDownload(file: {
+  filename: string;
+  mediaType: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+}): void {
+  const blob =
+    file.encoding === "base64"
+      ? new Blob(
+          [
+            Uint8Array.from(
+              atob(file.content),
+              (char) => char.codePointAt(0) ?? 0
+            ),
+          ],
+          { type: file.mediaType }
+        )
+      : new Blob([file.content], { type: file.mediaType });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = file.filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export interface PluginViewFrameProps {
   readonly sessionId?: string;
   readonly canonicalId: string;
@@ -105,7 +198,12 @@ export function PluginViewFrame({
   React.useLayoutEffect(() => {
     onCanActivateRef.current = onCanActivate;
   });
+  const onMountStateRef = React.useRef(onMountState);
+  React.useLayoutEffect(() => {
+    onMountStateRef.current = onMountState;
+  });
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
+  const pushedToolResultKeyRef = React.useRef<string | null>(null);
   const [renderUrl, setRenderUrl] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
@@ -114,10 +212,6 @@ export function PluginViewFrame({
     clampInlineViewHeight(initialHeight ?? 320)
   );
   const [showRaw, setShowRaw] = React.useState(false);
-  const onMountStateRef = React.useRef(onMountState);
-  React.useLayoutEffect(() => {
-    onMountStateRef.current = onMountState;
-  });
 
   const isDesktopApp = React.useMemo(
     () => typeof window !== "undefined" && isAppUrl(window.location.href),
@@ -213,21 +307,53 @@ export function PluginViewFrame({
     );
   }, [isDesktopApp, renderUrl]);
 
+  const hasFrame = renderUrl !== null;
   React.useEffect(() => {
-    // A frame is mounted only once it has a render URL. The initial effect
-    // cycle, including React's development replay, has no frame to own.
-    if (renderUrl === null) {
+    if (!hasFrame) {
       return;
     }
     onMountStateRef.current?.(true);
     return () => onMountStateRef.current?.(false);
-  }, [renderUrl]);
+  }, [hasFrame]);
+
+  const pushToolResult = React.useCallback(async () => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win || sessionId === undefined || snapshotId === undefined) {
+      return;
+    }
+    const key = `${sessionId}:${snapshotId}`;
+    if (pushedToolResultKeyRef.current === key) {
+      return;
+    }
+    pushedToolResultKeyRef.current = key;
+    try {
+      const snapshot = await client.plugin.canvas.getToolSnapshot({
+        sessionId,
+        snapshotId,
+      });
+      const currentWin = iframeRef.current?.contentWindow;
+      if (!currentWin) {
+        return;
+      }
+      currentWin.postMessage(
+        createJsonRpcNotification("ui/notifications/tool-result", {
+          toolName: snapshot.toolName,
+          toolInput: snapshot.input,
+          result: snapshot.result,
+        }),
+        "*"
+      );
+    } catch {
+      pushedToolResultKeyRef.current = null;
+    }
+  }, [sessionId, snapshotId]);
 
   React.useEffect(() => {
+    pushedToolResultKeyRef.current = null;
     if (renderUrl !== null && !isDesktopApp) {
       postHostContext();
     }
-  }, [renderUrl, isDesktopApp, postHostContext]);
+  }, [sessionId, snapshotId, renderUrl, isDesktopApp, postHostContext]);
 
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -270,6 +396,7 @@ export function PluginViewFrame({
                   hostContext,
                 })
               );
+              void pushToolResult();
               return;
             }
             case "ui/request-display-mode": {
@@ -319,6 +446,7 @@ export function PluginViewFrame({
                   ...(sessionId === undefined ? {} : { sessionId }),
                   canonicalId,
                   viewId,
+                  ...(bindingId === undefined ? {} : { bindingId }),
                   ...((params.data.server ?? serverKey)
                     ? { serverKey: params.data.server ?? serverKey }
                     : {}),
@@ -380,11 +508,7 @@ export function PluginViewFrame({
                 );
                 return;
               }
-              if (
-                isStandalonePage ||
-                !onPrefillComposer ||
-                (onCanActivateRef.current && !onCanActivateRef.current())
-              ) {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
                 reply(
                   createJsonRpcError(
                     req.id,
@@ -396,6 +520,42 @@ export function PluginViewFrame({
               }
               onPrefillComposer(text);
               reply(createJsonRpcResult(req.id, { accepted: true }));
+              return;
+            }
+            case "ui/download-file": {
+              if (!navigator.userActivation?.isActive) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "ui/download-file requires an active user gesture."
+                  )
+                );
+                return;
+              }
+              const parsed = parseUiDownloadParams(req.params);
+              if (!parsed) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.INVALID_PARAMS,
+                    "Invalid ui/download-file parameters."
+                  )
+                );
+                return;
+              }
+              try {
+                triggerHostFileDownload(parsed);
+                reply(createJsonRpcResult(req.id, { ok: true }));
+              } catch (error) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.INTERNAL_ERROR,
+                    error instanceof Error ? error.message : String(error)
+                  )
+                );
+              }
               return;
             }
             case "ui/update-model-context": {
@@ -550,6 +710,7 @@ export function PluginViewFrame({
       const rawRecord = raw as { method?: unknown; params?: unknown };
       if (rawRecord.method === "ui/notifications/initialized") {
         postHostContext();
+        void pushToolResult();
         return;
       }
       if (rawRecord.method === "ui/notifications/size-changed") {
@@ -566,6 +727,8 @@ export function PluginViewFrame({
     };
   }, [
     sessionId,
+    snapshotId,
+    bindingId,
     canonicalId,
     viewId,
     viewKey,
@@ -581,6 +744,7 @@ export function PluginViewFrame({
     onRequestDisplayMode,
     onModelContextUpdated,
     postHostContext,
+    pushToolResult,
   ]);
 
   if (showRaw && rawFallbackText !== undefined) {
