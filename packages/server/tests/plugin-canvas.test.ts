@@ -1,7 +1,8 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
+import { saveDeliverableSnapshot } from "@workspace/agent";
 import { session_table } from "@workspace/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -1397,6 +1398,12 @@ describe("ui.fileViewers runtime activation and /__file proxy", () => {
       join(workspaceRoot, "demo.slides.md"),
       "# Slide 1\n---\n# Slide 2\n"
     );
+    const outsideFile = join(
+      workspaceRoot,
+      "..",
+      `aify-outside-${Date.now()}.md`
+    );
+    await writeFile(outsideFile, "# Outside\n");
 
     const server = await createTestServer("aify-fileviewer-", {
       builtInPlugins: (registry) =>
@@ -1478,32 +1485,112 @@ describe("ui.fileViewers runtime activation and /__file proxy", () => {
 
       const frameRes = await server.app.request(minted.renderUrl);
       const csp = frameRes.headers.get("content-security-policy") ?? "";
+      const connectDirective =
+        csp
+          .split(";")
+          .map((directive) => directive.trim())
+          .find((directive) => directive.startsWith("connect-src ")) ?? null;
       const fileRes = await server.app.request(minted.fileUrl!);
+      const deliverableSessionDir =
+        server.runtime.paths.getSessionDir(sessionId);
+      await mkdir(deliverableSessionDir, { recursive: true });
+      const snapshot = await saveDeliverableSnapshot({
+        paths: ["demo.slides.md"],
+        sessionDir: deliverableSessionDir,
+        allowedRoots: [workspaceRoot, deliverableSessionDir],
+        primaryProjectDir: workspaceRoot,
+      });
+      const presented = await server.runtime.deliverableStore.present({
+        sessionId,
+        botId: "default",
+        key: "slides-deck",
+        title: "Slides Deck",
+        kind: "document",
+        files: snapshot.files,
+        entryPath: snapshot.entryPath,
+        sourcePath: snapshot.sourcePath,
+        totalBytes: snapshot.totalBytes,
+        fileCount: snapshot.fileCount,
+        blobOwnerSessionId: sessionId,
+        description: "Slides fixture",
+        turnId: "turn-fileviewer",
+        stepId: "step-fileviewer",
+        toolCallId: "tool-fileviewer",
+      });
+      const deliverableTicket =
+        await server.client.plugin.canvas.createRenderTicket({
+          sessionId,
+          canonicalId: "@aify/slides-fixture",
+          viewId: "deck",
+          fileTarget: {
+            source: "deliverable",
+            sessionId,
+            revisionId: presented.deliverable.currentRevision.id,
+            entryPath: snapshot.entryPath ?? "demo.slides.md",
+          },
+        });
+      const deliverableFileRes = await server.app.request(
+        deliverableTicket.fileUrl!
+      );
+      const noFileTicket = await server.client.plugin.canvas.createRenderTicket(
+        {
+          sessionId,
+          canonicalId: "@aify/artifacts",
+          viewId: "workbench",
+        }
+      );
+      const noFileRes = await server.app.request(
+        `/api/plugin-sandbox/render/${noFileTicket.ticket}/__file`
+      );
       const missingRes = await server.app.request(
         "/api/plugin-sandbox/render/nonexistent-ticket/__file"
       );
+      let outsideError = "";
+      try {
+        await server.client.plugin.canvas.createRenderTicket({
+          sessionId,
+          canonicalId: "@aify/slides-fixture",
+          viewId: "deck",
+          fileTarget: {
+            source: "workspace",
+            sessionId,
+            path: `../${basename(outsideFile)}`,
+          },
+        });
+      } catch (error) {
+        outsideError = error instanceof Error ? error.message : String(error);
+      }
 
       expect({
         frameStatus: frameRes.status,
-        frameHasStrictConnect: csp.includes(
-          `connect-src http://localhost/api/plugin-sandbox/render/${minted.ticket}/__file`
-        ),
+        connectDirective,
         fileStatus: fileRes.status,
         fileCors: fileRes.headers.get("access-control-allow-origin"),
         fileBody: await fileRes.text(),
+        deliverableFileStatus: deliverableFileRes.status,
+        deliverableFileBody: await deliverableFileRes.text(),
+        noFileStatus: noFileRes.status,
+        noFileBody: await noFileRes.text(),
+        rejectsOutsideRoot: outsideError.length > 0,
         missingStatus: missingRes.status,
       }).toStrictEqual({
         frameStatus: 200,
-        frameHasStrictConnect: true,
+        connectDirective: `connect-src http://localhost/api/plugin-sandbox/render/${minted.ticket}/__file`,
         fileStatus: 200,
         fileCors: "*",
         fileBody: "# Slide 1\n---\n# Slide 2\n",
+        deliverableFileStatus: 200,
+        deliverableFileBody: "# Slide 1\n---\n# Slide 2\n",
+        noFileStatus: 404,
+        noFileBody: "File viewer target unavailable",
+        rejectsOutsideRoot: true,
         missingStatus: 404,
       });
     } finally {
       await server.close();
       await rm(pluginRoot, { recursive: true, force: true });
       await rm(workspaceRoot, { recursive: true, force: true });
+      await rm(outsideFile, { force: true });
     }
   });
 });

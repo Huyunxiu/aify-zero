@@ -809,6 +809,97 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
     }
   });
 
+  test("rejects ui/ai-complete when the view does not declare aiComplete permission", async () => {
+    const rpcCalls: string[] = [];
+    vi.spyOn(link, "call").mockImplementation((path) => {
+      rpcCalls.push(path.at(-1) ?? "");
+      if (path.at(-1) === "createRenderTicket") {
+        return Promise.resolve({
+          ticket: "t-no-ai",
+          renderUrl: "/api/plugin-sandbox/render/t-no-ai",
+          trust: "untrusted-content",
+          entry: "ui://aify-artifacts/preview",
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <PluginViewFrame
+            canonicalId="@aify/artifacts"
+            displayMode="panel"
+            entry="ui://aify-artifacts/workbench"
+            permissions={["clipboardWrite"]}
+            sessionId="sess-no-ai"
+            title="Tutor"
+            trust="untrusted-content"
+            viewId="workbench"
+            viewKey="@aify/artifacts:workbench"
+          />
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+
+      const iframe = container.querySelector("iframe");
+      const postMessageSpy = vi.fn<() => void>();
+      Object.defineProperty(iframe, "contentWindow", {
+        configurable: true,
+        value: { postMessage: postMessageSpy },
+      });
+
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: iframe!.contentWindow,
+            data: {
+              jsonrpc: "2.0",
+              id: 71,
+              method: "ui/ai-complete",
+              params: { artifactKey: "tutor", prompt: "hello" },
+            },
+          })
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+
+      const reply = (
+        postMessageSpy.mock.calls.find(
+          (call) => ((call as unknown[])[0] as { id?: number })?.id === 71
+        ) as unknown[] | undefined
+      )?.[0] as { error?: { code?: number; message?: string } } | undefined;
+
+      expect({
+        code: reply?.error?.code,
+        message: reply?.error?.message,
+        dialogOpen:
+          container.querySelector('[data-part="plugin-ai-consent-dialog"]') !==
+          null,
+        requestedAiRpc: rpcCalls.some(
+          (name) => name === "getAiInfo" || name === "completeAi"
+        ),
+      }).toStrictEqual({
+        code: JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+        message:
+          "ui/ai-complete requires a session-bound view declaring aiComplete permission.",
+        dialogOpen: false,
+        requestedAiRpc: false,
+      });
+    } finally {
+      await act(() => {
+        root.unmount();
+        return Promise.resolve();
+      });
+    }
+  });
+
   test("pushes ui/notifications/file-opened once and supports Open with switching in PluginFileViewerHost", async () => {
     const rpcCalls: { path: readonly string[]; input: unknown }[] = [];
     vi.spyOn(link, "call").mockImplementation((path, input) => {

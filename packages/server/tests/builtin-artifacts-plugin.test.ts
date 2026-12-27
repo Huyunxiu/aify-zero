@@ -1116,6 +1116,7 @@ describe("@aify/artifacts Built-in Plugin", () => {
       releaseFirst = resolve;
     });
     let calls = 0;
+    const noAiViewRoot = makeTempDir("aify-no-ai-view-");
     server = await createTestServer("aify-artifacts-ai-", {
       completeCanvasAi: async ({ prompt, messages }) => {
         calls += 1;
@@ -1123,6 +1124,26 @@ describe("@aify/artifacts Built-in Plugin", () => {
           await firstGate;
         }
         return `reply:${prompt ?? messages?.at(-1)?.content ?? ""}`;
+      },
+      builtInPlugins: (registry) => {
+        registry.register({
+          canonicalId: "@aify/no-ai-fixture",
+          dataDir: noAiViewRoot,
+          manifest: {
+            manifestVersion: 1,
+            name: "no-ai-fixture",
+            version: "1.0.0",
+            ui: {
+              panelTabs: [
+                {
+                  id: "plain",
+                  title: "Plain View",
+                  entry: "ui://aify-no-ai-fixture/plain",
+                },
+              ],
+            },
+          },
+        });
       },
     });
     // Direct row insert: avoids starting a live agent stream just to bind a session id.
@@ -1160,11 +1181,11 @@ describe("@aify/artifacts Built-in Plugin", () => {
     await expect(
       server.client.plugin.canvas.completeAi({
         sessionId: "s-ai",
-        canonicalId: ARTIFACTS_CANONICAL_ID,
-        viewId: "library",
+        canonicalId: "@aify/no-ai-fixture",
+        viewId: "plain",
         params: { artifactKey: "tutor", prompt: "hi" },
       })
-    ).rejects.toThrow(/not available|permission/iu);
+    ).rejects.toThrow(/does not declare the "aiComplete" permission/iu);
 
     await expect(
       server.client.plugin.canvas.completeAi({
