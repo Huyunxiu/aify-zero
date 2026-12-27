@@ -764,6 +764,70 @@ describe("Plugin Canvas browser-facing security boundaries", () => {
     expect(callAuthorizedTool).toHaveBeenCalledOnce();
   });
 
+  it("lets a fork use a captured view and snapshot from an ancestor only", () => {
+    const registry = new BuiltInPluginRegistry();
+    registry.register({
+      canonicalId: "@aify/ancestor",
+      dataDir: "/tmp/ancestor",
+      manifest: {
+        manifestVersion: 1,
+        name: "ancestor",
+        version: "1.0.0",
+        ui: {
+          toolViews: [
+            {
+              id: "graph",
+              title: "Graph",
+              server: "main",
+              tools: ["render"],
+              entry: "ui://ancestor/graph",
+              trust: "untrusted-content",
+              allowedTools: ["read_graph"],
+            },
+          ],
+        },
+      },
+    });
+    const service = createPluginCanvasService({
+      pluginService: { listLoadedRecords: () => [] },
+      builtInPlugins: registry,
+      snapshots: new PluginToolSnapshotStore(),
+      modelContext: new PluginModelContextStore(),
+      tickets: new PluginRenderTicketStore(),
+    });
+    const ref = service.captureToolViewSnapshot({
+      sessionId: "root",
+      serverCanonicalId: "@aify/ancestor",
+      serverKey: "main",
+      serverName: "ancestor",
+      toolName: "render",
+      toolInput: {},
+      redactedResult: { content: [] },
+    })!;
+    const request = (sessionId: string, ancestorSessionIds: string[]) =>
+      service.createRenderTicket({
+        sessionId,
+        ancestorSessionIds,
+        canonicalId: ref.canonicalId,
+        viewId: ref.viewId,
+        snapshotId: ref.snapshotId,
+        bindingId: ref.bindingId,
+      });
+
+    expect({
+      childTicket: request("child", ["root"])?.canonicalId,
+      childSnapshot:
+        service.getToolSnapshot("child", ref.snapshotId, ["root"]) !== null,
+      unrelatedTicket: request("other", []),
+      unrelatedSnapshot: service.getToolSnapshot("other", ref.snapshotId, []),
+    }).toStrictEqual({
+      childTicket: ref.canonicalId,
+      childSnapshot: true,
+      unrelatedTicket: null,
+      unrelatedSnapshot: null,
+    });
+  });
+
   it("renders a captured MCP resource instead of the manifest's static entry", () => {
     const registry = new BuiltInPluginRegistry();
     registry.register({

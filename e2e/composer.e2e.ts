@@ -120,6 +120,15 @@ test("an Attachment reaches the sent Question as a data URL", async ({
 test("the stop options offer both ways to stop a reply", async ({ page }) => {
   let stack: Stack | undefined;
   let failed = false;
+  const diagnosticsFailures: number[] = [];
+  page.on("response", (response) => {
+    if (
+      response.url().includes("/api/rpc/plugin/diagnosticsContext") &&
+      response.status() >= 400
+    ) {
+      diagnosticsFailures.push(response.status());
+    }
+  });
 
   try {
     stack = await startStack({ scenario: "slow-answer" });
@@ -154,6 +163,7 @@ test("the stop options offer both ways to stop a reply", async ({ page }) => {
       page.getByRole("button", { name: "Send", exact: true })
     ).toBeVisible();
     await expect(page.getByText(ANSWER)).toHaveCount(0);
+    expect(diagnosticsFailures).toStrictEqual([]);
   } catch (error) {
     failed = true;
     throw error;
