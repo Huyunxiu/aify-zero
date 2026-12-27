@@ -337,7 +337,10 @@ export function Session({
       effectiveBotId,
       config.projectId ?? "",
     ],
-    enabled: Boolean(sessionId),
+    // A new session has an id in the address before its first message saves
+    // it. Ask for diagnostics only after the session exists; asking for the
+    // draft returns SESSION_NOT_FOUND and its global error toast blocks the UI.
+    enabled: Boolean(loadedSession),
     queryFn: async () =>
       await client.plugin.diagnosticsContext({
         ...(sessionId ? { sessionId } : {}),
