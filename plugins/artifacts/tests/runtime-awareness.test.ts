@@ -112,7 +112,29 @@ describe("Artifact runtime live awareness", () => {
       window as unknown as {
         __aifyReadAgentSnapshot: () => readonly { label: string }[];
       }
-    ).__aifyReadAgentSnapshot = () => [{ label: "Ignored snapshot" }];
+    ).__aifyReadAgentSnapshot = () => [{ label: "Snapshot card" }];
+    const scheduleContextSync = (
+      window as unknown as {
+        __aifyScheduleContextSync: () => void;
+      }
+    ).__aifyScheduleContextSync;
+    scheduleContextSync();
+    vi.advanceTimersByTime(400);
+    const snapshot = messages().at(-1);
+    if (snapshot === undefined || snapshot.id === first.id) {
+      throw new Error("The agent snapshot was not sent.");
+    }
+    (
+      window as unknown as {
+        __aifyReadAgentSnapshot: () => readonly { label: string }[];
+      }
+    ).__aifyReadAgentSnapshot = () => [{ label: "Snapshot updated" }];
+    scheduleContextSync();
+    vi.advanceTimersByTime(400);
+    const subscribed = messages().at(-1);
+    if (subscribed === undefined || subscribed.id === snapshot.id) {
+      throw new Error("The subscribed snapshot was not sent.");
+    }
     (
       window as unknown as {
         aify: { setContext: (value: unknown) => void };
@@ -143,18 +165,28 @@ describe("Artifact runtime live awareness", () => {
     expect({
       messageCount: messages().length,
       firstPayload: parsePayload(first),
+      snapshotPayload: parsePayload(snapshot),
+      subscribedPayload: parsePayload(subscribed),
       explicitPayload: parsePayload(explicit),
       retryIdChanged: retried.id !== explicit.id,
       retryTextMatches:
         retried.params?.content?.[0]?.text ===
         explicit.params?.content?.[0]?.text,
     }).toStrictEqual({
-      messageCount: 3,
+      messageCount: 5,
       firstPayload: {
         artifact: "awareness",
         visibleHeadings: ["Visible title"],
         active: ["Active tab"],
         controls: [{ label: "Name", value: "Ada" }],
+      },
+      snapshotPayload: {
+        artifact: "awareness",
+        components: [{ label: "Snapshot card" }],
+      },
+      subscribedPayload: {
+        artifact: "awareness",
+        components: [{ label: "Snapshot updated" }],
       },
       explicitPayload: {
         artifact: "awareness",

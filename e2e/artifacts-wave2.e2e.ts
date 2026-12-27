@@ -258,6 +258,64 @@ test("pins an element comment, wraps untrusted feedback, prefills without sendin
       "#1 [sent]"
     );
     await expect(userMessages).toHaveCount(1);
+
+    await page.getByLabel("Files", { exact: true }).click();
+    await page.getByRole("button", { name: "Artifacts", exact: true }).click();
+    const workbench = page
+      .locator('iframe[title="Artifacts"]:visible')
+      .first()
+      .contentFrame();
+    await workbench.getByRole("button", { name: /Pin Review/u }).click();
+    const workbenchPreview = workbench
+      .locator('iframe[title="Pin Review"]')
+      .contentFrame();
+    await expect(workbenchPreview.locator("#review-target")).toBeVisible();
+    const workbenchInput = workbench.getByPlaceholder(
+      "Describe what to change here..."
+    );
+    await expect(workbenchInput).toHaveCount(0);
+    await workbench
+      .getByRole("button", { name: "Comment", exact: true })
+      .click();
+    await expect(workbenchPreview.locator("html")).toHaveCSS(
+      "cursor",
+      "crosshair"
+    );
+    await workbenchPreview.locator("#review-target").click();
+    await expect(workbenchInput).toBeVisible();
+    await workbenchInput.fill("Workbench Enter pin");
+    await workbenchInput.press("Enter");
+    await expect(
+      workbench.getByText("#2 [open] Workbench Enter pin", { exact: true })
+    ).toBeVisible();
+    await expect(workbenchInput).toHaveCount(0);
+
+    await workbenchPreview.locator("#review-target").click();
+    await expect(workbenchInput).toBeVisible();
+    await workbenchInput.fill("Workbench button pin");
+    await workbench
+      .getByRole("button", { name: "Add pin", exact: true })
+      .click();
+    await expect(
+      workbench.getByText("#3 [open] Workbench button pin", { exact: true })
+    ).toBeVisible();
+    await expect(workbenchInput).toHaveCount(0);
+
+    await workbench
+      .getByRole("button", { name: "Send to chat (2)", exact: true })
+      .click();
+    await expect(
+      workbench.getByText("#2 [sent] Workbench Enter pin", { exact: true })
+    ).toBeVisible();
+    await expect(
+      workbench.getByText("#3 [sent] Workbench button pin", { exact: true })
+    ).toBeVisible();
+    await expect(composer).toContainText("- Pin #2: Workbench Enter pin");
+    await expect(composer).toContainText("- Pin #3: Workbench button pin");
+    const workbenchDraft = (await composer.textContent()) ?? "";
+    expect(workbenchDraft).not.toContain("- Pin #1:");
+    expect(workbenchDraft.match(/<artifact_pin_feedback>/gu)).toHaveLength(1);
+    await expect(userMessages).toHaveCount(1);
   } catch (error) {
     failed = true;
     throw error;
@@ -356,6 +414,18 @@ test("asks the trusted host for AI consent, supports deny and revoke, and then a
         ],
       }),
     });
+    const defaultModel = await page.request.post(
+      `${stack.apiUrl}/api/rpc/setting/update`,
+      {
+        headers: { Authorization: `Bearer ${stack.token}` },
+        data: {
+          json: {
+            defaultModel: { providerId: "fake", modelId: "fake-fast" },
+          },
+        },
+      }
+    );
+    expect(defaultModel.ok()).toBeTruthy();
     await createProjectAndSession(page, stack);
     await sendMessage(page, "Build AI artifact");
     const { inner } = await waitForArtifact(page, "AI Artifact is ready.");
@@ -401,6 +471,35 @@ test("asks the trusted host for AI consent, supports deny and revoke, and then a
     await expect(inner.locator("#ai-output")).toContainText(
       "Operator denied AI completion permission."
     );
+
+    await page.getByRole("link", { name: "Artifacts", exact: true }).click();
+    const library = page
+      .locator('iframe[title="Artifacts"]:visible')
+      .first()
+      .contentFrame();
+    await library.getByRole("button", { name: /AI Artifact/u }).click();
+    const libraryPreview = library
+      .locator('iframe[title="AI Artifact"]')
+      .contentFrame();
+    const standaloneError = await libraryPreview
+      .locator("body")
+      .evaluate(async () => {
+        try {
+          const target = window as unknown as {
+            aify: { ai: { complete: (input: unknown) => Promise<string> } };
+          };
+          await target.aify.ai.complete({
+            prompt: "AI completion proof prompt",
+            maxTokens: 8,
+          });
+          return "resolved";
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      });
+    expect(standaloneError).toContain(
+      "AI completions are disabled in the standalone Artifacts library."
+    );
   } catch (error) {
     failed = true;
     throw error;
@@ -436,6 +535,50 @@ test("exports the default offline HTML and renders its React counter with networ
       page,
       "Offline Counter is ready."
     );
+    const noAi = await inner.locator("body").evaluate(async () => {
+      const target = window as unknown as {
+        aify?: { ai?: unknown };
+        claude?: unknown;
+      };
+      const id = "ai-capability-probe";
+      const reply = await new Promise<unknown>((resolve) => {
+        const listener = (event: MessageEvent) => {
+          const data = event.data as { id?: string } | null;
+          if (data?.id !== id) {
+            return;
+          }
+          window.removeEventListener("message", listener);
+          resolve(event.data);
+        };
+        window.addEventListener("message", listener);
+        window.parent.postMessage(
+          {
+            jsonrpc: "2.0",
+            id,
+            method: "ui/ai-complete",
+            params: { prompt: "probe" },
+          },
+          "*"
+        );
+      });
+      return {
+        hasAi: target.aify?.ai !== undefined,
+        hasClaude: target.claude !== undefined,
+        reply,
+      };
+    });
+    expect(noAi).toStrictEqual({
+      hasAi: false,
+      hasClaude: false,
+      reply: {
+        jsonrpc: "2.0",
+        id: "ai-capability-probe",
+        error: {
+          code: -32_001,
+          message: 'Artifact does not declare the "ai" capability.',
+        },
+      },
+    });
     await inner.getByRole("button", { name: "Count: 0", exact: true }).click();
     await expect(
       inner.getByRole("button", { name: "Count: 1", exact: true })
@@ -478,6 +621,16 @@ test("exports the default offline HTML and renders its React counter with networ
     } finally {
       await offlineContext.close();
     }
+
+    await page.getByRole("link", { name: "Artifacts", exact: true }).click();
+    const library = page
+      .locator('iframe[title="Artifacts"]:visible')
+      .first()
+      .contentFrame();
+    await library.getByRole("button", { name: /Offline Counter/u }).click();
+    await expect(
+      library.locator("label").filter({ hasText: "Include data" })
+    ).toBeHidden();
   } catch (error) {
     failed = true;
     throw error;
@@ -492,6 +645,7 @@ test("switches Open with to a fixture ui.fileViewers plugin that reads /__file i
   page,
 }) => {
   let stack: Stack | undefined;
+  let fixtureInstallId = "";
   let failed = false;
 
   try {
@@ -541,6 +695,28 @@ test("switches Open with to a fixture ui.fileViewers plugin that reads /__file i
     });
     await expect(linkedDialog).toBeVisible();
     await linkedDialog.getByRole("button", { name: "Close" }).click();
+    const pluginListResponse = await page.request.post(
+      `${stack.apiUrl}/api/rpc/plugin/list`,
+      {
+        headers: { Authorization: `Bearer ${stack.token}` },
+        data: { json: {} },
+      }
+    );
+    expect(pluginListResponse.ok()).toBeTruthy();
+    const pluginList = (await pluginListResponse.json()) as {
+      json: {
+        items: {
+          record: { installId: string; canonicalId: string };
+        }[];
+      };
+    };
+    fixtureInstallId =
+      pluginList.json.items.find((item) =>
+        item.record.canonicalId.includes("file-viewer-fixture")
+      )?.record.installId ?? "";
+    if (fixtureInstallId === "") {
+      throw new Error("The linked File Viewer Fixture plugin was not listed.");
+    }
 
     const project = page.getByRole("button", {
       name: PROJECT_NAME,
@@ -642,6 +818,24 @@ test("switches Open with to a fixture ui.fileViewers plugin that reads /__file i
       .getByRole("button", { name: "Built-in", exact: true })
       .click();
     await expect(filesFrame).toHaveCount(0);
+
+    const disableResponse = await page.request.post(
+      `${stack.apiUrl}/api/rpc/plugin/setEnabled`,
+      {
+        headers: { Authorization: `Bearer ${stack.token}` },
+        data: { json: { installId: fixtureInstallId, enabled: false } },
+      }
+    );
+    expect(disableResponse.ok()).toBeTruthy();
+    await page.reload();
+    await expect(page.getByText("Slides deck is ready.")).toBeVisible();
+    await page.getByLabel("Files", { exact: true }).click();
+    await page.getByRole("button", { name: "Files", exact: true }).click();
+    await page.getByRole("treeitem", { name: /deck\.slides\.md/u }).click();
+    await expect(
+      page.locator('[data-part="file-viewer-open-with"]:visible')
+    ).toHaveCount(0);
+    await expect(page.getByText("Wave Two Deck")).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;

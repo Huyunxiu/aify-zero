@@ -900,6 +900,150 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
     }
   });
 
+  test("rejects bridge actions while the view cannot activate", async () => {
+    const rpcCalls: string[] = [];
+    vi.spyOn(link, "call").mockImplementation((path) => {
+      rpcCalls.push(path.at(-1) ?? "");
+      if (path.at(-1) === "createRenderTicket") {
+        return Promise.resolve({
+          ticket: "t-hidden",
+          renderUrl: "/api/plugin-sandbox/render/t-hidden",
+          trust: "untrusted-content",
+          entry: "ui://aify-artifacts/workbench",
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+      return Promise.resolve({});
+    });
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { hasBeenActive: true, isActive: true },
+    });
+    const prefill = vi.fn<() => void>();
+    const requestDisplayMode = vi.fn<() => void>();
+    const openWindow = vi.spyOn(window, "open").mockReturnValue(null);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <PluginViewFrame
+            canonicalId="@aify/artifacts"
+            displayMode="panel"
+            entry="ui://aify-artifacts/workbench"
+            onCanActivate={() => false}
+            onPrefillComposer={prefill}
+            onRequestDisplayMode={requestDisplayMode}
+            permissions={["clipboardWrite", "aiComplete"]}
+            sessionId="sess-hidden"
+            title="Tutor"
+            trust="untrusted-content"
+            viewId="workbench"
+            viewKey="@aify/artifacts:workbench"
+          />
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+
+      const iframe = container.querySelector("iframe");
+      const postMessageSpy = vi.fn<() => void>();
+      Object.defineProperty(iframe, "contentWindow", {
+        configurable: true,
+        value: { postMessage: postMessageSpy },
+      });
+      const requests = [
+        {
+          id: 81,
+          method: "ui/request-display-mode",
+          params: { mode: "fullscreen" },
+        },
+        {
+          id: 82,
+          method: "tools/call",
+          params: { name: "artifact_list", arguments: {} },
+        },
+        {
+          id: 83,
+          method: "ui/message",
+          params: {
+            role: "user",
+            content: [{ type: "text", text: "prefill" }],
+          },
+        },
+        {
+          id: 84,
+          method: "ui/update-model-context",
+          params: { content: [{ type: "text", text: "context" }] },
+        },
+        {
+          id: 85,
+          method: "ui/download-file",
+          params: {
+            filename: "note.txt",
+            mediaType: "text/plain",
+            encoding: "utf-8",
+            content: "hello",
+          },
+        },
+        {
+          id: 86,
+          method: "ui/open-link",
+          params: { url: "https://example.com" },
+        },
+        {
+          id: 87,
+          method: "ui/clipboard-write",
+          params: { text: "secret" },
+        },
+        {
+          id: 88,
+          method: "ui/ai-complete",
+          params: { artifactKey: "tutor", prompt: "hello" },
+        },
+      ];
+      await act(async () => {
+        for (const request of requests) {
+          window.dispatchEvent(
+            new MessageEvent("message", {
+              source: iframe!.contentWindow,
+              data: { jsonrpc: "2.0", ...request },
+            })
+          );
+        }
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+
+      const replies = postMessageSpy.mock.calls.map(
+        (call) => (call as unknown[])[0] as { error?: { code?: number } }
+      );
+      expect({
+        ids: replies.map((reply) => reply.error?.code),
+        prefillCalls: prefill.mock.calls.length,
+        displayModeCalls: requestDisplayMode.mock.calls.length,
+        openWindowCalls: openWindow.mock.calls.length,
+        aiDialogOpen:
+          container.querySelector('[data-part="plugin-ai-consent-dialog"]') !==
+          null,
+        rpcCalls: rpcCalls.filter((name) => name !== "createRenderTicket"),
+      }).toStrictEqual({
+        ids: requests.map(() => JSON_RPC_ERROR_CODES.PERMISSION_DENIED),
+        prefillCalls: 0,
+        displayModeCalls: 0,
+        openWindowCalls: 0,
+        aiDialogOpen: false,
+        rpcCalls: [],
+      });
+    } finally {
+      await act(() => {
+        root.unmount();
+        return Promise.resolve();
+      });
+    }
+  });
+
   test("pushes ui/notifications/file-opened once and supports Open with switching in PluginFileViewerHost", async () => {
     const rpcCalls: { path: readonly string[]; input: unknown }[] = [];
     vi.spyOn(link, "call").mockImplementation((path, input) => {

@@ -1546,6 +1546,7 @@ describe("ui.fileViewers runtime activation and /__file proxy", () => {
         "/api/plugin-sandbox/render/nonexistent-ticket/__file"
       );
       let outsideError = "";
+      let outsideCode = "";
       try {
         await server.client.plugin.canvas.createRenderTicket({
           sessionId,
@@ -1558,6 +1559,10 @@ describe("ui.fileViewers runtime activation and /__file proxy", () => {
           },
         });
       } catch (error) {
+        outsideCode =
+          error !== null && typeof error === "object" && "code" in error
+            ? String(error.code)
+            : "";
         outsideError = error instanceof Error ? error.message : String(error);
       }
 
@@ -1571,6 +1576,7 @@ describe("ui.fileViewers runtime activation and /__file proxy", () => {
         deliverableFileBody: await deliverableFileRes.text(),
         noFileStatus: noFileRes.status,
         noFileBody: await noFileRes.text(),
+        outsideCode,
         rejectsOutsideRoot: outsideError.length > 0,
         missingStatus: missingRes.status,
       }).toStrictEqual({
@@ -1583,6 +1589,7 @@ describe("ui.fileViewers runtime activation and /__file proxy", () => {
         deliverableFileBody: "# Slide 1\n---\n# Slide 2\n",
         noFileStatus: 404,
         noFileBody: "File viewer target unavailable",
+        outsideCode: "WORKSPACE_OUTSIDE",
         rejectsOutsideRoot: true,
         missingStatus: 404,
       });

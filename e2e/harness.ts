@@ -259,10 +259,6 @@ const seedProvider = async (input: {
     // oRPC 的 RPC 传输把入参放在 `json` 字段里；响应也包在 `json` 里。
     body: JSON.stringify({
       json: {
-        defaultModel: {
-          providerId: "fake",
-          modelId: input.models[0] ?? FAKE_MODEL_ID,
-        },
         providers: [
           {
             id: "fake",
