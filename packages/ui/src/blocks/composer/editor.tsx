@@ -29,7 +29,11 @@ import {
   PROMPT_STARTER_KIT,
   PromptMention,
 } from "../prompt-mention";
-import { PromptCommandTag, PromptSkillTag } from "../prompt-tag";
+import {
+  PromptCommandTag,
+  PromptSkillTag,
+  textToJSONContent,
+} from "../prompt-tag";
 import { useComposerRuntime } from "./composer";
 
 import "./editor.css";
@@ -46,6 +50,9 @@ export type AgentCommand = {
 };
 
 type PromptResource = AgentSkill | AgentCommand;
+
+const contentFromDraft = (doc: unknown, text: string): Content =>
+  (doc ?? textToJSONContent(text)) as Content;
 
 type SuggestionType = {
   id: string;
@@ -355,7 +362,7 @@ export const ComposerEditor = ({
         ],
       }),
     ],
-    content: (draft.getState().doc ?? draft.getState().text) as Content,
+    content: contentFromDraft(draft.getState().doc, draft.getState().text),
     onUpdate: ({ editor: currentEditor }) => {
       draft.setFromEditor({
         doc: currentEditor.getJSON(),
@@ -381,7 +388,7 @@ export const ComposerEditor = ({
         editor.commands.clearContent(true);
       },
       write: (doc: unknown, text: string) => {
-        editor.commands.setContent((doc ?? text) as Content, {
+        editor.commands.setContent(contentFromDraft(doc, text), {
           emitUpdate: true,
         });
       },
