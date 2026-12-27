@@ -330,6 +330,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         viewId,
         serverKey,
         ...(allowedTools === undefined ? {} : { allowedTools }),
+        trust,
         ...(matched?.rootPath === undefined
           ? {}
           : { rootPath: matched.rootPath }),
@@ -831,7 +832,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         canonicalId: rec!.canonicalId,
         viewId: rec!.viewId,
         serverKey: rec!.serverKey,
-        trust: "untrusted-content" as const,
+        trust: rec?.trust ?? ("untrusted-content" as const),
         ...(rec?.allowedTools === undefined
           ? {}
           : { allowedTools: rec.allowedTools }),

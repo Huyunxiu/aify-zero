@@ -698,6 +698,68 @@ describe("Plugin Canvas browser-facing security boundaries", () => {
     void callAuthorized;
   });
 
+  it("keeps a captured plugin-trust view usable after a ticket is minted", async () => {
+    const registry = new BuiltInPluginRegistry();
+    registry.register({
+      canonicalId: "@aify/plugin-trust",
+      dataDir: "/tmp/plugin-trust",
+      manifest: {
+        manifestVersion: 1,
+        name: "plugin-trust",
+        version: "1.0.0",
+        ui: {
+          toolViews: [
+            {
+              id: "widget",
+              title: "Widget",
+              server: "main",
+              tools: ["open"],
+              entry: "./ui/widget.html",
+              trust: "plugin",
+            },
+          ],
+        },
+      },
+    });
+    const callAuthorizedTool = vi
+      .fn<() => Promise<{ content: { type: "text"; text: string }[] }>>()
+      .mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+    const service = createPluginCanvasService({
+      pluginService: { listLoadedRecords: () => [] },
+      builtInPlugins: registry,
+      snapshots: new PluginToolSnapshotStore(),
+      modelContext: new PluginModelContextStore(),
+      tickets: new PluginRenderTicketStore(),
+      callAuthorizedTool,
+    });
+    const ref = service.captureToolViewSnapshot({
+      sessionId: "s-trust",
+      serverCanonicalId: "@aify/plugin-trust",
+      serverKey: "main",
+      serverName: "plugin-trust",
+      toolName: "open",
+      toolInput: {},
+      redactedResult: { content: [] },
+    })!;
+    service.createRenderTicket({
+      sessionId: "s-trust",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      snapshotId: ref.snapshotId,
+      bindingId: ref.bindingId,
+    });
+    const allowed = await service.callViewTool({
+      sessionId: "s-trust",
+      canonicalId: ref.canonicalId,
+      viewId: ref.viewId,
+      bindingId: ref.bindingId,
+      toolName: "save_note",
+      args: {},
+    });
+    expect(allowed.ok).toBeTruthy();
+    expect(callAuthorizedTool).toHaveBeenCalledOnce();
+  });
+
   it("cleans tool snapshots and bound render tickets when a session is deleted", () => {
     const registry = new BuiltInPluginRegistry();
     registry.register({

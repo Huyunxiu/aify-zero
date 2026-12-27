@@ -44,6 +44,7 @@ export class PluginToolSnapshotStore {
         readonly viewId: string;
         readonly serverKey: string;
         readonly allowedTools?: readonly string[];
+        readonly trust?: "plugin" | "untrusted-content";
         readonly rootPath?: string;
       }
     >
@@ -59,6 +60,7 @@ export class PluginToolSnapshotStore {
       readonly viewId: string;
       readonly serverKey: string;
       readonly allowedTools?: readonly string[];
+      readonly trust?: "plugin" | "untrusted-content";
       readonly rootPath?: string;
     }
   ): void {
