@@ -150,7 +150,11 @@ const resultExcerpt = (text: string, marker: string): string | null => {
 const listPlugins = async (stack: Stack): Promise<PluginOverview[]> => {
   const response = await postRpc(stack, "plugin/list", {});
   assert(response.status === 200, `plugin/list returned ${response.status}`);
-  return (payloadOf(response) as PluginListPayload).items;
+  // Built-in Plugins are always listed. This ledger proof counts local-link
+  // entries and does not depend on how many built-ins the host ships.
+  return (payloadOf(response) as PluginListPayload).items.filter(
+    (item) => !item.record.installId.startsWith("builtin:")
+  );
 };
 
 const getPlugin = async (

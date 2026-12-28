@@ -70,7 +70,9 @@ footer，不放在 subject。不要用 `git commit --no-verify`。见 `docs/agen
 
 ### PR 证据
 
-Evidence 一节必须包含 `- **Uncovered:**`，内容抄自最近一次验收报告的 `Uncovered Scope`。
+Evidence 一节必须包含 `- **Uncovered:**`，内容抄自最近一次验收报告的 `Uncovered Scope`，并标明这是
+验收当时的记录。之后跑的最终门禁放在单独的、带日期的 `Post-acceptance final gate` 小节里，
+写清它与 Uncovered 行的关系。
 
 ### 语言
 

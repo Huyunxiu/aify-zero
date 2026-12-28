@@ -64,6 +64,11 @@ jobs:
       - name: Documents name paths that exist
         run: vp run check:docs:paths --base "${{ steps.base.outputs.sha }}"
 
+      # The live verification guide can go stale as the UI moves. Keep its
+      # claim check in CI instead of relying on a local `vp run ready` pass.
+      - name: Verification guide claims are current
+        run: vp run check:verify-guide --base "${{ steps.base.outputs.sha }}"
+
       # 新加的对话框要带 Storybook 故事：套件看不见渲染出来的样子。
       - name: Every new dialog has a story
         run: vp run check:stories --base "${{ steps.base.outputs.sha }}"
