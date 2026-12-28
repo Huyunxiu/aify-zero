@@ -6,6 +6,7 @@ import type {
 } from "@workspace/agent/store";
 import type { Database } from "@workspace/db";
 import { outbox_item_table, session_table, turn_table } from "@workspace/db";
+import { OUTBOX_DELIVERY_KINDS } from "@workspace/shared/ws-protocol";
 import {
   and,
   asc,
@@ -16,6 +17,8 @@ import {
   isNull,
   lt,
   lte,
+  ne,
+  or,
 } from "drizzle-orm";
 
 import type {
@@ -35,29 +38,48 @@ export class OutboxStore implements OutboxPort, OutboxRecorder {
   }
 
   /**
-   * Record one outbox item.
+   * Record one Outbox Item for a settled non-subagent Run.
    *
-   * A second run of the same turn writes no second row. The unique index stops the
-   * conflict, and this call reads it as already recorded. The arrival time is an
-   * explicit millisecond value: the column default `unixepoch() * 1000` stops at the
-   * second, and the race margin needs the exact value.
+   * `(session_id, run_id)` is unique so duplicate writes for the same Run are
+   * idempotent while a later Run on a resumed `wait_review` turn records its
+   * own row and expires any older undelivered row for that session.
    */
   async recordOutboxItem({
+    kind,
+    runId,
     sessionId,
     turnId,
   }: OutboxRecordInput): Promise<void> {
-    await this.#db
-      .insert(outbox_item_table)
-      .values({ createdAt: new Date(), sessionId, turnId })
-      .onConflictDoNothing();
+    const now = new Date();
+    await this.#db.transaction(async (tx) => {
+      await tx
+        .update(outbox_item_table)
+        .set({ expiredAt: now })
+        .where(
+          and(
+            eq(outbox_item_table.sessionId, sessionId),
+            isNull(outbox_item_table.deliveredAt),
+            isNull(outbox_item_table.expiredAt),
+            or(
+              isNull(outbox_item_table.runId),
+              ne(outbox_item_table.runId, runId)
+            )
+          )
+        );
+
+      await tx
+        .insert(outbox_item_table)
+        .values({ createdAt: now, kind, runId, sessionId, turnId })
+        .onConflictDoNothing();
+    });
   }
   /**
-   * Take a batch of outbox items that are ready for delivery.
+   * Take a batch of Outbox Items that are ready for delivery.
    *
-   * Every condition is in the SQL, so the dispatcher does not decide a second time.
-   * The session is still `done`; a read mark moves it back to `idle`. The row is
-   * neither expired nor delivered. The arrival time passed the race margin. The row
-   * is not earlier than the subscribe time, so a new connection gets no old item.
+   * Every condition stays in SQL so the dispatcher has no second rule set: the
+   * session is not deleted, its current status still matches the row's delivery
+   * kind (one of `OUTBOX_DELIVERY_KINDS`), the row is pending, it cleared the
+   * race window, and it arrived after the desktop subscribed.
    */
   async listOutboxCandidates({
     since,
@@ -71,6 +93,7 @@ export class OutboxStore implements OutboxPort, OutboxRecorder {
     const rows = await this.#db
       .select({
         id: outbox_item_table.id,
+        kind: outbox_item_table.kind,
         sessionId: outbox_item_table.sessionId,
         turnId: outbox_item_table.turnId,
         title: session_table.title,
@@ -86,7 +109,9 @@ export class OutboxStore implements OutboxPort, OutboxRecorder {
           isNull(outbox_item_table.expiredAt),
           lte(outbox_item_table.createdAt, new Date(before)),
           gte(outbox_item_table.createdAt, new Date(since)),
-          eq(session_table.status, "done")
+          isNull(session_table.deletedAt),
+          inArray(session_table.status, [...OUTBOX_DELIVERY_KINDS]),
+          eq(session_table.status, outbox_item_table.kind)
         )
       )
       .orderBy(asc(outbox_item_table.createdAt))

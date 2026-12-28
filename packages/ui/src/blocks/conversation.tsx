@@ -264,6 +264,7 @@ export function Conversation({
     loadingOlderTurns,
     pendingMessages,
     hydrated,
+    runEnded,
     loadOlderTurns,
     loadTurnSteps,
     submit,
@@ -329,6 +330,7 @@ export function Conversation({
     covered,
     hydrated,
     ...(readMarkRefresh === undefined ? {} : { refresh: readMarkRefresh }),
+    runEnded,
     sessionId,
     status,
   });

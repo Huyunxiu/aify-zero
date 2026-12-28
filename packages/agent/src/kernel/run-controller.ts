@@ -461,6 +461,8 @@ export class RunController {
       // 交给调用方的落定回合：宿主靠它判断这一次运行说没说话。
       let endingTurn: AgentTurn<AgentToolSet> | undefined;
       let promptDenied = promptDeniedReason !== undefined;
+      let streamError: unknown;
+      let hasStreamError = false;
 
       try {
         context.controller = {
@@ -530,11 +532,11 @@ export class RunController {
           }
         }
       } catch (error) {
-        // A step reports its own ending through the turn's finish event; this
-        // covers the rest of the turn — the store writes around it in
-        // particular — which would otherwise reject unobserved and leave the
-        // reader waiting for a stream that never ends.
-        fail(error);
+        // Defer erroring the stream until `onFinish` finishes persisting the
+        // settled status and Outbox row so visible clients reacting to `run.end`
+        // do not race `markSessionRead` ahead of persistence (ADR-0020).
+        streamError = error;
+        hasStreamError = true;
       } finally {
         // 先 settle 再关流：读者读到结尾时，会话行和 activeStreamId 已经一致。
         // 这和手工压缩的收尾顺序相同，`whenFinished` 因此不会早于落定。
@@ -560,7 +562,11 @@ export class RunController {
           logger.warn("[agent] failed to settle the turn", error);
         } finally {
           this.#running = false;
-          close();
+          if (hasStreamError) {
+            fail(streamError);
+          } else {
+            close();
+          }
         }
       }
     })();

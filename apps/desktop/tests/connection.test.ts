@@ -11,6 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setDesktopLanguage } from "../src/i18n";
 import { OutboxConnection } from "../src/outbox/connection";
 
 /* oxlint-disable unicorn/prefer-event-target */
@@ -166,10 +167,11 @@ vi.mock(import("ws"), () => ({ default: ws.FakeWebSocket }));
 const DELIVERY = {
   body: "all tests pass",
   id: "outbox-1",
+  kind: "done",
   sessionId: "session-1",
   title: "Fix the build",
   turnId: "turn-1",
-};
+} as const;
 
 const notify = (items: readonly unknown[]): string =>
   JSON.stringify({ data: { items }, type: "outbox.notify" });
@@ -242,6 +244,7 @@ describe(OutboxConnection, () => {
   beforeEach(() => {
     ws.created.length = 0;
     electron.reset();
+    setDesktopLanguage("en-US");
   });
 
   afterEach(() => {
@@ -301,6 +304,182 @@ describe(OutboxConnection, () => {
 
     electron.shown[0]?.click?.();
     expect(opened).toStrictEqual(["session-1"]);
+  });
+
+  it("formats wait_review, interrupted, and error deliveries in English and Chinese", async () => {
+    create();
+    const socket = await waitForSocket(0);
+    socket.accept();
+
+    socket.receive(
+      notify([
+        {
+          body: "bash",
+          id: "ob-review",
+          kind: "wait_review",
+          reason: "approval",
+          sessionId: "s-review",
+          title: "Deploy",
+          turnId: "t-review",
+        },
+        {
+          body: "Pick target",
+          id: "ob-question",
+          kind: "wait_review",
+          reason: "questionnaire",
+          sessionId: "s-question",
+          title: "",
+          turnId: "t-question",
+        },
+        {
+          body: "",
+          id: "ob-budget",
+          kind: "interrupted",
+          reason: "budget",
+          sessionId: "s-budget",
+          title: "Refactor",
+          turnId: "t-budget",
+        },
+        {
+          body: "",
+          id: "ob-error",
+          kind: "error",
+          sessionId: "s-error",
+          title: "Nightly",
+          turnId: null,
+        },
+      ])
+    );
+
+    await vi.waitFor(() => {
+      expect(electron.shown).toHaveLength(4);
+    });
+    expect(
+      electron.shown.map(({ title, body }) => ({ title, body }))
+    ).toStrictEqual([
+      {
+        title: "Action needed · Deploy",
+        body: "Waiting for your approval to run bash.",
+      },
+      {
+        title: "Action needed · Aify Zero",
+        body: "Question: Pick target",
+      },
+      {
+        title: "Run paused · Refactor",
+        body: "Run Guard paused this run after reaching the Equivalent Tokens budget.",
+      },
+      {
+        title: "Run failed · Nightly",
+        body: "The background run stopped with an error.",
+      },
+    ]);
+
+    electron.shown.length = 0;
+    setDesktopLanguage("zh-CN");
+    socket.receive(
+      notify([
+        {
+          body: "",
+          id: "ob-loop-zh",
+          kind: "interrupted",
+          reason: "loop",
+          sessionId: "s-loop",
+          title: "修复构建",
+          turnId: "t-loop",
+        },
+        {
+          body: "Provider returned 503",
+          id: "ob-error-zh",
+          kind: "error",
+          sessionId: "s-error-zh",
+          title: "定时巡检",
+          turnId: "t-error-zh",
+        },
+      ])
+    );
+
+    await vi.waitFor(() => {
+      expect(electron.shown).toHaveLength(2);
+    });
+    expect(
+      electron.shown.map(({ title, body }) => ({ title, body }))
+    ).toStrictEqual([
+      {
+        title: "运行已暂停 · 修复构建",
+        body: "运行护栏检测到循环，已暂停本次运行。",
+      },
+      {
+        title: "运行出错 · 定时巡检",
+        body: "Provider returned 503",
+      },
+    ]);
+
+    electron.shown.length = 0;
+    setDesktopLanguage("en-US");
+    socket.receive(
+      notify([
+        {
+          body: "",
+          id: "ob-approval-empty",
+          kind: "wait_review",
+          reason: "approval",
+          sessionId: "s-1",
+          title: "Deploy",
+          turnId: "t-1",
+        },
+        {
+          body: "",
+          id: "ob-question-empty",
+          kind: "wait_review",
+          reason: "questionnaire",
+          sessionId: "s-2",
+          title: "Deploy",
+          turnId: "t-2",
+        },
+        {
+          body: "",
+          id: "ob-step-fuse",
+          kind: "interrupted",
+          reason: "step_fuse",
+          sessionId: "s-3",
+          title: "Refactor",
+          turnId: "t-3",
+        },
+        {
+          body: "",
+          id: "ob-interrupted-generic",
+          kind: "interrupted",
+          sessionId: "s-4",
+          title: "Refactor",
+          turnId: "t-4",
+        },
+      ])
+    );
+
+    await vi.waitFor(() => {
+      expect(electron.shown).toHaveLength(4);
+    });
+    expect(
+      electron.shown.map(({ title, body }) => ({ title, body }))
+    ).toStrictEqual([
+      {
+        title: "Action needed · Deploy",
+        body: "Waiting for your approval to continue.",
+      },
+      {
+        title: "Action needed · Deploy",
+        body: "Waiting for your answers to continue.",
+      },
+      {
+        title: "Run paused · Refactor",
+        body: "Run Guard paused this run at the step safety fuse.",
+      },
+      {
+        title: "Run paused · Refactor",
+        body: "Run Guard paused this run.",
+      },
+    ]);
   });
 
   it("keeps the connection alive on a frame it cannot read", async () => {

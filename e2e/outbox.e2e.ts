@@ -10,11 +10,13 @@
  * 了」正是发件箱不该弹通知的理由。这一条要的是反面——没人在看，才有通知。
  */
 import { expect, test } from "@playwright/test";
+import { findPendingApprovals } from "@workspace/agent-client";
 import type { AgentUserTurn } from "@workspace/agent-client";
 import {
   encodeChannelMessage,
   OUTBOX_ACK_MESSAGE_TYPE,
 } from "@workspace/shared/ws-protocol";
+import type { OutboxDelivery } from "@workspace/shared/ws-protocol";
 import type NodeWebSocket from "ws";
 
 import { startStack, waitFor } from "./harness";
@@ -41,6 +43,61 @@ const TITLE = "Outbox";
 
 /** 同一条只推一次；等三个扫描周期看有没有第二批。 */
 const QUIET_MS = 3000;
+
+type SubscribedOutboxContext = {
+  readonly ack: (ids: readonly string[]) => void;
+  readonly batches: OutboxDelivery[][];
+  readonly client: ReturnType<typeof rpcClient>;
+  readonly stack: Stack;
+};
+
+const withSubscribedOutbox = async (
+  scenario: string,
+  run: (ctx: SubscribedOutboxContext) => Promise<void>
+): Promise<void> => {
+  let stack: Stack | undefined;
+  let socket: NodeWebSocket | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack({ scenario });
+    const live = stack;
+    socket = await subscribe(live);
+    const liveSocket = socket;
+    const batches = collect(liveSocket);
+
+    await waitFor(
+      async () => {
+        const current = await readOutboxState(live);
+        return current.subscribed ? current : undefined;
+      },
+      "the dispatcher to see the subscriber",
+      OUTBOX_TIMEOUT_MS
+    );
+
+    await run({
+      ack: (ids) => {
+        liveSocket.send(
+          encodeChannelMessage({
+            data: { ids },
+            type: OUTBOX_ACK_MESSAGE_TYPE,
+          })
+        );
+      },
+      batches,
+      client: rpcClient(live),
+      stack: live,
+    });
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    socket?.close();
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+};
 
 /** 一条 user 回合，形状和页面发的那个一样；类型就是接口收的那个。 */
 const userTurn = (): AgentUserTurn => {
@@ -70,91 +127,174 @@ const userTurn = (): AgentUserTurn => {
 };
 
 test("Outbox: a run nobody watched → the subscriber is notified → the ack stamps the row", async () => {
-  let stack: Stack | undefined;
-  let socket: NodeWebSocket | undefined;
-  let failed = false;
+  await withSubscribedOutbox(
+    "outbox",
+    async ({ ack, batches, client, stack }) => {
+      await client.session.createSession({
+        model: { modelId: "fake-fast", providerId: "fake" },
+        sessionId: SESSION_ID,
+        turns: [userTurn()],
+      });
 
-  try {
-    stack = await startStack({ scenario: "outbox" });
-    const live = stack;
+      const [delivery] = await waitFor(
+        () => batches[0],
+        "the outbox notification",
+        OUTBOX_TIMEOUT_MS
+      );
 
-    // 1. 桌面那条连接先订阅，再让活跑起来。连接建立之前的行不补发：补一批
-    //    旧通知比漏掉一条更烦人。
-    socket = await subscribe(live);
-    const batches = collect(socket);
+      if (!delivery) {
+        throw new Error("the outbox notify carried no item");
+      }
 
-    // 2. 订阅要在服务端真的登记上，后面每一步都假定有人在等。
-    await waitFor(
-      async () => {
-        const current = await readOutboxState(live);
+      expect(batches[0]).toHaveLength(1);
+      expect(delivery.kind).toBe("done");
+      expect(delivery.body).toBe(ANSWER);
+      expect(delivery.sessionId).toBe(SESSION_ID);
+      expect(delivery.title).toBe(TITLE);
+      expect(delivery.turnId).toBeTruthy();
 
-        return current.subscribed ? current : undefined;
-      },
-      "the dispatcher to see the subscriber",
-      OUTBOX_TIMEOUT_MS
-    );
+      ack([delivery.id]);
 
-    // 3. 一条没人看着的会话：接口开，接口跑。
-    await rpcClient(live).session.createSession({
-      model: { modelId: "fake-fast", providerId: "fake" },
-      sessionId: SESSION_ID,
-      turns: [userTurn()],
-    });
+      const state = await waitFor(
+        async () => {
+          const current = await readOutboxState(stack);
+          return current.pending === 0 ? current : undefined;
+        },
+        "the delivery to be stamped",
+        OUTBOX_TIMEOUT_MS
+      );
 
-    // 4. 回合落定、越过竞态余量之后，投递器把它推过来。
-    const [delivery] = await waitFor(
-      () => batches[0],
-      "the outbox notification",
-      OUTBOX_TIMEOUT_MS
-    );
+      expect(state.pushed).toBe(1);
+      expect(state.subscribed).toBe(true);
+      expect(state.lastScanAt).not.toBeNull();
 
-    if (!delivery) {
-      throw new Error("the outbox notify carried no item");
+      await new Promise((resolve) => {
+        setTimeout(resolve, QUIET_MS);
+      });
+
+      expect(batches).toHaveLength(1);
     }
+  );
+});
 
-    expect(batches[0]).toHaveLength(1);
-    // 正文取自那个回合的最后一段文字：它是「这次跑出了什么」的唯一证据。
-    expect(delivery.body).toBe(ANSWER);
-    expect(delivery.sessionId).toBe(SESSION_ID);
-    expect(delivery.title).toBe(TITLE);
-    expect(delivery.turnId.length).toBeGreaterThan(0);
+test("Outbox: wait_review notifies, then approving the same turn notifies again on done", async () => {
+  await withSubscribedOutbox(
+    "outbox-deliveries",
+    async ({ ack, batches, client, stack }) => {
+      const sessionId = "e2e-outbox-review-session";
 
-    // 5. 弹完了，回执盖在那一行上。
-    socket.send(
-      encodeChannelMessage({
-        data: { ids: [delivery.id] },
-        type: OUTBOX_ACK_MESSAGE_TYPE,
-      })
-    );
+      await client.session.createSession({
+        approvalPolicy: "edit",
+        model: { modelId: "fake-fast", providerId: "fake" },
+        sessionId,
+        turns: [userTurn()],
+      });
 
-    // 6. 只读状态把这件事说清楚：没有等着投的行，推过一条，有连接在等。
-    const state = await waitFor(
-      async () => {
-        const current = await readOutboxState(live);
+      const [reviewDelivery] = await waitFor(
+        () => batches[0],
+        "the wait_review outbox notification",
+        OUTBOX_TIMEOUT_MS
+      );
 
-        return current.pending === 0 ? current : undefined;
-      },
-      "the delivery to be stamped",
-      OUTBOX_TIMEOUT_MS
-    );
+      if (!reviewDelivery) {
+        throw new Error("the wait_review notify carried no item");
+      }
 
-    expect(state.pushed).toBe(1);
-    expect(state.subscribed).toBe(true);
-    expect(state.lastScanAt).not.toBeNull();
+      expect(reviewDelivery.kind).toBe("wait_review");
+      expect(reviewDelivery.reason).toBe("approval");
+      expect(reviewDelivery.body).toBe("bash");
+      expect(reviewDelivery.sessionId).toBe(sessionId);
+      expect(reviewDelivery.turnId).toBeTruthy();
 
-    // 7. 同一行只推一次：再等三个扫描周期，也没有第二批。
-    await new Promise((resolve) => {
-      setTimeout(resolve, QUIET_MS);
-    });
+      ack([reviewDelivery.id]);
 
-    expect(batches).toHaveLength(1);
-  } catch (error) {
-    failed = true;
-    throw error;
-  } finally {
-    socket?.close();
-    await stack?.stop({
-      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
-    });
-  }
+      const turns = await client.session.listSessionTurns({ sessionId });
+      const [pending] = findPendingApprovals(turns);
+      if (!pending) {
+        throw new Error("expected a pending approval request on the session");
+      }
+
+      await client.session.createSession({
+        approvals: [
+          {
+            approvalId: pending.approvalId,
+            approved: true,
+            createdAt: Date.now(),
+            id: pending.toolCallId,
+            stepId: pending.stepId,
+            turnId: pending.turnId,
+            type: "tool.approval-response",
+          },
+        ],
+        model: { modelId: "fake-fast", providerId: "fake" },
+        sessionId,
+        turns: [],
+      });
+
+      const [doneDelivery] = await waitFor(
+        () => batches[1],
+        "the done outbox notification after approval",
+        OUTBOX_TIMEOUT_MS
+      );
+
+      if (!doneDelivery) {
+        throw new Error("the post-approval notify carried no item");
+      }
+
+      expect(doneDelivery.kind).toBe("done");
+      expect(doneDelivery.body).toBe("Approved command finished.");
+      expect(doneDelivery.sessionId).toBe(sessionId);
+      expect(doneDelivery.turnId).toBe(reviewDelivery.turnId);
+
+      ack([doneDelivery.id]);
+
+      await waitFor(
+        async () => {
+          const current = await readOutboxState(stack);
+          return current.pending === 0 ? current : undefined;
+        },
+        "the second delivery to be stamped",
+        OUTBOX_TIMEOUT_MS
+      );
+    }
+  );
+});
+
+test("Outbox: a background run that fails notifies with kind error", async () => {
+  await withSubscribedOutbox(
+    "unauthorized",
+    async ({ ack, batches, client, stack }) => {
+      const sessionId = "e2e-outbox-error-session";
+
+      await client.session.createSession({
+        model: { modelId: "fake-fast", providerId: "fake" },
+        sessionId,
+        turns: [userTurn()],
+      });
+
+      const [errorDelivery] = await waitFor(
+        () => batches[0],
+        "the error outbox notification",
+        OUTBOX_TIMEOUT_MS
+      );
+
+      if (!errorDelivery) {
+        throw new Error("the error notify carried no item");
+      }
+
+      expect(errorDelivery.kind).toBe("error");
+      expect(errorDelivery.sessionId).toBe(sessionId);
+
+      ack([errorDelivery.id]);
+
+      await waitFor(
+        async () => {
+          const current = await readOutboxState(stack);
+          return current.pending === 0 ? current : undefined;
+        },
+        "the error delivery to be stamped",
+        OUTBOX_TIMEOUT_MS
+      );
+    }
+  );
 });

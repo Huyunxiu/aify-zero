@@ -34,6 +34,7 @@ const createVisibility = (): FakeVisibility => {
 const ready: ReadMarkSyncInput = {
   covered: false,
   hydrated: true,
+  runEnded: false,
   sessionId: "session-1",
   status: "ready",
 };
@@ -94,6 +95,24 @@ describe("read mark", () => {
     const { markRead, refresh, sync } = setup();
 
     sync.settle({ ...ready, sessionId: undefined });
+
+    expect(markRead).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  test("marks a failed Run read when the page can see it so no delayed notice fires", async () => {
+    const { markRead, refresh, sync } = setup();
+
+    sync.settle({ ...ready, runEnded: true, status: "error" });
+
+    expect(markRead).toHaveBeenCalledWith({ sessionId: "session-1" });
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  });
+
+  test("does not mark a client error read when no Run ended", () => {
+    const { markRead, refresh, sync } = setup();
+
+    sync.settle({ ...ready, status: "error" });
 
     expect(markRead).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();

@@ -1,2 +1,2 @@
 export type { OutboxRecordInput, OutboxRecorder } from "./types";
-export { hasVisibleText } from "./text";
+export { hasVisibleText, outboxDeliveryKindOf } from "./text";

@@ -310,6 +310,8 @@ export type SessionClient = {
     abortSignal: AbortSignal;
   }) => Promise<ReadableStream<JobOutputStreamEvent> | undefined>;
   isHydrated: () => boolean;
+  /** Whether the current status came from an ended Run stream. */
+  hasRunEnded: () => boolean;
   loadOlderTurns: () => Promise<void>;
   loadTurnSteps: (turnId: string) => Promise<void>;
   submit: (options: SubmitOptions) => Promise<void>;
@@ -537,6 +539,7 @@ export function createSessionClient({
 
   let hydrated = !hydrate;
   let status: SessionClientStatus = "ready";
+  let runEnded = false;
   let currentError: Error | undefined;
   let hydrationSeq = 0;
   let activeHydration: number | null = null;
@@ -609,6 +612,7 @@ export function createSessionClient({
   const getError = (): Error | undefined => currentError;
   const getInbox = (): InboxItem[] => inbox;
   const isHydrated = (): boolean => hydrated;
+  const hasRunEnded = (): boolean => runEnded;
 
   const isBusy = (): boolean =>
     status === "submitted" || status === "streaming";
@@ -1108,7 +1112,7 @@ export function createSessionClient({
     notify();
   };
 
-  const settleRun = (failure: Error | undefined): void => {
+  const settleRun = (failure: Error | undefined, fromRunEnd = false): void => {
     const hadStream = runStreamId !== undefined;
     if (!hadStream && status !== "submitted") {
       return;
@@ -1131,6 +1135,7 @@ export function createSessionClient({
     }
     assembler = null;
     currentError = failure;
+    runEnded = fromRunEnd;
     status = failure ? "error" : "ready";
     notify();
 
@@ -1188,6 +1193,7 @@ export function createSessionClient({
 
     runStreamId = event.streamId;
     currentError = undefined;
+    runEnded = false;
     status = "streaming";
     commit();
 
@@ -1224,7 +1230,8 @@ export function createSessionClient({
     if (event.type === "run.end") {
       if (event.streamId === runStreamId) {
         settleRun(
-          event.failure === undefined ? undefined : new Error(event.failure)
+          event.failure === undefined ? undefined : new Error(event.failure),
+          true
         );
       }
       return;
@@ -1599,6 +1606,7 @@ export function createSessionClient({
     const idle = runStreamId === undefined;
     if (idle) {
       currentError = undefined;
+      runEnded = false;
       status = "submitted";
       notify();
     }
@@ -1754,6 +1762,7 @@ export function createSessionClient({
 
     status = "submitted";
     currentError = undefined;
+    runEnded = false;
     notify();
     try {
       await write.continueInterrupted({
@@ -1938,6 +1947,7 @@ export function createSessionClient({
     cancelTimer,
     openJobOutput,
     isHydrated,
+    hasRunEnded,
     loadOlderTurns,
     loadTurnSteps,
     submit,

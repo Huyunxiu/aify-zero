@@ -1,0 +1,21 @@
+{
+  "name": "outbox-deliveries",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Deliveries" },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "name": "bash",
+        "args": {
+          "command": "echo delivery-ok",
+          "description": "Print delivery marker"
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "answer": "Approved command finished."
+    }
+  ]
+}

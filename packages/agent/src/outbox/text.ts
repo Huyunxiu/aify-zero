@@ -1,6 +1,8 @@
 import { isAgentTextPart } from "@workspace/agent-client";
 import type { AgentTurn } from "@workspace/agent-client";
+import type { OutboxDeliveryKind } from "@workspace/shared/ws-protocol";
 
+import type { SessionEndStatus } from "../storage/types";
 import type { AgentToolSet } from "../types";
 
 /**
@@ -25,4 +27,30 @@ export const hasVisibleText = (turn?: AgentTurn<AgentToolSet>): boolean => {
         (part) => isAgentTextPart(part) && part.text.trim() !== ""
       )
   );
+};
+
+/**
+ * Map a settled Run outcome to the Outbox delivery kind to record, or `null`
+ * when the Run should remain silent (ADR-0094).
+ *
+ * @param status - End status of the Run.
+ * @param turn - Settled turn, when one exists.
+ */
+export const outboxDeliveryKindOf = (
+  status: SessionEndStatus,
+  turn?: AgentTurn<AgentToolSet>
+): OutboxDeliveryKind | null => {
+  if (status === "done") {
+    return hasVisibleText(turn) ? "done" : null;
+  }
+
+  if (
+    status === "wait_review" ||
+    status === "interrupted" ||
+    status === "error"
+  ) {
+    return status;
+  }
+
+  return null;
 };

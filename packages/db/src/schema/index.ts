@@ -779,17 +779,12 @@ export type TimerModel = InferSelectModel<typeof timer_table>;
 export type TimerInsertModel = InferInsertModel<typeof timer_table>;
 
 /**
- * 会话的发件箱：已经落定、还没送到人的回复。
+ * Outbox records for settled non-subagent Runs that need the Operator (ADR-0019, ADR-0094).
  *
- * 一行指向一个回合，不存正文——正文留在 `step` 行里，复制会随压缩和重生成
- * 分叉。`delivered_at` 由桌面的回执写下：通知弹出来了才算送达；`expired_at`
- * 记下「决定不再投」的时刻，包括超过十分钟还没回执、以及进程重启时剩下的行。
- *
- * `(session_id, turn_id)` 唯一：同一个回合重跑不会多出一行。已送达和已过期
- * 的行留着做账，三十天后由扫描删除。
- *
- * `created_at` 的列默认只到秒（`unixepoch() * 1000`）。写入时显式给毫秒时刻：
- * 竞态余量按毫秒算，靠默认值会把「等两秒」变成等一到两秒之间的任意值。
+ * Each row points at the Run and settled turn without copying the reply text.
+ * `(session_id, run_id)` is unique so a resumed `wait_review` turn that reuses
+ * `turn_id` can still record its next delivery. `kind` aligns with
+ * `OUTBOX_DELIVERY_KINDS` in `@workspace/shared/ws-protocol`.
  */
 export const outbox_item_table = sqliteTable(
   "outbox_item",
@@ -798,20 +793,27 @@ export const outbox_item_table = sqliteTable(
       .primaryKey()
       .$defaultFn(() => randomUUID()),
     sessionId: text("session_id").notNull(),
-    turnId: text("turn_id").notNull(),
+    /** Run id that settled; null only on legacy rows created before migration 0044. */
+    runId: text("run_id"),
+    /** Settled turn id, or null when an early error stopped the Run before a turn existed. */
+    turnId: text("turn_id"),
+    /** Delivery kind; aligns with `OUTBOX_DELIVERY_KINDS` in `@workspace/shared/ws-protocol`. */
+    kind: text("kind", {
+      enum: ["done", "wait_review", "interrupted", "error"],
+    })
+      .notNull()
+      .default("done"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
-    /** 桌面的回执：这条回复已经以系统通知的形式弹出来了。 */
+    /** Receipt stamped after the desktop confirms the system notification showed. */
     deliveredAt: integer("delivered_at", { mode: "timestamp_ms" }),
-    /** 决定不再投的时刻；非空的行不会被扫描取走。 */
+    /** Time the server stopped trying to deliver this row. */
     expiredAt: integer("expired_at", { mode: "timestamp_ms" }),
   },
   (table) => [
-    uniqueIndex("idx_outbox_session_turn").on(table.sessionId, table.turnId),
-    // 扫描热路径：未投递的行按到达时刻取。
+    uniqueIndex("idx_outbox_session_run").on(table.sessionId, table.runId),
     index("idx_outbox_pending").on(table.deliveredAt, table.createdAt),
-    // 保留策略：按创建时刻删。
     index("idx_outbox_created").on(table.createdAt),
   ]
 );

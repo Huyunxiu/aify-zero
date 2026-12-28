@@ -169,7 +169,12 @@ describe("deleting a session", () => {
       },
     });
     await seedTimer("s2", "call-1");
-    await store.recordOutboxItem({ sessionId: "s2", turnId: "turn-done" });
+    await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-done",
+      sessionId: "s2",
+      turnId: "turn-done",
+    });
 
     const before = await store.listOutboxCandidates({
       since: 0,

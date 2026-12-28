@@ -47,7 +47,7 @@ import { isTerminalJobStatus, toBackgroundJobItem } from "../jobs/registry";
 import type { JobRegistry } from "../jobs/registry";
 import { streamJobOutput as openJobOutputStream } from "../jobs/stream";
 import type { InboxClaim } from "../kernel/run-types";
-import { hasVisibleText } from "../outbox/text";
+import { outboxDeliveryKindOf } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
 import type { RunHandle } from "../session-events";
@@ -1866,7 +1866,12 @@ export class AgentRunner {
       },
       afterSettle: async ({ status, turn }) => {
         try {
-          await this.#recordOutboxItem({ status, sessionId, turn });
+          await this.#recordOutboxItem({
+            runId: activeStreamId,
+            sessionId,
+            status,
+            turn,
+          });
         } finally {
           settleRun(status);
         }
@@ -1877,24 +1882,27 @@ export class AgentRunner {
     return { status: "running", activeStreamId, settled };
   }
 
-  /** Record an outbox item when a run finishes cleanly with visible text. */
   async #recordOutboxItem(input: {
+    runId: string;
     status: SessionEndStatus;
     sessionId: string;
     turn: AgentTurn<AgentToolSet> | undefined;
   }): Promise<void> {
-    if (this.#outbox === undefined || input.status !== "done") {
+    if (this.#outbox === undefined) {
       return;
     }
 
-    if (input.turn === undefined || !hasVisibleText(input.turn)) {
+    const kind = outboxDeliveryKindOf(input.status, input.turn);
+    if (kind === null) {
       return;
     }
 
     try {
       await this.#outbox.recordOutboxItem({
+        kind,
+        runId: input.runId,
         sessionId: input.sessionId,
-        turnId: input.turn.id,
+        turnId: input.turn?.id ?? null,
       });
     } catch (error) {
       this.#logger.warn("[outbox] failed to record the settled turn", error);
@@ -2078,12 +2086,8 @@ export class AgentRunner {
 
       this.#logger.warn("[runner] failed to start a run", error);
       this.#paused.set(sessionId, "error");
-      // Notify subscribed clients that the run failed before a stream opened so
-      // they leave the submitted state and show the failure.
-      const streamId = this.#events.reportFailure(
-        sessionId,
-        getErrorMessage(error)
-      );
+      const streamId = generateSessionId();
+      const failure = getErrorMessage(error);
       try {
         await this.#store.startRun({
           sessionId,
@@ -2101,8 +2105,41 @@ export class AgentRunner {
         sessionId,
         runId: streamId,
         outcome: "failed",
-        failure: getErrorMessage(error),
+        failure,
       });
+      let statusPersisted = false;
+      try {
+        const marked = await this.#store.setActiveStream(sessionId, streamId, {
+          recordActivity: true,
+        });
+        if (marked > 0) {
+          const cleared = await this.#store.clearActiveStream(
+            sessionId,
+            streamId,
+            "error",
+            {
+              recordActivity: true,
+            }
+          );
+          statusPersisted = cleared > 0;
+        }
+      } catch (statusError) {
+        this.#logger.warn(
+          "[runner] failed to persist error status after start failure",
+          statusError
+        );
+      }
+      if (statusPersisted) {
+        await this.#recordOutboxItem({
+          runId: streamId,
+          sessionId,
+          status: "error",
+          turn: undefined,
+        });
+      }
+      // Notify subscribed clients only after persisting `error` and the Outbox
+      // row so a visible page's `markSessionRead` does not race ahead (ADR-0020).
+      this.#events.reportFailure(sessionId, failure, streamId);
       return "failed";
     }
   }

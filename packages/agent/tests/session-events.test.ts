@@ -378,17 +378,27 @@ describe(SessionEventRegistry, () => {
     const registry = new SessionEventRegistry<AgentToolSet>();
     const stream = registry.subscribe("session-1");
 
-    registry.reportFailure("session-1", "model exploded");
+    const returned = registry.reportFailure(
+      "session-1",
+      "model exploded",
+      "run-early-fail"
+    );
 
     const received = await readEvents(stream, 3);
 
+    expect(returned).toBe("run-early-fail");
     expect(received.map((event) => event.type)).toStrictEqual([
       "ready",
       "run.start",
       "run.end",
     ]);
+    expect(received[1]).toMatchObject({
+      streamId: "run-early-fail",
+      type: "run.start",
+    });
     expect(received[2]).toMatchObject({
       failure: "model exploded",
+      streamId: "run-early-fail",
       type: "run.end",
     });
     expect(registry.run("session-1")).toBeUndefined();

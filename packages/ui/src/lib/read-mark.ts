@@ -9,6 +9,8 @@ export type VisibilityPort = {
 export type ReadMarkSyncInput = {
   covered: boolean;
   hydrated: boolean;
+  /** Whether the current status came from an ended Run. */
+  runEnded: boolean;
   sessionId: string | undefined;
   status: SessionClientStatus;
 };
@@ -30,7 +32,8 @@ export type ReadMarkSync = {
  *
  * ADR-0020: a page that exists is not a page that a person sees. A hidden page
  * or a Covered session stays unread, so its notice still fires; the page does
- * the same work when it comes back to the front.
+ * the same work when it comes back to the front. A client error alone is not a
+ * settled Run: hydration and send failures must not expire a pending Outbox Item.
  */
 export function createReadMarkSync({
   markRead,
@@ -44,7 +47,8 @@ export function createReadMarkSync({
     if (
       input.sessionId === undefined ||
       !input.hydrated ||
-      input.status !== "ready"
+      (input.status !== "ready" &&
+        !(input.status === "error" && input.runEnded))
     ) {
       return;
     }

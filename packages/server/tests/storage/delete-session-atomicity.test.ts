@@ -65,7 +65,12 @@ async function seed(sessionId: string): Promise<void> {
     payload,
   });
 
-  await store.recordOutboxItem({ sessionId, turnId: `${sessionId}-turn` });
+  await store.recordOutboxItem({
+    kind: "done",
+    runId: `${sessionId}-run`,
+    sessionId,
+    turnId: `${sessionId}-turn`,
+  });
 }
 
 describe("the delete of a session", () => {

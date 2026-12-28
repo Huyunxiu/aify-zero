@@ -9,6 +9,7 @@ import type { SessionClientStatus } from "../lib/session-client";
 export type UseReadMarkOptions = {
   covered: boolean;
   hydrated: boolean;
+  runEnded: boolean;
   sessionId: string | undefined;
   status: SessionClientStatus;
   /**
@@ -30,6 +31,7 @@ export function useReadMark({
   covered,
   hydrated,
   refresh,
+  runEnded,
   sessionId,
   status,
 }: UseReadMarkOptions): void {
@@ -63,6 +65,6 @@ export function useReadMark({
   );
 
   React.useEffect(() => {
-    sync.settle({ covered, hydrated, sessionId, status });
-  }, [sync, covered, hydrated, sessionId, status]);
+    sync.settle({ covered, hydrated, runEnded, sessionId, status });
+  }, [sync, covered, hydrated, runEnded, sessionId, status]);
 }

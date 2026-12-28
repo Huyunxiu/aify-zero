@@ -25,10 +25,11 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
   const { store, sessionHost, resolveSessionDirectories } = runtime;
 
   /**
-   * Marks the finished turn a session is showing as read.
+   * Marks the settled delivery a session is showing as read.
    *
-   * Only transitions `done` -> `idle` so an active `running` turn or settled
-   * `canceled`/`error` session is left undisturbed.
+   * Transitions `done` -> `idle` and expires pending Outbox items for `done`,
+   * `wait_review`, `interrupted`, and `error` sessions while keeping non-`done`
+   * session statuses and active `running` sessions intact.
    */
   const markSessionRead = publicProcedure
     .route({ method: "POST", path: "/sessions/{sessionId}/read" })

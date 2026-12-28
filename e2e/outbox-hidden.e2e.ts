@@ -106,6 +106,7 @@ test("Outbox: a turn that settles while the page is hidden still notifies", asyn
       throw new Error("the outbox notify carried no item");
     }
 
+    expect(delivery.kind).toBe("done");
     expect(delivery.body).toBe(ANSWER);
     expect(batches[0]).toHaveLength(1);
 
