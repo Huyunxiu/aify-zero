@@ -1,6 +1,27 @@
 {
   "welcome": "欢迎",
   "apiStatus": "API 状态",
+  "filter": {
+    "label": "筛选",
+    "add": "添加筛选",
+    "activeFilters": "当前筛选",
+    "clear": "清除",
+    "clearAll": "清除所有筛选",
+    "filterPlaceholder": "筛选…",
+    "menuTitle": "筛选",
+    "noOptions": "没有匹配的选项",
+    "noResults": "没有结果",
+    "removeField": "移除 {{field}} 筛选",
+    "searchAria": "搜索筛选",
+    "searchOptions": "搜索 {{field}} 选项",
+    "searchPlaceholder": "添加筛选…",
+    "operators": {
+      "is": "是",
+      "isNot": "不是",
+      "isAnyOf": "是任意一项",
+      "isNoneOf": "不是任意一项"
+    }
+  },
   "serverStatus": {
     "starting": "正在启动 API server…",
     "restarting": "正在重连 API server…",

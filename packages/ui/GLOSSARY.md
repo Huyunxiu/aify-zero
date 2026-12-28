@@ -158,6 +158,11 @@ One segment of the interface, made of components, that owns the code computing i
 content. A sidebar, one settings section, and the view of one step are blocks.
 _Avoid_: element, element component, widget
 
+**Filter**:
+One condition on the value of a field. It limits the rows a view shows. A **Filter Bar**
+shows the active filters and the actions that add or clear them.
+_Avoid_: search, query, facet
+
 **Composer**:
 The block where the reader writes one question. It holds the draft and the attachments, and it
 says when a send is possible.
