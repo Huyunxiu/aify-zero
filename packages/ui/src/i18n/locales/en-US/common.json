@@ -1,6 +1,27 @@
 {
   "welcome": "Welcome",
   "apiStatus": "API Status",
+  "filter": {
+    "label": "Filter",
+    "add": "Add filter",
+    "activeFilters": "Active filters",
+    "clear": "Clear",
+    "clearAll": "Clear all filters",
+    "filterPlaceholder": "Filter…",
+    "menuTitle": "Filter",
+    "noOptions": "No matching options",
+    "noResults": "No results found",
+    "removeField": "Remove {{field}} filter",
+    "searchAria": "Search filters",
+    "searchOptions": "Search {{field}} options",
+    "searchPlaceholder": "Add filter…",
+    "operators": {
+      "is": "is",
+      "isNot": "is not",
+      "isAnyOf": "is any of",
+      "isNoneOf": "is none of"
+    }
+  },
   "serverStatus": {
     "starting": "Starting the API server…",
     "restarting": "Reconnecting to the API server…",

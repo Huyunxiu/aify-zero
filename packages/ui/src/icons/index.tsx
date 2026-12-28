@@ -39,6 +39,7 @@ import {
   ExternalLink as KubaiExternalLink,
   Eye as KubaiEye,
   EyeOff as KubaiEyeOff,
+  Filter as KubaiFilter,
   FileDiff as KubaiFileDiff,
   FilePlus as KubaiFilePlus,
   FileSpreadsheet as KubaiFileSpreadsheet,
@@ -194,6 +195,7 @@ export const ExternalLinkIcon = createIcon(
 export const Eye = createIcon("Eye", KubaiEye);
 export const EyeIcon = createIcon("EyeIcon", KubaiEye);
 export const EyeOff = createIcon("EyeOff", KubaiEyeOff);
+export const FilterIcon = createIcon("FilterIcon", KubaiFilter);
 export const FileDiffIcon = createIcon("FileDiffIcon", KubaiFileDiff);
 export const FilePenIcon = createIcon("FilePenIcon", KubaiPencilLine);
 export const FilePlusIcon = createIcon("FilePlusIcon", KubaiFilePlus);
