@@ -71,6 +71,34 @@ error-context 输出贴进对话。E2E 用例失败时，先读断言和 `error-
 
 不要降低最终门禁。完整检查、相关 e2e 用例和 live acceptance 都不能省。
 
+### `.e2e` 下的临时探针
+
+Vitest 默认忽略 `.e2e/**`，所以审计探针与证据不会进入日常测试。要跑单个临时探针时，只为
+这一条命令打开开关：
+
+```bash
+AIFY_TEST_SCRATCH=1 vp test run .e2e/reports/<probe>.test.ts
+```
+
+仅在显式探针路径上使用这个开关。不要把它加到 `vp run verify:changed`、`vp run ready`
+或 CI 里。
+
+### 基线失败
+
+改动没碰过某个文件，不等于那里已有的失败就是基线。报告把失败称为基线之前，先在干净的
+base 提交上证明同样的失败：
+
+1. 记录当前分支与 `git rev-parse HEAD`。
+2. 在 merge-base 或 `main` 上建一个干净 worktree：
+   `git worktree add --detach .e2e/baseline <base>`。
+3. worktree 里没有依赖时，先运行 `CI=true vp install --frozen-lockfile`，再用同样的命令
+   跑同一个失败测试文件。
+4. 保存两份日志。引用 base 提交、相同的测试名和相同的失败断言。
+5. 用 `git worktree remove .e2e/baseline` 移除临时 worktree。
+
+干净 base 上不能复现的失败不是基线失败。留在门禁里并修掉。能复现的失败要单独报告，不算作
+本次改动引入的缺陷。
+
 ## 发现项与门禁轮次
 
 每条发现项归为 **blocking** 或 **follow-up**。只有 blocking 阻断门禁。

@@ -75,6 +75,36 @@ screenshots, or the whole log only when that small view is not enough.
 Do not lower the final gate. The full checks, the relevant e2e cases, and live acceptance
 are all required.
 
+### Scratch probes under `.e2e`
+
+Vitest ignores `.e2e/**` by default, so audit probes and evidence do not enter routine test
+runs. To run one scratch probe, opt in for that command only:
+
+```bash
+AIFY_TEST_SCRATCH=1 vp test run .e2e/reports/<probe>.test.ts
+```
+
+Use the flag only for the explicit probe path. Do not add it to `vp run verify:changed`,
+`vp run ready`, or CI.
+
+### Baseline failures
+
+A failure in a file the change did not touch is not proof that it is pre-existing. Before a
+report calls a failure baseline, prove the same failure on a clean base commit:
+
+1. Record the current branch and `git rev-parse HEAD`.
+2. Create a clean worktree at the merge-base or `main`:
+   `git worktree add --detach .e2e/baseline <base>`.
+3. If the worktree has no dependencies, run `CI=true vp install --frozen-lockfile` in it, then
+   run the same failing test file with the same command.
+4. Save both logs. Quote the base commit, the same test names, and the same failing
+   assertions from each log.
+5. Remove the temporary worktree with `git worktree remove .e2e/baseline`.
+
+If the failure does not reproduce on the clean base, it is not a baseline failure. Keep it in
+the gate and fix it. If it does reproduce, report it separately from this change and do not
+count it as a defect introduced by this change.
+
 ## Findings and gate rounds
 
 Each finding is **blocking** or a **follow-up**. Only blocking findings stop a gate.

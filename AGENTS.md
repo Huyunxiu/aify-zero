@@ -68,7 +68,7 @@ Use Conventional Commits. The `commit-msg` hook rejects a message that breaks th
 
 ### Pull request evidence
 
-The Evidence section must include `- **Uncovered:**` copied from the latest acceptance report's `Uncovered Scope`.
+The Evidence section must include `- **Uncovered:**` copied from the latest acceptance report's `Uncovered Scope`. Label it as the acceptance-time record. Put any later final gate in a separate dated `Post-acceptance final gate` section; make its relationship to the Uncovered line explicit.
 
 ### Language
 

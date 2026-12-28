@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -20,6 +20,9 @@ import { registerPluginSandboxRoutes } from "../src/plugin/canvas/sandbox-proxy.
 import { PluginToolSnapshotStore } from "../src/plugin/canvas/snapshot-store";
 import { authorizeAndCallCanvasTool } from "../src/plugin/canvas/tool-authorization";
 import { createTestServer, openTestStore } from "./helpers";
+
+const temporaryDir = async (prefix: string): Promise<string> =>
+  await realpath(await mkdtemp(join(tmpdir(), prefix)));
 
 describe(BuiltInPluginRegistry, () => {
   it("validates manifests, toggles enabled state, and suppresses views when disabled", () => {
@@ -553,7 +556,7 @@ describe(authorizeAndCallCanvasTool, () => {
 
 describe("Plugin Canvas browser-facing security boundaries", () => {
   it("rejects uncaptured dynamic ticket content and statically served entries outside ./ui", async () => {
-    const root = await mkdtemp(join(tmpdir(), "aify-canvas-static-"));
+    const root = await temporaryDir("aify-canvas-static-");
     try {
       await mkdir(join(root, "ui"));
       await writeFile(join(root, "ui", "view.html"), "<h1>ui</h1>");
@@ -1305,7 +1308,7 @@ describe("Linked plugin menu mismatch guard", () => {
 
 describe("Captured linked root", () => {
   it("renders the captured UI resource after the canonical plugin points elsewhere", async () => {
-    const root = await mkdtemp(join(tmpdir(), "aify-captured-root-"));
+    const root = await temporaryDir("aify-captured-root-");
     const server = await createTestServer("aify-captured-root-", {
       builtInPlugins: (registry) =>
         registry.register({
@@ -1385,10 +1388,8 @@ describe("Captured linked root", () => {
 
 describe("ui.fileViewers runtime activation and /__file proxy", () => {
   it("lists fileViewer descriptors, mints a file-bound ticket with tight CSP, and serves only the bound file at /__file", async () => {
-    const pluginRoot = await mkdtemp(join(tmpdir(), "aify-fileviewer-plugin-"));
-    const workspaceRoot = await mkdtemp(
-      join(tmpdir(), "aify-fileviewer-workspace-")
-    );
+    const pluginRoot = await temporaryDir("aify-fileviewer-plugin-");
+    const workspaceRoot = await temporaryDir("aify-fileviewer-workspace-");
     await mkdir(join(pluginRoot, "ui"), { recursive: true });
     await writeFile(
       join(pluginRoot, "ui", "deck.html"),

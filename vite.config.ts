@@ -6,6 +6,9 @@ import vitest from "ultracite/oxlint/vitest";
 import { defineConfig } from "vite-plus";
 import { configDefaults } from "vitest/config";
 
+/** Scratch probes under `.e2e` are opt-in so routine gates stay on the real suite. */
+const includeScratchTests = process.env.AIFY_TEST_SCRATCH === "1";
+
 export default defineConfig({
   fmt: {
     ...ultracite,
@@ -111,6 +114,8 @@ export default defineConfig({
       "**/.claude/worktrees/**",
       "**/.agents/worktrees/**",
       "**/.pnpm-store/**",
+      // Evidence and audit probes live under the ignored `.e2e` root.
+      ...(includeScratchTests ? [] : ["**/.e2e/**"]),
     ],
   },
   run: {
