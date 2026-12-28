@@ -11,7 +11,9 @@ surfaces that name the Bot; the setting that authorizes it has its own page.
   the target Bot, so the child stays in the parent Bot's tree.
 - The parent's surfaces name the target Bot: the surfaced card, the Background Dock row, the
   Activity view row, the Subagent view tab, and the Completion Notice (`delegated Bot
-<name>`).
+<name>`). A Run Guard stop changes the notice to `Subagent stopped` (`子代理已拦停`) and
+  shows the localized guard reason and report; the interrupted notice does not name the
+  `delegated Bot` role.
 - The child session never enters the sidebar: the session list holds `kind = "main"` only.
 - The child cannot delegate again, cannot ask the questionnaire, and does not name its own
   session. Its Approval Policy is the stricter of the parent session and the target Bot, its
@@ -28,6 +30,10 @@ parent answers `Reviewer answered in notes.md.`, the dock counts `1 subagent`, a
 `Subagent finished` block names `delegated Bot Reviewer`. The sidebar still lists the parent
 session alone, and the child answer is readable from the card.
 
+When the target Bot stops on a Run Guard budget or loop, the notice says `Subagent stopped`,
+shows the localized guard reason and the child report, and does not show the `delegated Bot`
+role. The card and dock still name the target Bot.
+
 ## Driving it with the scene
 
 The run needs `delegated-bot`:
@@ -36,10 +42,11 @@ The run needs `delegated-bot`:
 vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario delegated-bot
 ```
 
-The scene cannot know the target Bot id in advance. The file names it `TARGET_BOT_ID`, and
-the case writes the real id into that rule before the page sends anything: the provider
-reads the same rules array, and no request has happened yet. A person driving by hand does
-the same with a Bot created through the Bot settings.
+The scene file names the target Bot as `TARGET_BOT_ID`. The headless case changes the
+in-memory rules before the first request. A scene that already started keeps its copy of the
+rules. For a manual pass, copy the scenario JSON, replace `TARGET_BOT_ID` with the real Bot
+id, and start `scene.ts` with that file:
+`--scenario <your-file>.json`.
 
 Selectors:
 
@@ -76,3 +83,5 @@ child look like a stall.
 - Dropping the delegated role from `describeSubagentRole` turns the notice assertion red and
   nothing else, because the card and the dock read the Bot from their own field. Use that as
   the probe when the scene's naming assertions are in doubt.
+- A Run Guard stopped child uses `Subagent stopped` / `子代理已拦停`. The role name is absent
+  from that interrupted notice because the visible copy is the localized guard summary.

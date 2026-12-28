@@ -7,8 +7,10 @@
 
 ## 子特性
 
-- 全局设置分五节：`General`、`Appearance`、`Shortcuts`、`Providers`、`MCP servers`。每节是
-  `/settings/` 下的一个路由。
+- 全局设置分五节：`General`、`Appearance`、`Memory`、`Shortcuts`、`Providers`。每节是
+  `/settings/` 下的一个路由。MCP 服务器在能力中心下。
+- `General` 有运行护栏预算字段与保存按钮。Bot 设置的 `模型与提示词` 有
+  `覆盖全局设置` 与三个预算字段。
 - 供应商：`Add provider` 打开一个对话框，里面有预设选择、`Protocol`、`API URL`、`API key`
   和模型区。按 `Fetch models` 在同一张对话框里拉供应商的模型列表；按钮一直可用，再按
   一次会刷新列表。供应商行点开就在原地编辑；启用和删除都在那个编辑器里。
@@ -18,8 +20,8 @@
   拒绝模型不接受的输入种类。
 - 密钥可以来自环境变量。编辑器会在 `API key` 下写 `Key from environment: <名字>`，库里
   不存密钥。
-- Bot 设置：Bot 的行菜单提供 `Configure`。分区是「通用」「模型与提示词」「Skills」「记忆」
-  「委派」「MCP 服务器」「工具与运行环境」。
+- Bot 设置：Bot 的行菜单提供 `Configure`。分区是「通用」「模型与提示词」「Skills」「委派」
+  「MCP 服务器」「插件」「工具与运行环境」；「记忆」是独立链接。
 
 ## 人以什么路径到达（用户视角）
 

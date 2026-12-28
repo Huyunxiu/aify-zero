@@ -14,10 +14,12 @@ policy selector, the four postures, the four actions on the card, the Approval J
 - `Edit` runs a workspace-contained `write-file` or `edit-file` without asking. It asks before
   a shell command (`bash`, `powershell`), `delete-file`, a write outside the workspace or into
   `.git`, `web-fetch`, a Bot or Automation mutation, and a non-read-only MCP tool.
-- `Auto` runs the same fast path and a matching **Allow Rule** without asking, and sends every
-  other call to the **Approval Judge**. The Judge allows the call, or refuses it with one
-  sentence; the sentence returns to the Assistant so it can pick a safer call without asking
-  the person.
+  A matching **Allow Rule** lets a call pass without a question. An MCP server with
+  `autoApprove` also lets its non-read-only tools pass.
+- `Auto` runs the same fast path, host auto-approval, and a matching **Allow Rule** without
+  asking, and sends every other call to the **Approval Judge**. The Judge allows the call, or
+  refuses it with one sentence; the sentence returns to the Assistant so it can pick a safer
+  call without asking the person.
 - The Judge fails closed. Three consecutive refusals or six total refusals in one turn, a
   timeout (30 s), an unreadable answer, or a judge error stop the turn at `wait_review`, and
   the card shows why. The Judge model is set in `Settings`; with no setting it is the
@@ -31,14 +33,16 @@ policy selector, the four postures, the four actions on the card, the Approval J
 - A session Allow Rule persists across a restart. A Subagent approval writes its rule onto the
   parent session. A Fork and a Side Session copy the rules at creation and stay independent
   after that.
+- Project and Bot Allow Rules are not copied into a session. They stay live and load for each
+  run.
 - An `Allow Rules (N)` control sits beside the policy button when the session holds at least
   one rule. It lists the rules and removes one.
 - A command Allow Rule names one exact command and the absolute directory it runs in. A
   different flag, a different directory, or the other shell tool does not match. A tool rule
   for `bash` or `powershell` trusts all shell in its scope; the card never offers it, and only
   the rule API adds it.
-- The policy and the rules belong to the session: they are copied at creation, then
-  independent of the Bot.
+- The policy and Session Allow Rules belong to the session. Project and Bot Allow Rules stay
+  in their own scope.
 
 ## How to get to it (user POV)
 
@@ -71,8 +75,8 @@ Open the scene, create the project that points at `projectDir`, start a session 
   `Edit`, `Auto`, and `Full access`.
 - Send `Update the second line in notes.md`.
 - Under `Edit` the write lands and no card appears. The right panel's `Changes` view says
-  `1 files changed` (press the `Files` button at the top right, then `Add a tab` and choose
-  `Changes`), and `notes.md` in `projectDir` holds `second line edited`.
+  `1 files changed` (press the `Files` button at the top right, then choose `Changes` on the
+  New-tab page), and `notes.md` in `projectDir` holds `second line edited`.
 - Under `Read-only` the refusal sentence appears and the file still holds `second line`.
 
 ### A shell command asks, and the card grants a rule
@@ -87,9 +91,9 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 
 - Keep the policy at `Edit`, create the project and the session, and send a sentence that asks
   for the background command.
-- The card appears with `Approve once`, `Always allow this exact command in this session`,
-  `Always allow this exact command in this Project` (or `… in this Bot`), and `Deny`. It shows
-  the command and `Runs in: <directory>`.
+- The card appears with `Allow once`, `Always allow this command in this session`, `Always
+allow this command in this Project` (or `… in this Bot` when there is no Project), and the
+  deny field `No, tell the agent what to do`. It shows the command and `Runs in: <directory>`.
 - Press the session action. The card leaves the page, and the Allow Rules control appears
   beside the policy button: a bare count, whose accessible name reads `Allow Rules (1)`.
 - Open it. The popover lists one rule: the exact command and the directory. It is not

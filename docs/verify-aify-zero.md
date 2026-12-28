@@ -165,7 +165,8 @@ scene serves one script, so no single scene reaches such a feature. The helper s
 stack per case, writes its own evidence, and needs no `scene.ts` state. The feature file names
 its cases and the exact command. The runtime extension protocol is the first one:
 `docs/verify-aify-zero/scripts/extension-protocol.ts`, with the workbench check in
-`docs/verify-aify-zero/scripts/storybook-check.ts`.
+`docs/verify-aify-zero/scripts/storybook-check.ts`. Run Guard also starts its own stacks:
+`docs/verify-aify-zero/scripts/run-guard.ts`.
 
 Feature files live in `docs/verify-aify-zero/features/`. Start at [features/README.md](verify-aify-zero/features/README.md).
 

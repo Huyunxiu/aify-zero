@@ -50,14 +50,15 @@ The table quotes the sentence a person sees, from the language catalog. Three of
 server error-map sentences are shorter; `FORK_WOULD_CUT_PENDING_WORK` is word for word the
 same.
 
-A finished answer ends `done`, `aborted` or `error`. A turn that is `streaming` or
-`wait_review` is not a fork point.
+A finished answer ends `done`, `interrupted`, `aborted` or `error`. A Run Guard
+`interrupted` answer is a fork point and keeps its reason and detail. A turn that is
+`streaming` or `wait_review` is not a fork point.
 
 ## Driving it by hand
 
-No scene drives a successful fork: every scene that reaches a finished answer can start one,
-so the `Scene scenario` column of the map says by hand. Two refusals need a particular
-script, and the recipes below name them. The path:
+The feature map names `artifacts-and-deliverables` as the successful path, and
+`e2e/artifacts-and-deliverables.e2e.ts` presses Fork. The slow-answer manual path below also
+works. Two refusals need a particular script, and the recipes below name them. The path:
 
 ```bash
 vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
@@ -69,8 +70,9 @@ session titled `Fork: <source title>` opens, and it holds the turns up to that a
 
 For `FORK_WOULD_CUT_PENDING_WORK`, use a scene that starts a background job, such as
 `job-notice`: it runs `sleep 5` in the background. Press the split icon of the answer that
-came after the job started. The job sleeps five seconds, so press at once. The toast names
-the cut.
+came after the job started. Set the Approval Policy to `Full access` before sending, or press
+`Allow once` on the command card. The job sleeps five seconds, so press at once. The toast
+names the cut.
 
 For `TURN_NOT_FORKABLE`, press the split icon while the answer still streams. The window is
 the time between the first text and the end of the stream. This is a timing check, not a
@@ -83,6 +85,8 @@ The automated checks:
 - `packages/ui/tests/assistant-message-fork.test.tsx` holds the accessible name, so
   `getByRole("button", { name: "Fork", exact: true })` finds the control. A loose `/fork/iu`
   matches the sidebar row of a fork too, because the title starts with `Fork:`.
+- `e2e/artifacts-and-deliverables.e2e.ts` presses Fork on a finished answer and checks the
+  fork in the browser.
 
 ## Two rules that need a careful scene
 
@@ -90,18 +94,19 @@ Two rules have server code and unit tests. One needs a script that can hold the 
 other needs a press before a report arrives.
 
 - **A fork while the turn waits in `wait_review`.** The rule is live and drivable: it is the
-  same `TURN_NOT_FORKABLE` check that a streaming answer meets. The trigger is what a scene
-  cannot hold. No approval policy asks before a built-in tool (ADR 0024), so a scene that
-  waits for `Approve` waits for ever. A questionnaire does ask, and it is the other way into
-  `wait_review`: `interact` has no row in the policy table, so the question always reaches
-  the person. The repository has one questionnaire script, inline in `e2e/composer.e2e.ts`;
-  its question comes before any answer text, so no scene draws a pressable control there.
+  same `TURN_NOT_FORKABLE` check that a streaming answer meets. The default `Edit` policy asks
+  before a built-in tool outside the fast path, for example `bash`, so a scene can wait on an
+  approval card. That turn holds a tool call and no answer text, so the fork control is not
+  there to press. A questionnaire also asks; the repository's questionnaire script, inline in
+  `e2e/composer.e2e.ts`, puts its question before any answer text, so no scene draws a
+  pressable control there.
 - **A fork that cuts a subagent report.** `cutsPendingWork` reads the start and the report of
   a unit as one predicate, and it does not read the kind of unit. Two scripts reach it. The
   `subagent-stop` script holds the child's first chunk for 25 s while the parent answer
   settles at once, so a pass can press the icon in that window and meets
   `FORK_WOULD_CUT_PENDING_WORK`. The `job-notice` script meets the same refusal through a
-  background job, whose report also arrives after the press.
+  background job, whose report also arrives after the press. Set `Full access` before
+  `job-notice` so the job starts without a command card.
 
 ## Gotchas
 

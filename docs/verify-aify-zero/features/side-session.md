@@ -14,6 +14,8 @@ Session View in the panel.
   button.
 - A side conversation takes follow-up turns in place. It has no Model, project, or
   approval-policy picker: it follows the host.
+- A side conversation that Run Guard stops as `interrupted` shows the same interrupted
+  notice and `Continue` bar as a main session. Continue resumes it under the same side id.
 - `/compact` stays available in a side Composer; `/btw` does not, because a Side Session
   is one level deep.
 - `Promote` turns the side session into a top-level session in place. The panel tab leaves,
@@ -52,7 +54,7 @@ it, the side answer and the host answer both settle, the API row is `kind=side` 
 the host and absent from `listSessions`, the mid-run side owns its own turns and inherits
 nothing (the host had no settled answer yet), a second side started from the switcher
 after the host settled inherits the host's turn ids through the pointer (not a copy), the
-settled side session is marked read, `Promote` moves the address to `/sessions/<sideId>`
+done side session is marked read, `Promote` moves the address to `/sessions/<sideId>`
 and the row to `kind=main` with no host, the main list holds it, and the host's side
 list no longer holds it.
 
@@ -78,3 +80,6 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/side-session.e2e.t
   runs. Stop the side run, or promote it, before deleting the host.
 - A Side Session is hidden from the session list. It appears in the sidebar only after
   `Promote`.
+- The inherited point is the latest settled assistant turn, including a Run Guard
+  `interrupted` turn. An interrupted side stays `interrupted`; reading it does not change it
+  to `idle`. Continue it to run again, or promote it.

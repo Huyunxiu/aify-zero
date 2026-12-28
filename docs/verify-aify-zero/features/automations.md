@@ -30,7 +30,9 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   segmented time fields for each end. Enabling an empty window starts both ends at the
   current local minute, and a check-the-dates error sits at the right end of the range
   hint.
-  `Capabilities & access` has the Output Mode selector. The enabled switch changes the draft.
+  `Capabilities & access` has the Output Mode selector and the `Equivalent Tokens budget`
+  selector (`Inherit Bot / global`, `Unlimited`, or `Custom`). `Custom` shows a numeric field;
+  an invalid value disables Save. The enabled switch changes the draft.
   A change shows a sticky `You have unsaved changes` bar at the bottom with `Cancel` and
   `Save`. `Cancel` restores the saved values. `Save` updates the Automation and keeps the
   Overview open. The draft stays while another view is open. Leaving a dirty Overview, or
@@ -59,9 +61,10 @@ covers the overview, the Automation page, the editor, the firing, and the delete
 - The New Automation page uses the same page header and `Overview` editor as an existing
   Automation. Its bar offers `Create` after a change, and `Create` opens the new
   Automation on `Overview`. It takes an optional Name, Prompt, Bot, Project, Model and
-  effort, Approval Policy, Output Mode (`Merged output` / `Isolated output`), a recurrence
-  rule (Minutes, Hours, Hourly, Daily, Weekly, or Monthly), and an optional Firing Window.
-  Model, effort, and policy inherit the Bot default when left alone.
+  effort, Approval Policy, Output Mode (`Merged output` / `Isolated output`), Equivalent Tokens
+  budget (`Inherit Bot / global` / `Unlimited` / `Custom`), a recurrence rule (Minutes, Hours,
+  Hourly, Daily, Weekly, or Monthly), and an optional Firing Window. Model, effort, policy, and
+  budget inherit the Bot default when left alone.
 - The Time Zone line names the zone the rule freezes, or says the rule follows this
   machine's clock when the setting is empty. A calendar rule keeps the zone it was
   written in.

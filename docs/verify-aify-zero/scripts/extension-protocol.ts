@@ -750,16 +750,17 @@ const runWire = async (): Promise<void> => {
       "the stream carried run.end"
     );
 
-    // Zero frames means this build has no producer, which is the documented
-    // state. A frame means a producer exists, and this check does not yet know
-    // how to judge delivery plus zero persistence, so it fails closed.
+    // The plain scene triggers no plugin hook. Zero frames stays BLOCKED
+    // because this case does not exercise the mounted producer. A frame means
+    // the check found a producer it does not yet know how to judge for
+    // delivery plus zero persistence, so it fails closed.
     const transient = inner.filter((frame) => frame.type === "extension");
     record(
       "wire.transient-frames",
       transient.length === 0 ? "BLOCKED" : "FAIL",
       transient.length === 0
-        ? "no shipped extension calls api.stream.signal, so this build cannot produce the frame"
-        : `unexpected transient frames: ${transient.length}; the check expects a build with no producer`
+        ? "this plain scene triggers no plugin hook, so the check cannot prove the transient frame"
+        : `unexpected transient frames: ${transient.length}; the plain scene should not trigger a plugin hook`
     );
 
     const lines = readEvents(stack, sessionId);

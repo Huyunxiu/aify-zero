@@ -2,14 +2,16 @@
 
 A plugin draws its own content through the Agent protocol. The browser and the server rebuild
 that content from the same events, so a reply that streams and the same reply after a reload
-read the same. A part that the plugin marks silent is recorded and never drawn.
+read the same. A part that the plugin marks silent is recorded and drawn only when a view is
+registered for it.
 
 ## Sub-features
 
 - A visible extension part draws its fallback card when no view is registered for its
   `(pluginId, kind)`: the card shows `fallback.title`, `fallback.text`, and the plugin id. It
   draws no raw JSON and raises no error.
-- A silent extension part draws nothing. A reply that holds only a silent part draws no
+- A silent extension part draws nothing when no view is registered for its `(pluginId, kind)`.
+  A registered view still draws it. A reply that holds only a hidden silent part draws no
   `Step Chain` header at all: the chain counts parts that a reader can see.
 - A silent part still reaches the record: the turn holds one `extension` step with
   `pluginId: "builtin.title"`, `kind: "session-title"`, and one part with
@@ -30,7 +32,7 @@ read the same. A part that the plugin marks silent is recorded and never drawn.
   `extension.part.end`, `extension.part.retract`) and never enter the Session Event Log. The
   log keeps the settled step instead, through `step.settle`.
 - Transient `{ "type": "extension" }` signals go to online subscribers only and are never
-  persisted. This build has no producer for them; see Gotchas.
+  persisted. The mounted plugin-hook extension produces them when a plugin hook fires.
 
 ## How to get to it (user POV)
 
@@ -42,8 +44,8 @@ The running app reaches the same components through a reply. The silent title pa
 of its own, so its proof is the record plus the title in the header. A granted approval lives
 inside the tool's own body: open the `Step Chain`, then the tool row (`guard · destroy`).
 
-An approval needs a tool that asks. No built-in tool asks under the `Edit` policy, so the
-helper installs one MCP server whose tool carries no annotation and does not auto-approve.
+An approval needs a tool that asks. The helper installs one MCP server whose tool carries no
+annotation and does not auto-approve, so the approval path runs on a tool with a view.
 
 ## Driving it with the guide helper
 
@@ -88,8 +90,8 @@ title` while the page marker lives; the record must hold the silent step and par
   must receive `step.start` (`stepType: "extension"`, `pluginId: "builtin.title"`),
   `extension.part.upsert`, `extension.part.end`, and `run.end`; the log must hold the settled
   step and no extension frame. The transient-frame check judges what the stream carried: no
-  frame is `BLOCKED` (this build has no producer), and a frame is `FAIL` until the check learns
-  to prove delivery and zero persistence together.
+  frame is `BLOCKED` (this plain scene triggers no plugin hook), and a frame is `FAIL` until
+  the check learns to prove delivery and zero persistence together.
 
 The workbench has its own helper, with the workbench running on port 6006:
 
@@ -135,8 +137,8 @@ Every proof must be able to fail:
 
 ## Gotchas
 
-- A silent part draws nothing on purpose. A missing card is not a bug: the record is the
-  proof.
+- A silent part draws nothing when it has no registered view. A missing card is not a bug:
+  the record is the proof.
 - The approval scope shows inside the tool body only. Open the chain first; a row that is
   still collapsed shows nothing.
 - The helper starts its own stacks, so it takes about a minute per case and needs free ports.
@@ -145,7 +147,8 @@ Every proof must be able to fail:
   the run gate drops the background cleanup writes. The UI is unaffected because the part is
   silent. The `title-failure` case fails the title while the reply still streams, which is the
   cleanup path this pass proves.
-- No shipped extension calls `api.stream.signal`, so the transient frame cannot be produced by
-  the running app without a host change. The check reports `BLOCKED` and does not fail.
+- The mounted plugin-hook extension calls `api.stream.signal` when a plugin hook fires. The
+  `wire` case uses a plain scene with no hook, so it sees no transient frame and reports
+  `BLOCKED`. A frame in that plain scene is still unexpected and fails.
 - The fallback card proves the unregistered path only. A view that a plugin registers at
   runtime has no story and no live producer in this build.

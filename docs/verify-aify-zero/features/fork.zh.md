@@ -42,13 +42,15 @@
 表里引的是人真正看到的那句，来自语言目录。服务端错误表里，四个代码有三个留着更短的
 措辞；`FORK_WOULD_CUT_PENDING_WORK` 一字不差。
 
-已结束的回答以 `done`、`aborted` 或 `error` 收尾。还在 `streaming` 或 `wait_review` 的
+已结束的回答以 `done`、`interrupted`、`aborted` 或 `error` 收尾。被运行护栏拦停的
+`interrupted` 回答可以分叉，并保留原因与详情。还在 `streaming` 或 `wait_review` 的
 回合不能当分叉点。
 
 ## 手工驱动
 
-没有剧本驱动一次成功的分叉：任何能走到已结束回答的剧本都能起一个，所以地图的「现场剧本」
-这一列写手工。两种拒绝需要特定的剧本，下面的做法点了名。路径：
+地图把 `artifacts-and-deliverables` 写成成功路径，`e2e/artifacts-and-deliverables.e2e.ts`
+会按 Fork。下面的 `slow-answer` 手工路径也能走通。两种拒绝需要特定的剧本，下面的做法点了名。
+路径：
 
 ```bash
 vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
@@ -58,8 +60,8 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 分叉图标。对的样子：打开一个标题为 `Fork: <源标题>` 的会话，历史停在那条回答。
 
 要 `FORK_WOULD_CUT_PENDING_WORK`，换一个会起后台任务的剧本，比如 `job-notice`：它在后台
-跑 `sleep 5`。按任务起来之后那条回答的分叉图标。任务只睡五秒，所以要立刻按。toast 会说
-出被切断的是什么。
+跑 `sleep 5`。发送前把审批档位设成 `Full access`，或在命令卡片上按 `Allow once`。按任务
+起来之后那条回答的分叉图标。任务只睡五秒，所以要立刻按。toast 会说出被切断的是什么。
 
 要 `TURN_NOT_FORKABLE`，在回答还在流的时候按分叉图标。窗口是第一批文字到流结束之间的
 时间。这是掐时间的检查，不是稳定剧本：立刻按，回合已经收尾就重来一次。
@@ -70,21 +72,22 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 - `packages/ui/tests/assistant-message-fork.test.tsx`：守住可访问名称，所以
   `getByRole("button", { name: "Fork", exact: true })` 能找到这个控件。松的 `/fork/iu`
   连侧栏里那条分叉也一起命中，因为标题以 `Fork:` 开头。
+- `e2e/artifacts-and-deliverables.e2e.ts` 在已结束的回答上按 Fork，并在浏览器里检查分叉。
 
 ## 两条需要小心搭现场的规则
 
 两条规则有服务端代码和单元测试。一条要剧本先把回合停住；另一条要在报告到达之前按下。
 
 - **回合停在 `wait_review` 时的分叉。** 规则本身是活的、也可驱动：它就是流中回答碰上的
-  同一个 `TURN_NOT_FORKABLE` 判断。驱动不了的是触发条件。没有档位会让内置工具先问
-  （ADR 0024），所以等 `Approve` 的剧本会一直等下去。问卷一定会问，它是进 `wait_review`
-  的另一条路：`interact` 在档位表里没有行，所以问题总会送到人眼前。仓库里只有一份问卷
-  剧本，写死在 `e2e/composer.e2e.ts` 里；它的问题出现在任何回答文字之前，所以没有剧本
-  能在那个状态下画出可按的分叉控件。
+  同一个 `TURN_NOT_FORKABLE` 判断。默认 `Edit` 档位会在快速通道之外的内置工具前问人，例如
+  `bash`，所以剧本可以停在审批卡片上。那种回合只有工具调用、没有回答文字，因此没有可按的
+  分叉控件。问卷也会问；仓库里写在 `e2e/composer.e2e.ts` 的问卷剧本把问题放在任何回答文字
+  之前，所以没有剧本会在该状态下画出可按的分叉控件。
 - **切断子代理报告的分叉。** `cutsPendingWork` 把单元的启动和报告当成一个判断，它不看单元
   的种类。两个剧本都能走到这里。`subagent-stop` 把子代理的首块拖到 25 秒，父回合立刻
   结算，所以那一趟能在窗口里按下图标，碰上 `FORK_WOULD_CUT_PENDING_WORK`。`job-notice`
-  用后台任务碰上同一个拒绝，它的报告同样在按下之后才到。
+  用后台任务碰上同一个拒绝，它的报告同样在按下之后才到。先用 `Full access` 启动
+  `job-notice`，后台任务才不会被命令卡片挡住。
 
 ## 坑
 
