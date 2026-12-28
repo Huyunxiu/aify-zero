@@ -6,5 +6,18 @@
   "tray.downloadingUpdate": "Downloading Update ({{percent}}%)",
   "tray.verifyingUpdate": "Verifying Update...",
   "tray.restartToUpdate": "Restart to Update ({{version}})",
-  "tray.quit": "Quit"
+  "tray.quit": "Quit",
+  "outbox.defaultTitle": "Aify Zero",
+  "outbox.title.waitReview": "Action needed · {{title}}",
+  "outbox.title.interrupted": "Run paused · {{title}}",
+  "outbox.title.error": "Run failed · {{title}}",
+  "outbox.body.approval": "Waiting for your approval to continue.",
+  "outbox.body.approvalTool": "Waiting for your approval to run {{tool}}.",
+  "outbox.body.questionnaire": "Waiting for your answers to continue.",
+  "outbox.body.questionnaireTitle": "Question: {{topic}}",
+  "outbox.body.interrupted": "Run Guard paused this run.",
+  "outbox.body.interruptedLoop": "Run Guard paused this run after detecting a loop.",
+  "outbox.body.interruptedBudget": "Run Guard paused this run after reaching the Equivalent Tokens budget.",
+  "outbox.body.interruptedStepFuse": "Run Guard paused this run at the step safety fuse.",
+  "outbox.body.error": "The background run stopped with an error."
 }

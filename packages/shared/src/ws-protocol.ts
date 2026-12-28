@@ -72,16 +72,60 @@ export type WorkspaceTrustNoticeData = {
   readonly message: string;
 };
 
-/** 一次投递的内容：标题、正文，以及它指向的会话与回合。 */
+/** The four Run settlement outcomes that produce an Outbox delivery (ADR-0094). */
+export const OUTBOX_DELIVERY_KINDS = [
+  "done",
+  "wait_review",
+  "interrupted",
+  "error",
+] as const;
+
+/** Why an Outbox Item asks for the Operator's attention. */
+export type OutboxDeliveryKind = (typeof OUTBOX_DELIVERY_KINDS)[number];
+
+/** Sub-reasons carried with `wait_review` deliveries. */
+export const OUTBOX_WAIT_REVIEW_REASONS = [
+  "approval",
+  "questionnaire",
+] as const;
+
+/**
+ * Sub-reasons carried with `interrupted` deliveries.
+ *
+ * Duplicated from `INTERRUPT_REASONS` in `@workspace/agent-client` because
+ * `@workspace/agent-client` depends on `@workspace/shared` and cannot be
+ * imported back here without a cycle.
+ */
+export const OUTBOX_INTERRUPTED_REASONS = [
+  "loop",
+  "budget",
+  "step_fuse",
+] as const;
+
+export type OutboxWaitReviewReason =
+  (typeof OUTBOX_WAIT_REVIEW_REASONS)[number];
+
+export type OutboxInterruptedReason =
+  (typeof OUTBOX_INTERRUPTED_REASONS)[number];
+
+export type OutboxDeliveryReason =
+  | OutboxWaitReviewReason
+  | OutboxInterruptedReason;
+
+/** One Outbox delivery pushed over `/api/ws` to the desktop shell. */
 export type OutboxDelivery = {
-  /** 发件项 id；回执用它。 */
+  /** Outbox Item id used in `outbox.ack`. */
   readonly id: string;
   readonly sessionId: string;
-  readonly turnId: string;
-  /** 会话标题。 */
+  /** Settled turn id, or `null` when an early error stopped the run before creating a turn. */
+  readonly turnId: string | null;
+  /** Delivery kind that produced this item. */
+  readonly kind: OutboxDeliveryKind;
   readonly title: string;
-  /** 从回合最后一段文本截出来的正文。 */
+  /** Concise extracted text, tool/question hint, or error snippet; may be empty for non-`done` deliveries. */
   readonly body: string;
+  /** Optional structured sub-reason for `wait_review` or `interrupted` deliveries. */
+  readonly reason?: OutboxDeliveryReason;
 };
 
 export type OutboxDeliveryData = {
@@ -98,44 +142,107 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value !== "";
 
+const isOneOf = <T extends string>(
+  values: readonly T[],
+  value: unknown
+): value is T =>
+  typeof value === "string" && (values as readonly string[]).includes(value);
+
+/** Whether `value` is one of the four Outbox delivery kinds (ADR-0094). */
+export const isOutboxDeliveryKind = (
+  value: unknown
+): value is OutboxDeliveryKind => isOneOf(OUTBOX_DELIVERY_KINDS, value);
+
+const ALLOWED_OUTBOX_DELIVERY_KEYS = new Set([
+  "body",
+  "id",
+  "kind",
+  "reason",
+  "sessionId",
+  "title",
+  "turnId",
+]);
+
+const parseOutboxDeliveryReason = (
+  kind: OutboxDeliveryKind,
+  reason: unknown,
+  index: number
+): OutboxDeliveryReason | undefined => {
+  if (reason === undefined) {
+    return undefined;
+  }
+
+  if (kind === "wait_review" && isOneOf(OUTBOX_WAIT_REVIEW_REASONS, reason)) {
+    return reason;
+  }
+
+  if (kind === "interrupted" && isOneOf(OUTBOX_INTERRUPTED_REASONS, reason)) {
+    return reason;
+  }
+
+  throw new Error(
+    `ws: outbox.notify item ${String(index)} has an invalid reason for kind "${kind}"`
+  );
+};
+
 /**
- * 校验一条 `outbox.notify` 的载荷。
+ * Validate an `outbox.notify` payload.
  *
- * 只认这些字段：多一个、少一个都按坏帧处理。协议两端都在同一个仓库里，
- * 宽松解析只会让漂移更晚被发现。
+ * Only the documented fields are accepted so protocol drift between server and
+ * desktop fails fast.
  *
- * @param data - 消息里的 `data`。
- * @returns 校验过的载荷。
- * @throws {Error} 不是对象，或某一项形状不对。
+ * @param data - The `data` field of the channel message.
+ * @returns The validated delivery payload.
+ * @throws {Error} When the payload shape, kind, or reason is invalid.
  */
 export function parseOutboxNotify(data: unknown): OutboxDeliveryData {
   if (!isRecord(data) || !Array.isArray(data.items)) {
     throw new Error("ws: outbox.notify data must hold an items array");
   }
 
-  const items = data.items.map((item: unknown, index: number) => {
-    if (!isRecord(item)) {
-      throw new Error(
-        `ws: outbox.notify item ${String(index)} is not an object`
-      );
+  const items = data.items.map(
+    (item: unknown, index: number): OutboxDelivery => {
+      if (!isRecord(item)) {
+        throw new Error(
+          `ws: outbox.notify item ${String(index)} is not an object`
+        );
+      }
+
+      for (const key of Object.keys(item)) {
+        if (!ALLOWED_OUTBOX_DELIVERY_KEYS.has(key)) {
+          throw new Error(
+            `ws: outbox.notify item ${String(index)} has an unexpected field "${key}"`
+          );
+        }
+      }
+
+      const { id, sessionId, turnId, kind, title, body, reason } = item;
+
+      if (!isOutboxDeliveryKind(kind)) {
+        throw new Error(
+          `ws: outbox.notify item ${String(index)} has an invalid kind`
+        );
+      }
+
+      if (
+        !isNonEmptyString(id) ||
+        !isNonEmptyString(sessionId) ||
+        (turnId !== null && !isNonEmptyString(turnId)) ||
+        typeof title !== "string" ||
+        typeof body !== "string"
+      ) {
+        throw new Error(
+          `ws: outbox.notify item ${String(index)} has a bad field`
+        );
+      }
+
+      const parsedReason = parseOutboxDeliveryReason(kind, reason, index);
+
+      return parsedReason === undefined
+        ? { body, id, kind, sessionId, title, turnId }
+        : { body, id, kind, reason: parsedReason, sessionId, title, turnId };
     }
-
-    const { id, sessionId, turnId, title, body } = item;
-
-    if (
-      !isNonEmptyString(id) ||
-      !isNonEmptyString(sessionId) ||
-      !isNonEmptyString(turnId) ||
-      typeof title !== "string" ||
-      typeof body !== "string"
-    ) {
-      throw new Error(
-        `ws: outbox.notify item ${String(index)} has a bad field`
-      );
-    }
-
-    return { body, id, sessionId, title, turnId };
-  });
+  );
 
   return { items };
 }

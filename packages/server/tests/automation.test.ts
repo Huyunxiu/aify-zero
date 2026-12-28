@@ -1391,6 +1391,8 @@ describe("automation routes", () => {
         payload: { model: MODEL },
       });
       await server.runtime.store.recordOutboxItem({
+        kind: "done",
+        runId: `run-done-${index}-${automation.id}`,
         sessionId: runId,
         turnId: `turn-done-${index}-${automation.id}`,
       });

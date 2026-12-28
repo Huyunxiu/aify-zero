@@ -7,7 +7,7 @@ import {
   DEFAULT_OUTBOX_SCAN_MS,
   OutboxDispatcher,
 } from "../src/outbox/dispatcher";
-import { deliveryBody } from "../src/outbox/snippet";
+import { deliveryBody, deliveryContent } from "../src/outbox/snippet";
 import type { OutboxCandidate, OutboxStore } from "../src/outbox/types";
 import {
   OUTBOX_EXPIRE_MS,
@@ -21,6 +21,7 @@ const candidate = (
   overrides: Partial<OutboxCandidate> = {}
 ): OutboxCandidate => ({
   id: "outbox-1",
+  kind: "done",
   sessionId: "session-1",
   title: "Fix the build",
   turnId: "turn-1",
@@ -160,9 +161,177 @@ describe(OutboxDispatcher, () => {
       {
         body: "all tests pass",
         id: "outbox-1",
+        kind: "done",
         sessionId: "session-1",
         title: "Fix the build",
         turnId: "turn-1",
+      },
+    ]);
+  });
+
+  test("dispatches wait_review, interrupted, and error deliveries without assistant prose", async () => {
+    const h = harness({});
+    const turns = new Map<string, TurnRecord>([
+      [
+        "turn-approval",
+        turnRecord({
+          content: [
+            {
+              content: [
+                {
+                  approval: { createdAt: NOW, id: "approval-1" },
+                  input: { command: "rm -rf dist" },
+                  state: "approval-requested",
+                  toolCallId: "call-1",
+                  type: "tool-bash",
+                },
+              ],
+              id: "step-1",
+              type: "assistant",
+            },
+          ],
+          id: "turn-approval",
+          status: "wait_review",
+          type: "assistant",
+        }),
+      ],
+      [
+        "turn-questionnaire",
+        turnRecord({
+          content: [
+            {
+              content: [
+                {
+                  approval: { createdAt: NOW, id: "approval-2" },
+                  input: { title: "Pick a deploy target" },
+                  state: "approval-requested",
+                  toolCallId: "call-2",
+                  type: "tool-questionnaire",
+                },
+              ],
+              id: "step-2",
+              type: "assistant",
+            },
+          ],
+          id: "turn-questionnaire",
+          status: "wait_review",
+          type: "assistant",
+        }),
+      ],
+      [
+        "turn-interrupted",
+        turnRecord({
+          content: [],
+          id: "turn-interrupted",
+          interruptDetail: "Run Guard paused this run",
+          interruptReason: "loop",
+          status: "interrupted",
+          type: "assistant",
+        }),
+      ],
+      [
+        "turn-error",
+        turnRecord({
+          content: [],
+          error: "Provider returned 503",
+          id: "turn-error",
+          status: "error",
+          type: "assistant",
+        }),
+      ],
+    ]);
+
+    const readIds: string[] = [];
+    h.store.listOutboxCandidates = () =>
+      Promise.resolve([
+        candidate({
+          id: "ob-approval",
+          kind: "wait_review",
+          turnId: "turn-approval",
+        }),
+        candidate({
+          id: "ob-question",
+          kind: "wait_review",
+          turnId: "turn-questionnaire",
+        }),
+        candidate({
+          id: "ob-interrupted",
+          kind: "interrupted",
+          turnId: "turn-interrupted",
+        }),
+        candidate({
+          id: "ob-error",
+          kind: "error",
+          turnId: "turn-error",
+        }),
+        candidate({
+          id: "ob-early-error",
+          kind: "error",
+          turnId: null,
+        }),
+      ]);
+    h.store.getTurnRecord = (_sessionId, turnId) => {
+      readIds.push(turnId);
+      return Promise.resolve(turns.get(turnId) ?? null);
+    };
+
+    const dispatcher = new OutboxDispatcher({
+      channels: h.channels,
+      now: () => NOW,
+      store: h.store,
+    });
+
+    await runOnce(dispatcher, () => h.sent.length > 0);
+
+    expect(readIds).toStrictEqual([
+      "turn-approval",
+      "turn-questionnaire",
+      "turn-interrupted",
+      "turn-error",
+    ]);
+    expect(h.sent[0]).toStrictEqual([
+      {
+        body: "bash",
+        id: "ob-approval",
+        kind: "wait_review",
+        reason: "approval",
+        sessionId: "session-1",
+        title: "Fix the build",
+        turnId: "turn-approval",
+      },
+      {
+        body: "Pick a deploy target",
+        id: "ob-question",
+        kind: "wait_review",
+        reason: "questionnaire",
+        sessionId: "session-1",
+        title: "Fix the build",
+        turnId: "turn-questionnaire",
+      },
+      {
+        body: "",
+        id: "ob-interrupted",
+        kind: "interrupted",
+        reason: "loop",
+        sessionId: "session-1",
+        title: "Fix the build",
+        turnId: "turn-interrupted",
+      },
+      {
+        body: "Provider returned 503",
+        id: "ob-error",
+        kind: "error",
+        sessionId: "session-1",
+        title: "Fix the build",
+        turnId: "turn-error",
+      },
+      {
+        body: "",
+        id: "ob-early-error",
+        kind: "error",
+        sessionId: "session-1",
+        title: "Fix the build",
+        turnId: null,
       },
     ]);
   });
@@ -389,5 +558,101 @@ describe(deliveryBody, () => {
   test("returns an empty body for a turn without text", () => {
     expect(deliveryBody({ content: [], type: "assistant" } as never)).toBe("");
     expect(deliveryBody()).toBe("");
+  });
+});
+
+describe(deliveryContent, () => {
+  test("never leaks assistant prose into wait_review approval body when no held tool part exists", () => {
+    const turn = {
+      content: [
+        {
+          content: [{ text: "Let me run a command first.", type: "text" }],
+          id: "step-1",
+          type: "assistant",
+        },
+      ],
+      id: "turn-1",
+      status: "wait_review",
+      type: "assistant",
+    };
+
+    expect(deliveryContent("wait_review", turn as never)).toStrictEqual({
+      body: "",
+      reason: "approval",
+    });
+  });
+
+  test("falls back to first questionnaire prompt or empty string when questionnaire title is absent", () => {
+    const withPrompt = {
+      content: [
+        {
+          content: [
+            {
+              approval: { createdAt: NOW, id: "a-1" },
+              input: { questions: [{ prompt: "Which environment?" }] },
+              state: "approval-requested",
+              toolCallId: "call-1",
+              type: "tool-questionnaire",
+            },
+          ],
+          id: "step-1",
+          type: "assistant",
+        },
+      ],
+      id: "turn-1",
+      status: "wait_review",
+      type: "assistant",
+    };
+    const withoutPrompt = {
+      content: [
+        {
+          content: [
+            {
+              approval: { createdAt: NOW, id: "a-2" },
+              input: {},
+              state: "approval-requested",
+              toolCallId: "call-2",
+              type: "tool-questionnaire",
+            },
+            { text: "Unrelated assistant prose", type: "text" },
+          ],
+          id: "step-2",
+          type: "assistant",
+        },
+      ],
+      id: "turn-2",
+      status: "wait_review",
+      type: "assistant",
+    };
+
+    expect(deliveryContent("wait_review", withPrompt as never)).toStrictEqual({
+      body: "Which environment?",
+      reason: "questionnaire",
+    });
+    expect(
+      deliveryContent("wait_review", withoutPrompt as never)
+    ).toStrictEqual({
+      body: "",
+      reason: "questionnaire",
+    });
+  });
+
+  test("omits reason when interrupted turn has no interruptReason and returns empty body when error turn has no message", () => {
+    expect(
+      deliveryContent("interrupted", {
+        content: [],
+        id: "turn-int",
+        status: "interrupted",
+        type: "assistant",
+      } as never)
+    ).toStrictEqual({ body: "" });
+    expect(
+      deliveryContent("error", {
+        content: [],
+        id: "turn-err",
+        status: "error",
+        type: "assistant",
+      } as never)
+    ).toStrictEqual({ body: "" });
   });
 });

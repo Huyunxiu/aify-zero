@@ -348,13 +348,11 @@ export interface AgentStore {
   ): Promise<number>;
 
   /**
-   * Retires the unread mark a finished turn left behind, by moving a session
-   * out of `done` and back to `idle`.
+   * Mark a visible session's settled delivery as read (ADR-0020, ADR-0094).
    *
-   * Scoped to `done` so it cannot walk over a live one: a session that is
-   * `running`, or already settled into `canceled`/`error`, is left alone. It
-   * also leaves `activeStreamId` untouched — the stream's marker is not this
-   * call's business.
+   * Flips only `done` to `idle`, expires pending Outbox items for all four
+   * delivery kinds (`done`, `wait_review`, `interrupted`, `error`), and leaves
+   * `running`, `idle`, and `canceled` untouched.
    *
    * @returns rows changed, so a caller can tell a real read from a no-op.
    */

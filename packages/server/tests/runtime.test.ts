@@ -127,6 +127,7 @@ describe(createServerRuntime, () => {
       runtimeB.outboxChannels.send([
         {
           id: "b-1",
+          kind: "done",
           sessionId: "s-b",
           turnId: "t-b",
           title: "B",

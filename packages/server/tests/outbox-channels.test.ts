@@ -46,6 +46,7 @@ describe("outbox channels", () => {
       {
         body: "done",
         id: "outbox-1",
+        kind: "done",
         sessionId: "session-1",
         title: "Fix the build",
         turnId: "turn-1",

@@ -19,6 +19,7 @@ import {
   timer_table,
 } from "@workspace/db";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
+import { isOutboxDeliveryKind } from "@workspace/shared/ws-protocol";
 import {
   and,
   asc,
@@ -607,31 +608,43 @@ export class SessionStore implements Pick<
       );
     return result.rowsAffected;
   }
+  /**
+   * Mark a visible session's settled delivery as read (ADR-0020, ADR-0094).
+   *
+   * Flips only `done` to `idle`, expires pending Outbox items for all four
+   * delivery kinds, and leaves `running`, `idle`, and `canceled` untouched.
+   */
   async markSessionRead(sessionId: string): Promise<number> {
     return await this.#db.transaction(async (tx) => {
-      // Only `done` counts. A session that already started a new turn, or that sits
-      // in `canceled`/`error`, must not go back to `idle` because of one read.
-      const result = await tx
-        .update(session_table)
-        .set({ status: "idle" })
+      const [current] = await tx
+        .select({ status: session_table.status })
+        .from(session_table)
         .where(
-          and(
-            eq(session_table.id, sessionId),
-            eq(session_table.status, "done"),
-            isNull(session_table.deletedAt)
-          )
-        );
+          and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+        )
+        .limit(1);
 
-      // No change of status means nothing happened. A session that runs or that
-      // already failed keeps its pending rows, even when the page calls this.
-      if (result.rowsAffected === 0) {
+      if (!current || !isOutboxDeliveryKind(current.status)) {
         return 0;
       }
 
-      // A read mark also counts as reading the system notices of this session: their
-      // rows point at turns of the session record. If they stay, a later run that
-      // writes `done` again shows the old rows together with the new ones.
-      await tx
+      let changed = 0;
+
+      if (current.status === "done") {
+        const result = await tx
+          .update(session_table)
+          .set({ status: "idle" })
+          .where(
+            and(
+              eq(session_table.id, sessionId),
+              eq(session_table.status, "done"),
+              isNull(session_table.deletedAt)
+            )
+          );
+        changed = result.rowsAffected;
+      }
+
+      const expired = await tx
         .update(outbox_item_table)
         .set({ expiredAt: new Date() })
         .where(
@@ -642,7 +655,7 @@ export class SessionStore implements Pick<
           )
         );
 
-      return result.rowsAffected;
+      return current.status === "done" ? changed : expired.rowsAffected;
     });
   }
 

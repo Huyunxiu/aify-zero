@@ -372,8 +372,48 @@ describe("createSessionClient lifecycle and hydration", () => {
 
     await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
     expect(client.getStatus()).toBe("error");
+    expect(client.hasRunEnded()).toBeFalsy();
     expect(client.getError()?.message).toBe("turns unavailable");
     expect(openEvents).not.toHaveBeenCalled();
+  });
+
+  test("exhausting stream reconnects leaves an error that is not a settled Run", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const first = sessionEvents();
+      let attempts = 0;
+      const openEvents = vi.fn<SessionTransport["openEvents"]>(() => {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.resolve(first.stream)
+          : Promise.reject(new Error("link lost"));
+      });
+      const client = createSessionClient({
+        id: "session-1",
+        hydrate: false,
+        transport: createTestTransport({ openEvents }),
+      });
+
+      client.start();
+      await vi.advanceTimersByTimeAsync(0);
+      first.send({ type: "ready", epoch: "epoch-1", seq: 0 });
+      first.send({ seq: 1, streamId: "run-1", type: "run.start" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.getStatus()).toBe("streaming");
+
+      first.close();
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(4000);
+
+      expect(openEvents).toHaveBeenCalledTimes(4);
+      expect(client.getStatus()).toBe("error");
+      expect(client.hasRunEnded()).toBeFalsy();
+      client.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("destroy() during pending loadTranscript ignores stale result and skips openEvents", async () => {
@@ -997,6 +1037,7 @@ describe("createSessionClient queue", () => {
 
     expect(client.getTurns()).toStrictEqual([]);
     expect(client.getStatus()).toBe("error");
+    expect(client.hasRunEnded()).toBeFalsy();
 
     client.destroy();
     events.close();
@@ -1571,7 +1612,76 @@ describe("session events", () => {
     });
 
     await vi.waitFor(() => expect(client.getStatus()).toBe("error"));
+    expect(client.hasRunEnded()).toBeTruthy();
     expect(client.getError()?.message).toBe("model exploded");
+
+    client.destroy();
+    events.close();
+  });
+
+  test("a new send clears the ended-Run signal before a failed send", async () => {
+    const events = sessionEvents();
+    let signalDuringSend: boolean | undefined;
+
+    const client = createSessionClient({
+      id: "session-1",
+      hydrate: false,
+      throttleMs: 0,
+      transport: createTestTransport({
+        openEvents: () => Promise.resolve(events.stream),
+        write: {
+          send: () => {
+            signalDuringSend = client.hasRunEnded();
+            return Promise.reject(new Error("network failed"));
+          },
+        },
+      }),
+    });
+    client.start();
+
+    await flush();
+
+    events.send({ seq: 1, streamId: "run-1", type: "run.start" });
+    events.send({
+      failure: "failed once",
+      seq: 2,
+      streamId: "run-1",
+      type: "run.end",
+    });
+    await vi.waitFor(() => expect(client.hasRunEnded()).toBeTruthy());
+
+    await expect(
+      client.submit({
+        turn: userTurn("u1", "Retry"),
+        payload: { model: TEST_MODEL },
+      })
+    ).rejects.toThrow("network failed");
+    expect(signalDuringSend).toBeFalsy();
+    expect(client.getStatus()).toBe("error");
+    expect(client.hasRunEnded()).toBeFalsy();
+
+    client.destroy();
+    events.close();
+  });
+
+  test("a failed continue leaves an error that is not a settled Run", async () => {
+    const events = sessionEvents();
+    const client = createSessionClient({
+      id: "session-1",
+      hydrate: false,
+      transport: createTestTransport({
+        openEvents: () => Promise.resolve(events.stream),
+        write: {
+          continueInterrupted: () => Promise.reject(new Error("resume failed")),
+        },
+      }),
+    });
+    client.start();
+    await flush();
+
+    await expect(client.continueInterrupted()).rejects.toThrow("resume failed");
+    expect(client.getStatus()).toBe("error");
+    expect(client.hasRunEnded()).toBeFalsy();
 
     client.destroy();
     events.close();

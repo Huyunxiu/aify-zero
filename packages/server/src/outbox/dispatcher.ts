@@ -1,8 +1,9 @@
+import type { TurnRecord } from "@workspace/agent/store";
 import { logger } from "@workspace/shared/logger";
 import type { OutboxDelivery } from "@workspace/shared/ws-protocol";
 
 import type { OutboxChannels } from "./channels";
-import { deliveryBody } from "./snippet";
+import { deliveryContent } from "./snippet";
 import type { OutboxCandidate, OutboxDeliveries, OutboxStore } from "./types";
 import { OUTBOX_EXPIRE_MS, OUTBOX_RACE_MS, OUTBOX_RETENTION_MS } from "./types";
 
@@ -45,14 +46,11 @@ export type OutboxDispatcherState = {
 };
 
 /**
- * 发件箱的投递器。
+ * Outbox Delivery Dispatcher (ADR-0019, ADR-0094).
  *
- * 它只做一件事：把到条件的发件项推给在等的连接，收回执，记账。到条件的三条
- * 判断都写在查询里（会话仍是 `done`、过了竞态余量、不早于连接登记的时刻），
- * 所以这里没有第二套规则。
- *
- * 它不弹通知：能弹的只有桌面进程。推出去之后这一行就不再推第二次——回执丢了
- * 就丢了，比重复弹一条更让人舒服。
+ * Sweeps eligible Outbox items (session status matching the row's delivery kind,
+ * past the race window, and created after subscription), pushes them once to
+ * the desktop channel, and stamps `delivered_at` when confirmed receipts arrive.
  */
 export class OutboxDispatcher {
   readonly #store: OutboxStore;
@@ -223,7 +221,6 @@ export class OutboxDispatcher {
     }
   }
 
-  /** 给候选配上正文；读不出来的行留着下一轮再试，没正文的行直接记过。 */
   async #collect(
     candidates: readonly OutboxCandidate[]
   ): Promise<OutboxDeliveries> {
@@ -234,32 +231,34 @@ export class OutboxDispatcher {
         continue;
       }
 
-      let body: string;
+      let record: TurnRecord | null = null;
 
-      try {
-        const record = await this.#store.getTurnRecord(
-          candidate.sessionId,
-          candidate.turnId
-        );
+      if (candidate.turnId !== null) {
+        try {
+          record = await this.#store.getTurnRecord(
+            candidate.sessionId,
+            candidate.turnId
+          );
+        } catch (error) {
+          this.#warn(`[outbox] failed to read turn ${candidate.turnId}`, error);
 
-        body = deliveryBody(record?.content);
-      } catch (error) {
-        // 一条读失败不能连累这一批的其余行，也不能把它记成「推过」。
-        this.#warn(`[outbox] failed to read turn ${candidate.turnId}`, error);
-
-        continue;
+          continue;
+        }
       }
 
-      if (body === "") {
-        // 没有正文的行永远不会变得有正文：记过，等它过期。
+      const content = deliveryContent(candidate.kind, record?.content);
+
+      if (content === null) {
         this.#remember(candidate.id);
 
         continue;
       }
 
       items.push({
-        body,
+        body: content.body,
         id: candidate.id,
+        kind: candidate.kind,
+        ...(content.reason === undefined ? {} : { reason: content.reason }),
         sessionId: candidate.sessionId,
         title: candidate.title,
         turnId: candidate.turnId,

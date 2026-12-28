@@ -71,6 +71,8 @@ export type UseAgentSessionResponse = {
   /** Whether the aggregate read finished; an empty snapshot then means "nothing runs". */
   hasLoadedActivities: boolean;
   hydrated: boolean;
+  /** Whether the current status came from an ended Run stream. */
+  runEnded: boolean;
   loadOlderTurns: () => Promise<void>;
   loadTurnSteps: (turnId: string) => Promise<void>;
   refreshActivities: () => Promise<void>;
@@ -235,6 +237,11 @@ export function useConversationSession(
     sessionClient.isHydrated,
     sessionClient.isHydrated
   );
+  const runEnded = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.hasRunEnded,
+    sessionClient.hasRunEnded
+  );
 
   return {
     turns,
@@ -246,6 +253,7 @@ export function useConversationSession(
     loadingOlderTurns,
     pendingMessages,
     hydrated,
+    runEnded,
     loadOlderTurns: sessionClient.loadOlderTurns,
     loadTurnSteps: sessionClient.loadTurnSteps,
     refreshActivities: sessionClient.refreshActivities,

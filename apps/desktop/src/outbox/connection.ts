@@ -9,10 +9,69 @@ import {
   parseOutboxNotify,
   WEBSOCKET_OPEN,
 } from "@workspace/shared/ws-protocol";
-import type { OutboxDelivery } from "@workspace/shared/ws-protocol";
+import type {
+  OutboxDelivery,
+  OutboxInterruptedReason,
+} from "@workspace/shared/ws-protocol";
 import { Notification } from "electron";
 import ReconnectingWebSocket from "partysocket/ws";
 import WebSocket from "ws";
+
+import { t } from "../i18n";
+import type { DesktopStringKey } from "../i18n";
+
+const INTERRUPTED_BODY_KEYS: Record<OutboxInterruptedReason, DesktopStringKey> =
+  {
+    budget: "outbox.body.interruptedBudget",
+    loop: "outbox.body.interruptedLoop",
+    step_fuse: "outbox.body.interruptedStepFuse",
+  };
+
+const formatDeliveryNotice = (
+  item: OutboxDelivery
+): { readonly title: string; readonly body: string } => {
+  const sessionTitle = item.title.trim() || t("outbox.defaultTitle");
+
+  switch (item.kind) {
+    case "done": {
+      return { body: item.body, title: sessionTitle };
+    }
+    case "wait_review": {
+      const title = t("outbox.title.waitReview", { title: sessionTitle });
+      if (item.reason === "questionnaire") {
+        return {
+          body: item.body
+            ? t("outbox.body.questionnaireTitle", { topic: item.body })
+            : t("outbox.body.questionnaire"),
+          title,
+        };
+      }
+      return {
+        body: item.body
+          ? t("outbox.body.approvalTool", { tool: item.body })
+          : t("outbox.body.approval"),
+        title,
+      };
+    }
+    case "interrupted": {
+      const title = t("outbox.title.interrupted", { title: sessionTitle });
+      const bodyKey =
+        item.reason !== undefined && item.reason in INTERRUPTED_BODY_KEYS
+          ? INTERRUPTED_BODY_KEYS[item.reason as OutboxInterruptedReason]
+          : "outbox.body.interrupted";
+      return { body: t(bodyKey), title };
+    }
+    case "error": {
+      return {
+        body: item.body || t("outbox.body.error"),
+        title: t("outbox.title.error", { title: sessionTitle }),
+      };
+    }
+    default: {
+      return { body: item.body, title: sessionTitle };
+    }
+  }
+};
 
 /** 重连的起点与上限：本地 server 通常一秒内就能连上。 */
 const RECONNECT_MIN_MS = 1000;
@@ -249,9 +308,10 @@ export class OutboxConnection {
     let failure: string | undefined;
 
     try {
+      const notice = formatDeliveryNotice(item);
       const notification = new Notification({
-        body: item.body,
-        title: item.title,
+        body: notice.body,
+        title: notice.title,
       });
       notification.on("click", () => {
         this.#options.onOpenSession(item.sessionId);

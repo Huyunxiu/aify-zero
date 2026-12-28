@@ -27,6 +27,7 @@ import { AgentSession } from "../../src/agent-session";
 import { Agent } from "../../src/agents";
 import type { Subagents } from "../../src/extensions/capabilities";
 import { JobRegistry } from "../../src/jobs/registry";
+import type { OutboxRecordInput } from "../../src/outbox/types";
 import type { AgentRunnerStore } from "../../src/runtime";
 import { createAgentRunner } from "../../src/runtime";
 import type {
@@ -141,6 +142,7 @@ class FakeStore {
   readonly atWaitReview: SessionRecord[] = [];
   readonly lastPayloads: { sessionId: string; payload: InboxPayload }[] = [];
   readonly savedSessions: (Partial<SessionRecord> & { id: string })[] = [];
+  readonly order: string[] | undefined;
   /** Every turn row a runner wrote, so a test can assert that none was. */
   readonly turnWrites: string[] = [];
   readonly updatedTurns: {
@@ -151,7 +153,9 @@ class FakeStore {
   branchTurns: TurnRecord[] = [];
   claimOnRead = true;
 
-  constructor(sessions: SessionRecord[] = []) {
+  constructor(sessions: SessionRecord[] = [], order?: string[]) {
+    this.order = order;
+
     for (const entry of sessions) {
       this.sessions.set(entry.id, entry);
     }
@@ -254,6 +258,8 @@ class FakeStore {
   }
 
   setActiveStream(sessionId: string, streamId: string) {
+    this.order?.push("setActiveStream");
+
     const entry = this.sessions.get(sessionId);
     if (entry) {
       entry.activeStreamId = streamId;
@@ -267,6 +273,8 @@ class FakeStore {
     status: SessionEndStatus,
     options?: StreamActivityOption
   ) {
+    this.order?.push("clearActiveStream");
+
     this.cleared.push({
       sessionId,
       streamId,
@@ -3067,5 +3075,390 @@ describe("AgentRunner tracked extension tasks", () => {
 
     expect(store.startedRuns).toStrictEqual([]);
     await runner.shutdown();
+  });
+
+  test("records Outbox items for done-with-text, wait_review, interrupted, and error runs, and skips silent done and canceled", async () => {
+    const cases: {
+      name: string;
+      status: SessionEndStatus;
+      turn?: AgentTurn<AgentToolSet>;
+    }[] = [
+      {
+        name: "s-outbox-done",
+        status: "done",
+        turn: assistantTurn("t-done", [
+          assistantStep("st-done", { text: "All green." }),
+        ]),
+      },
+      {
+        name: "s-outbox-silent",
+        status: "done",
+        turn: assistantTurn("t-silent", [
+          assistantStep("st-silent", { text: "   " }),
+        ]),
+      },
+      {
+        name: "s-outbox-review",
+        status: "wait_review",
+        turn: assistantTurn("t-review", []),
+      },
+      {
+        name: "s-outbox-interrupted",
+        status: "interrupted",
+        turn: assistantTurn("t-interrupted", []),
+      },
+      {
+        name: "s-outbox-error-no-turn",
+        status: "error",
+        turn: undefined,
+      },
+      {
+        name: "s-outbox-canceled",
+        status: "canceled",
+        turn: assistantTurn("t-canceled", [
+          assistantStep("st-canceled", { text: "Aborted." }),
+        ]),
+      },
+    ];
+
+    const store = new FakeStore(cases.map((entry) => session(entry.name)));
+    const recorded: OutboxRecordInput[] = [];
+    const bySession = new Map(cases.map((entry) => [entry.name, entry]));
+
+    factoryHook.create = (options) => {
+      const target = bySession.get(options.sessionId);
+      const agent = new Agent({
+        approvalPolicy: options.approvalPolicy ?? "edit",
+        name: "main",
+        sessionId: options.sessionId,
+        session: options.session,
+        store: options.store,
+        context: new AgentContext({
+          sandbox: options.sandbox,
+          sessionId: options.sessionId,
+          projectDirs: options.projectDirs,
+          sessionDir: options.sessionDir,
+          model: options.model.ref,
+        }),
+        model: options.model.ref,
+        resolveModel: options.resolveModel,
+      });
+      vi.spyOn(agent, "stream").mockImplementation((streamOptions) => {
+        queueMicrotask(() => {
+          void streamOptions.onFinish(target?.status ?? "done", target?.turn);
+        });
+        return Promise.resolve(
+          new ReadableStream({
+            start(controller) {
+              controller.close();
+            },
+          })
+        );
+      });
+      return Promise.resolve(agent);
+    };
+
+    const runner = createAgentRunner({
+      outbox: {
+        recordOutboxItem: (input) => {
+          recorded.push(input);
+          return Promise.resolve();
+        },
+      },
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: ({ sessionId }) => Promise.resolve(hostConfig(sessionId)),
+    });
+
+    for (const entry of cases) {
+      await runner.enqueue({
+        sessionId: entry.name,
+        turn: userTurn(`u-${entry.name}`),
+        model: testModel(),
+      });
+    }
+
+    await vi.waitFor(() => {
+      expect(store.cleared).toHaveLength(cases.length);
+    });
+
+    expect(
+      recorded.map(({ kind, sessionId, turnId, runId }) => ({
+        hasRunId: runId.length > 0,
+        kind,
+        sessionId,
+        turnId,
+      }))
+    ).toStrictEqual([
+      {
+        hasRunId: true,
+        kind: "done",
+        sessionId: "s-outbox-done",
+        turnId: "t-done",
+      },
+      {
+        hasRunId: true,
+        kind: "wait_review",
+        sessionId: "s-outbox-review",
+        turnId: "t-review",
+      },
+      {
+        hasRunId: true,
+        kind: "interrupted",
+        sessionId: "s-outbox-interrupted",
+        turnId: "t-interrupted",
+      },
+      {
+        hasRunId: true,
+        kind: "error",
+        sessionId: "s-outbox-error-no-turn",
+        turnId: null,
+      },
+    ]);
+
+    await runner.shutdown();
+  });
+
+  test("records an error Outbox item and persists error status when run startup fails before opening a stream", async () => {
+    const recorded: OutboxRecordInput[] = [];
+    const order: string[] = [];
+    const store = new FakeStore([session("s-start-fail")], order);
+    const realClearActiveStream = store.clearActiveStream.bind(store);
+    let releaseClear!: () => void;
+    const clearGate = new Promise<void>((resolve) => {
+      releaseClear = resolve;
+    });
+    vi.spyOn(store, "clearActiveStream").mockImplementation(async (...args) => {
+      const result = await realClearActiveStream(...args);
+      await clearGate;
+      return result;
+    });
+    let releaseOutbox!: () => void;
+    const outboxGate = new Promise<void>((resolve) => {
+      releaseOutbox = resolve;
+    });
+
+    const runner = createAgentRunner({
+      outbox: {
+        recordOutboxItem: (input) => {
+          order.push("outbox");
+          recorded.push(input);
+          return outboxGate;
+        },
+      },
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.reject(new Error("sandbox unavailable")),
+    });
+
+    const iterator = runner.subscribe("s-start-fail")[Symbol.asyncIterator]();
+    let endRunId: string | undefined;
+    const eventsDone = (async () => {
+      while (true) {
+        const next = await iterator.next();
+        if (next.done) {
+          break;
+        }
+        if (next.value.type === "run.end") {
+          endRunId = next.value.streamId;
+          order.push("run.end");
+          break;
+        }
+      }
+    })();
+
+    await runner.enqueue({
+      sessionId: "s-start-fail",
+      turn: userTurn("u-start-fail"),
+      model: testModel(),
+    });
+
+    await vi.waitFor(() => {
+      expect(order).toStrictEqual(["setActiveStream", "clearActiveStream"]);
+    });
+    expect(endRunId).toBeUndefined();
+
+    releaseClear();
+    await vi.waitFor(() => {
+      expect(order).toStrictEqual([
+        "setActiveStream",
+        "clearActiveStream",
+        "outbox",
+      ]);
+    });
+    expect(endRunId).toBeUndefined();
+
+    releaseOutbox();
+    await eventsDone;
+
+    expect({
+      clearedStatus: store.cleared.at(-1)?.status,
+      order,
+      runIdMatches: endRunId === recorded[0]?.runId && endRunId !== undefined,
+      recorded: recorded.map(({ kind, sessionId, turnId }) => ({
+        kind,
+        sessionId,
+        turnId,
+      })),
+    }).toStrictEqual({
+      clearedStatus: "error",
+      order: ["setActiveStream", "clearActiveStream", "outbox", "run.end"],
+      runIdMatches: true,
+      recorded: [
+        {
+          kind: "error",
+          sessionId: "s-start-fail",
+          turnId: null,
+        },
+      ],
+    });
+
+    await iterator.return?.();
+    await runner.shutdown();
+  });
+
+  test("skips recording an Outbox item when pre-stream startup failure cannot persist error status", async () => {
+    const store = new FakeStore([session("s-deleted-midstart")]);
+    vi.spyOn(store, "setActiveStream").mockResolvedValue(0);
+    const recorded: OutboxRecordInput[] = [];
+
+    const runner = createAgentRunner({
+      outbox: {
+        recordOutboxItem: (input) => {
+          recorded.push(input);
+          return Promise.resolve();
+        },
+      },
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.reject(new Error("sandbox unavailable")),
+    });
+
+    const sub = runner.subscribe("s-deleted-midstart");
+    const iterator = sub[Symbol.asyncIterator]();
+    const eventsDone = (async () => {
+      while (true) {
+        const next = await iterator.next();
+        if (next.done || next.value.type === "run.end") {
+          break;
+        }
+      }
+    })();
+
+    await runner.enqueue({
+      sessionId: "s-deleted-midstart",
+      turn: userTurn("u-deleted-midstart"),
+      model: testModel(),
+    });
+
+    await eventsDone;
+
+    expect(recorded).toStrictEqual([]);
+    expect(store.cleared).toStrictEqual([]);
+
+    await iterator.return?.();
+    await runner.shutdown();
+  });
+
+  test("skips recording an Outbox item when clearing the failed stream affects no row", async () => {
+    const store = new FakeStore([session("s-clear-fail")]);
+    const clearActiveStream = vi
+      .spyOn(store, "clearActiveStream")
+      .mockResolvedValue(0);
+    const recorded: OutboxRecordInput[] = [];
+
+    const runner = createAgentRunner({
+      outbox: {
+        recordOutboxItem: (input) => {
+          recorded.push(input);
+          return Promise.resolve();
+        },
+      },
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.reject(new Error("sandbox unavailable")),
+    });
+
+    const iterator = runner.subscribe("s-clear-fail")[Symbol.asyncIterator]();
+    let endRunId: string | undefined;
+    const eventsDone = (async () => {
+      while (true) {
+        const next = await iterator.next();
+        if (next.done) {
+          break;
+        }
+        if (next.value.type === "run.end") {
+          endRunId = next.value.streamId;
+          break;
+        }
+      }
+    })();
+
+    await runner.enqueue({
+      sessionId: "s-clear-fail",
+      turn: userTurn("u-clear-fail"),
+      model: testModel(),
+    });
+
+    await eventsDone;
+
+    expect(recorded).toStrictEqual([]);
+    expect(clearActiveStream).toHaveBeenCalledOnce();
+    expect(store.sessions.get("s-clear-fail")?.activeStreamId).toBe(endRunId);
+
+    await iterator.return?.();
+    await runner.shutdown();
+  });
+
+  test("settles onFinish before rejecting the stream when RunController catches an early turn error", async () => {
+    const order: string[] = [];
+    const boom = new Error("turn start write failed");
+    const agentSession = new AgentSession({ turns: [] });
+    vi.spyOn(agentSession, "startTurn").mockRejectedValue(boom);
+
+    const agent = new Agent({
+      approvalPolicy: "edit",
+      name: "main",
+      sessionId: "s-rc-error",
+      session: agentSession,
+      store: Object.assign(new FakeStore([session("s-rc-error")]), {
+        saveTurn: () => Promise.resolve(1),
+      }) as unknown as AgentRunnerStore,
+      context: new AgentContext({
+        sandbox: testSandbox("/tmp", "/tmp/sessions/s-rc-error"),
+        sessionId: "s-rc-error",
+        projectDirs: ["/tmp"],
+        sessionDir: "/tmp/sessions/s-rc-error",
+        model: testModel(),
+      }),
+      model: testModel(),
+      resolveModel: testResolveModel,
+    });
+
+    const stream = await agent.stream({
+      turns: [userTurn("u-rc-error")],
+      model: testModel(),
+      streamId: "run-rc-error",
+      signal: { type: "turn" },
+      onFinish: async (status, turn) => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
+        order.push(`onFinish:${status}:${turn?.id ?? "none"}`);
+      },
+    });
+
+    const reader = stream.getReader();
+    let caught: unknown;
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          break;
+        }
+      }
+    } catch (error) {
+      caught = error;
+      order.push("stream-rejected");
+    }
+
+    expect(caught).toBe(boom);
+    expect(order).toStrictEqual(["onFinish:error:none", "stream-rejected"]);
   });
 });

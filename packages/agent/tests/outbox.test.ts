@@ -1,7 +1,7 @@
 import type { AgentTurn } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
-import { hasVisibleText } from "../src/outbox/text.js";
+import { hasVisibleText, outboxDeliveryKindOf } from "../src/outbox/text.js";
 import type { AgentToolSet } from "../src/types.js";
 
 const assistantTurn = (
@@ -68,5 +68,44 @@ describe(hasVisibleText, () => {
 
   test("rejects a missing turn", () => {
     expect(hasVisibleText()).toBeFalsy();
+  });
+});
+
+describe(outboxDeliveryKindOf, () => {
+  test("returns done only when the settled assistant turn has visible text", () => {
+    const spoken = assistantTurn([
+      {
+        content: [{ text: "Ready to merge.", type: "text" }],
+        type: "assistant",
+      },
+    ]);
+    const silent = assistantTurn([
+      { content: [{ type: "tool-bash" }], type: "assistant" },
+    ]);
+
+    expect(outboxDeliveryKindOf("done", spoken)).toBe("done");
+    expect(outboxDeliveryKindOf("done", silent)).toBeNull();
+    expect(outboxDeliveryKindOf("done")).toBeNull();
+  });
+
+  test("returns wait_review, interrupted, and error even without spoken text", () => {
+    const toolOnly = assistantTurn([
+      { content: [{ type: "tool-bash" }], type: "assistant" },
+    ]);
+
+    expect(outboxDeliveryKindOf("wait_review", toolOnly)).toBe("wait_review");
+    expect(outboxDeliveryKindOf("interrupted", toolOnly)).toBe("interrupted");
+    expect(outboxDeliveryKindOf("error", toolOnly)).toBe("error");
+    expect(outboxDeliveryKindOf("error")).toBe("error");
+  });
+
+  test("returns null for canceled, timed-out, and idle runs", () => {
+    const spoken = assistantTurn([
+      { content: [{ text: "Stopped.", type: "text" }], type: "assistant" },
+    ]);
+
+    expect(outboxDeliveryKindOf("canceled", spoken)).toBeNull();
+    expect(outboxDeliveryKindOf("timed-out", spoken)).toBeNull();
+    expect(outboxDeliveryKindOf("idle", spoken)).toBeNull();
   });
 });

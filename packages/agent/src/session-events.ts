@@ -528,19 +528,20 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
   /**
    * Report a run that failed before it had a stream.
    *
-   * The run still owns a `run.start` and a `run.end`, so subscribers see the
-   * failure on the session they watch. The registry names the run: no stream
-   * exists to carry an identity, and the caller would only invent one.
+   * The run still emits `run.start` and `run.end`, so subscribers leave the
+   * pending state and observe the failure. Callers that already persisted the
+   * failed run pass their `streamId`; otherwise the registry mints one.
    */
-  reportFailure(sessionId: string, failure?: string): string {
-    const streamId = generateSessionId();
+  reportFailure(
+    sessionId: string,
+    failure?: string,
+    streamId = generateSessionId()
+  ): string {
     const token = {};
 
     this.#channelFor(sessionId).startRun(streamId, token);
     this.#endChannel(sessionId, token, failure);
 
-    // The caller records the run's start and end; the stream id is the only
-    // identity it has, and the registry would otherwise keep it private.
     return streamId;
   }
 

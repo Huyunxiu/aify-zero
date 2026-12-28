@@ -37,7 +37,13 @@ const assistantStep = (stepId: string, text: string): AgentStep<AgentToolSet> =>
  */
 const seedTurn = async (input: {
   sessionId: string;
-  status?: "done" | "idle" | "running";
+  status?:
+    | "done"
+    | "idle"
+    | "running"
+    | "wait_review"
+    | "interrupted"
+    | "error";
   text: string;
   turnId: string;
 }): Promise<void> => {
@@ -131,10 +137,14 @@ describe("outbox storage", () => {
     });
 
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-done",
       sessionId: "session-done",
       turnId: "turn-done",
     });
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-read",
       sessionId: "session-read",
       turnId: "turn-read",
     });
@@ -148,7 +158,175 @@ describe("outbox storage", () => {
     expect(candidates.map((row) => row.sessionId)).toStrictEqual([
       "session-done",
     ]);
+    expect(candidates[0]?.kind).toBe("done");
     expect(candidates[0]?.title).toBe("Fix the build");
+  });
+
+  test("lists wait_review, interrupted, and error deliveries and skips status mismatches", async () => {
+    await seedTurn({
+      sessionId: "session-review",
+      status: "wait_review",
+      text: "",
+      turnId: "turn-review",
+    });
+    await seedTurn({
+      sessionId: "session-interrupted",
+      status: "interrupted",
+      text: "",
+      turnId: "turn-interrupted",
+    });
+    await seedTurn({
+      sessionId: "session-error",
+      status: "error",
+      text: "",
+      turnId: "turn-error",
+    });
+    await seedTurn({
+      sessionId: "session-stale-kind",
+      status: "done",
+      text: "finished",
+      turnId: "turn-stale-kind",
+    });
+
+    await store.recordOutboxItem({
+      kind: "wait_review",
+      runId: "run-review",
+      sessionId: "session-review",
+      turnId: "turn-review",
+    });
+    await store.recordOutboxItem({
+      kind: "interrupted",
+      runId: "run-interrupted",
+      sessionId: "session-interrupted",
+      turnId: "turn-interrupted",
+    });
+    await store.recordOutboxItem({
+      kind: "error",
+      runId: "run-error",
+      sessionId: "session-error",
+      turnId: null,
+    });
+    await store.recordOutboxItem({
+      kind: "wait_review",
+      runId: "run-stale-kind",
+      sessionId: "session-stale-kind",
+      turnId: "turn-stale-kind",
+    });
+
+    const candidates = await store.listOutboxCandidates({
+      before: Date.now() + 1,
+      limit: 20,
+      since: 0,
+    });
+
+    const matched = candidates
+      .filter((row) =>
+        [
+          "session-review",
+          "session-interrupted",
+          "session-error",
+          "session-stale-kind",
+        ].includes(row.sessionId)
+      )
+      .map(({ kind, sessionId, turnId }) => ({ kind, sessionId, turnId }));
+
+    expect(matched).toStrictEqual([
+      {
+        kind: "wait_review",
+        sessionId: "session-review",
+        turnId: "turn-review",
+      },
+      {
+        kind: "interrupted",
+        sessionId: "session-interrupted",
+        turnId: "turn-interrupted",
+      },
+      {
+        kind: "error",
+        sessionId: "session-error",
+        turnId: null,
+      },
+    ]);
+  });
+
+  test("records a second delivery on the same turnId when a later Run settles and retires the prior pending row", async () => {
+    await seedTurn({
+      sessionId: "session-reused-turn",
+      status: "wait_review",
+      text: "",
+      turnId: "turn-reused",
+    });
+    await store.recordOutboxItem({
+      kind: "wait_review",
+      runId: "run-1",
+      sessionId: "session-reused-turn",
+      turnId: "turn-reused",
+    });
+    await store.setActiveStream("session-reused-turn", "run-2", {
+      recordActivity: false,
+    });
+    await store.clearActiveStream("session-reused-turn", "run-2", "done", {
+      recordActivity: false,
+    });
+    await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-2",
+      sessionId: "session-reused-turn",
+      turnId: "turn-reused",
+    });
+
+    const rows = await db
+      .select()
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-reused-turn"));
+
+    expect(
+      rows.map((row) => ({
+        expired: row.expiredAt !== null,
+        kind: row.kind,
+        runId: row.runId,
+      }))
+    ).toStrictEqual([
+      { expired: true, kind: "wait_review", runId: "run-1" },
+      { expired: false, kind: "done", runId: "run-2" },
+    ]);
+  });
+
+  test("marking a wait_review, interrupted, or error session read expires pending outbox rows without clearing session status", async () => {
+    const statuses = ["wait_review", "interrupted", "error"] as const;
+
+    for (const status of statuses) {
+      const sessionId = `session-read-${status}`;
+      await seedTurn({
+        sessionId,
+        status,
+        text: "",
+        turnId: `turn-read-${status}`,
+      });
+      await store.recordOutboxItem({
+        kind: status,
+        runId: `run-read-${status}`,
+        sessionId,
+        turnId: `turn-read-${status}`,
+      });
+
+      const updated = await store.markSessionRead(sessionId);
+      const sessionRow = await store.getSessionById(sessionId);
+      const [outboxRow] = await db
+        .select()
+        .from(outbox_item_table)
+        .where(eq(outbox_item_table.sessionId, sessionId));
+
+      expect({
+        expired: outboxRow?.expiredAt instanceof Date,
+        status: sessionRow?.status,
+        updated,
+      }).toStrictEqual({
+        expired: true,
+        status,
+        updated: 1,
+      });
+    }
   });
 
   test("marking a session read retires its pending outbox rows", async () => {
@@ -158,6 +336,8 @@ describe("outbox storage", () => {
       turnId: "turn-seen",
     });
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-seen",
       sessionId: "session-seen",
       turnId: "turn-seen",
     });
@@ -182,6 +362,8 @@ describe("outbox storage", () => {
       turnId: "turn-running",
     });
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-running",
       sessionId: "session-running",
       turnId: "turn-running",
     });
@@ -205,6 +387,8 @@ describe("outbox storage", () => {
       turnId: "turn-race",
     });
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-race",
       sessionId: "session-race",
       turnId: "turn-race",
     });
@@ -235,6 +419,8 @@ describe("outbox storage", () => {
       turnId: "turn-expire",
     });
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-expire",
       sessionId: "session-expire",
       turnId: "turn-expire",
     });
@@ -259,17 +445,21 @@ describe("outbox storage", () => {
     expect(row?.deliveredAt).toBeNull();
   });
 
-  test("records one row per turn when the same turn is recorded twice", async () => {
+  test("records one row per run when the same run is recorded twice", async () => {
     await seedTurn({
       sessionId: "session-twice",
       text: "done",
       turnId: "turn-twice",
     });
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-twice",
       sessionId: "session-twice",
       turnId: "turn-twice",
     });
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-twice",
       sessionId: "session-twice",
       turnId: "turn-twice",
     });
@@ -280,6 +470,46 @@ describe("outbox storage", () => {
       .where(eq(outbox_item_table.sessionId, "session-twice"));
 
     expect(rows).toHaveLength(1);
+    expect(rows[0]?.expiredAt).toBeNull();
+  });
+
+  test("retires a legacy pending row with null runId when a new Run records an item", async () => {
+    await seedTurn({
+      sessionId: "session-legacy-null",
+      status: "done",
+      text: "done",
+      turnId: "turn-legacy-null",
+    });
+    // Direct insert is required to simulate a pre-0044 row whose `run_id` is NULL.
+    await db.insert(outbox_item_table).values({
+      createdAt: new Date(NOW),
+      kind: "done",
+      runId: null,
+      sessionId: "session-legacy-null",
+      turnId: "turn-legacy-old",
+    });
+
+    await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-new",
+      sessionId: "session-legacy-null",
+      turnId: "turn-legacy-null",
+    });
+
+    const rows = await db
+      .select()
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-legacy-null"));
+
+    expect(
+      rows.map((row) => ({
+        expired: row.expiredAt !== null,
+        runId: row.runId,
+      }))
+    ).toStrictEqual([
+      { expired: true, runId: null },
+      { expired: false, runId: "run-new" },
+    ]);
   });
 
   test("counts the rows that are neither delivered nor expired", async () => {
@@ -292,6 +522,8 @@ describe("outbox storage", () => {
     const before = await store.countPendingOutbox();
 
     await store.recordOutboxItem({
+      kind: "done",
+      runId: "run-count",
       sessionId: "session-count",
       turnId: "turn-count",
     });

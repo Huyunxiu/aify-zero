@@ -6,5 +6,18 @@
   "tray.downloadingUpdate": "正在下载更新（{{percent}}%）",
   "tray.verifyingUpdate": "正在校验更新…",
   "tray.restartToUpdate": "重启以更新（{{version}}）",
-  "tray.quit": "退出"
+  "tray.quit": "退出",
+  "outbox.defaultTitle": "Aify Zero",
+  "outbox.title.waitReview": "等待确认 · {{title}}",
+  "outbox.title.interrupted": "运行已暂停 · {{title}}",
+  "outbox.title.error": "运行出错 · {{title}}",
+  "outbox.body.approval": "等待你的审批后继续。",
+  "outbox.body.approvalTool": "等待你审批运行 {{tool}}。",
+  "outbox.body.questionnaire": "等待你回答问卷后继续。",
+  "outbox.body.questionnaireTitle": "待回答问卷：{{topic}}",
+  "outbox.body.interrupted": "运行护栏已暂停本次运行。",
+  "outbox.body.interruptedLoop": "运行护栏检测到循环，已暂停本次运行。",
+  "outbox.body.interruptedBudget": "运行护栏已达到等效 Token 预算上限，暂停本次运行。",
+  "outbox.body.interruptedStepFuse": "运行护栏已触及兜底步数保险丝，暂停本次运行。",
+  "outbox.body.error": "后台运行因错误中止。"
 }
