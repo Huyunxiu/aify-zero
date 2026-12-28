@@ -5,8 +5,10 @@ the provider list, the model list under a provider, and the two ways a person re
 
 ## Sub-features
 
-- Global Settings has five sections: `General`, `Appearance`, `Shortcuts`, `Providers`,
-  `MCP servers`. Each is a route under `/settings/`.
+- Global Settings has five sections: `General`, `Appearance`, `Memory`, `Shortcuts`,
+  `Providers`. Each is a route under `/settings/`. MCP servers live under Capabilities.
+- `General` has the Run Guard budget fields and Save. `Model & Prompt` in Bot settings has
+  `Override global Run Guard` and the three budget fields.
 - Providers: `Add provider` opens one dialog with the preset picker, `Protocol`, `API URL`,
   `API key`, and the models. `Fetch models` loads the provider's model list in the same
   dialog. The button stays available; use it again to refresh the list. A provider row opens
@@ -19,7 +21,8 @@ the provider list, the model list under a provider, and the two ways a person re
 - A key can come from the environment. The editor then says
   `Key from environment: <NAME>` under `API key`, and no key is stored.
 - Bot settings: a Bot's row menu offers `Configure`. The sections are `General`, `Model &
-Prompt`, `Skills`, `Memory`, `Delegation`, `MCP servers`, and `Tools & Runtime`.
+Prompt`, `Skills`, `Delegation`, `MCP servers`, `Plugins`, and `Tools & Runtime`; `Memory`
+  is a separate link.
 
 ## How to get to it (user POV)
 

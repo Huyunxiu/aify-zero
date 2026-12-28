@@ -3,14 +3,14 @@
 > 中文副本。以 [`extension-protocol.md`](./extension-protocol.md) 为准。
 
 插件通过 Agent 协议画自己的内容。浏览器与服务端用同一批事件重建，所以流式中的回复与刷新后的
-同一条回复读起来一致。插件标记为静默的 part 只进记录，永远不画。
+同一条回复读起来一致。插件标记为静默的 part 只进记录，没有注册视图时不画。
 
 ## 子特性
 
 - 可见的扩展 part 在没有为它的 `(pluginId, kind)` 注册视图时画降级卡片：卡片显示
   `fallback.title`、`fallback.text` 和插件 id。它不画原始 JSON，也不报错。
-- 静默扩展 part 什么都不画。只有静默 part 的回复完全不画 `Step Chain` 头：步骤链只数人看得见
-  的 part。
+- 静默扩展 part 在它的 `(pluginId, kind)` 没有注册视图时什么都不画；有注册视图时仍然画。
+  只有被隐藏静默 part 的回复完全不画 `Step Chain` 头：步骤链只数人看得见的 part。
 - 静默 part 仍然进记录：回合里有 1 个 `extension` 步骤，`pluginId: "builtin.title"`、
   `kind: "session-title"`，外加 1 个 `visibility: "silent"`、`state: "done"`、带
   `data.title` 的 part。
@@ -25,8 +25,8 @@
   里也没有，标题保持 `Untitled`。
 - 扩展帧走会话流（`extension.part.upsert`、`extension.part.end`、
   `extension.part.retract`），绝不进会话事件日志。日志改用 `step.settle` 保存定稿的步骤。
-- 瞬态 `{ "type": "extension" }` 信号只发给在线订阅者，从不落盘。本版本没有它的生产者，见
-  「坑」。
+- 瞬态 `{ "type": "extension" }` 信号只发给在线订阅者，从不落盘。挂载的插件钩子扩展在插件
+  钩子触发时产生它们。
 
 ## 人以什么路径到达（用户视角）
 
@@ -38,8 +38,8 @@ workbench 不需要网络就能看到卡片：`vp run storybook`，然后
 页头里的标题。已批准的审批在工具自己的正文里：先展开 `Step Chain`，再点工具行
 （`guard · destroy`）。
 
-审批需要一个会问的工具。`Edit` 档位下没有任何内置工具会问，所以辅助脚本装一个 MCP 服务器，
-它的工具不带标注、也不自动放行。
+审批需要一个会问的工具。辅助脚本装一个 MCP 服务器，它的工具不带标注、也不自动放行，让审批
+路径落在一个有注册视图的工具上。
 
 ## 怎么驱动
 
@@ -78,8 +78,8 @@ vp exec tsx docs/verify-aify-zero/scripts/extension-protocol.ts --case plain
   `streamSessionEvents`，随后会话才开始。订阅者要收到 `step.start`（
   `stepType: "extension"`、`pluginId: "builtin.title"`）、`extension.part.upsert`、
   `extension.part.end` 和 `run.end`；日志里要留定稿步骤、没有扩展帧。瞬态帧检查按流上实际
-  收到的计数判断：0 帧记 `BLOCKED`（本版本没有生产者），出现帧记 `FAIL`，直到这条检查学会
-  同时证明送达与零落盘。
+  收到的计数判断：0 帧记 `BLOCKED`（这个纯文本现场不触发插件钩子），出现帧记 `FAIL`，直到
+  这条检查学会同时证明送达与零落盘。
 
 workbench 有自己的辅助脚本，先让 workbench 跑在 6006 端口：
 
@@ -120,12 +120,12 @@ vp exec tsx docs/verify-aify-zero/scripts/storybook-check.ts \
 
 ## 坑
 
-- 静默 part 故意什么都不画。没有卡片不是 bug，记录才是证据。
+- 静默 part 在没有注册视图时什么都不画。没有卡片不是 bug，记录才是证据。
 - 审批范围只在工具正文里出现。先展开步骤链；行还收着时什么都不显示。
 - 辅助脚本自己起现场，所以每个用例约一分钟，并且要空闲端口。它保留运行目录；不要按进程名杀。
 - 标题失败若落在 `run.end` 之后，记录里会留一个 `streaming` 的静默步骤：运行门禁丢掉了后台
   清理的写入。界面不受影响，因为 part 是静默的。`title-failure` 用例让标题在回复仍在流式时
   失败，那才是本页要证的清理路径。
-- 没有任何内置扩展调用 `api.stream.signal`，所以运行中的应用无法在不改宿主的情况下产生瞬态
-  帧。该检查报 `BLOCKED`，不算失败。
+- 挂载的插件钩子扩展会在插件钩子触发时调用 `api.stream.signal`。`wire` 用例使用没有插件钩子
+  的纯文本现场，所以看不到瞬态帧并报 `BLOCKED`。这个纯文本现场若出现帧，仍然算意外并失败。
 - 降级卡片只证明「未注册」这条路。插件在运行时注册的视图在本版本没有 story，也没有真实生产者。

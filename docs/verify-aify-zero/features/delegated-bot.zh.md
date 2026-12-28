@@ -8,7 +8,9 @@
 - 子会话的 `bot_id` 等于父会话的 Bot，`delegate_bot_id` 是目标 Bot，所以子会话留在父 Bot
   的树里。
 - 父会话的界面点名目标 Bot：浮出的卡片、背景停靠行、活动视图行、Subagent 视图标签，以及
-  完成通知（`delegated Bot <name>`）。
+  完成通知（`delegated Bot <name>`）。被运行护栏拦停时，通知改为 `子代理已拦停`
+  （英文界面 `Subagent stopped`），显示本地化护栏原因与报告，中断通知不点出
+  `delegated Bot` 角色。
 - 子会话永远不进侧栏：会话列表只含 `kind = "main"`。
 - 子会话不能再委派、不能弹问卷、不给自己取标题。审批策略取父会话与目标 Bot 中更严的那个，
   沙箱不弱于父会话。`ask` 会透传出来，由人来答复；子会话不会替自己回答。
@@ -22,6 +24,9 @@
 `Reviewer answered in notes.md.`，停靠显示 `1 subagent`，`Subagent finished` 块里写着
 `delegated Bot Reviewer`。侧栏仍只列出父会话，点卡片能读到子会话的回答。
 
+目标 Bot 因运行护栏预算或死循环停下时，通知改为 `子代理已拦停`，显示本地化护栏原因与
+子报告，不再显示 `delegated Bot` 角色；卡片与停靠仍然点名目标 Bot。
+
 ## 用场景驱动
 
 这个运行需要 `delegated-bot`：
@@ -30,9 +35,9 @@
 vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario delegated-bot
 ```
 
-场景无法事先知道目标 Bot 的 id。文件里写成 `TARGET_BOT_ID`，用例在页面发出任何请求之前把
-真实 id 写进那条规则：供应器读的是同一个规则数组，而且此刻还没有请求。人手动验的时候，
-就是在 Bot 设置里建好 Bot 后照做。
+场景文件把目标 Bot 写成 `TARGET_BOT_ID`。无头用例在第一个请求之前改写内存中的规则；已经
+启动的场景会保留它自己的规则副本。手动验收时，复制场景 JSON，把 `TARGET_BOT_ID` 换成真实
+Bot id，再用该文件启动 `scene.ts`：`--scenario <你的文件>.json`。
 
 选择器：
 
@@ -62,3 +67,5 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/delegation-run.e2e
 - 父会话的第一句回答可能在子代理还在跑时出现。这是按回合往复的要点，不是卡住。
 - 把 `describeSubagentRole` 里的委派角色删掉，只有通知那条断言变红：卡片与停靠各自从自己的
   字段读 Bot。怀疑点名的断言是空转时，就用这个变异当探针。
+- 被运行护栏拦停的子代理使用 `子代理已拦停`（英文界面 `Subagent stopped`）。该中断通知的
+  可见正文是本地化护栏摘要，所以没有角色名称。

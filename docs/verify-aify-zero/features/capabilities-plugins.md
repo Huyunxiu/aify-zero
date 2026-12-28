@@ -8,7 +8,7 @@ row names where it came from (Capability Origin): Built-in, Host, Registry, or P
 
 - `Capabilities` in the sidebar opens the `Plugins` section. The top segmented control
   switches between `Plugins`, `Skills`, and `MCP Servers`.
-- `Plugins`: origin filter (`All` / `Plugin` / `Registry`), search, and the global
+- `Plugins`: origin filter (`All` / `Built-in` / `Plugin` / `Registry`), search, and the global
   `Plugin Hooks` switch. Local-link Plugins show `Local / Dev` and a `Reload now` action.
 - `Store`: a static JSON catalogue, an MCP registry, a skill source, or a direct Git/local
   path. Adding a source then browsing shows the items; `Install` opens the unified

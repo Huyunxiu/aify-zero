@@ -13,8 +13,10 @@
 - `Edit` 直接放行工作区内的 `write-file` / `edit-file`。它在这些调用前先问：shell 命令
   （`bash`、`powershell`）、`delete-file`、工作区外或写进 `.git` 的写盘、`web-fetch`、
   Bot 或 Automation 的写操作，以及非只读的 MCP 工具。
-- `Auto` 直接放行同一条快速通道和命中的**放行规则**，其余调用交给**审批裁判**。裁判放行，
-  或用一句话拒绝；那句话回到助理，让它换一个更安全的调用而不打扰人。
+  命中**放行规则**的调用直接通过，不再问。MCP 服务器设了 `autoApprove` 时，它的非只读
+  工具也直接通过。
+- `Auto` 直接放行同一条快速通道、宿主自动放行和命中的**放行规则**，其余调用交给
+  **审批裁判**。裁判放行，或用一句话拒绝；那句话回到助理，让它换一个更安全的调用而不打扰人。
 - 裁判一律 fail closed。单回合内连续拒绝 3 次或累计拒绝 6 次、超时（30 秒）、判词不可读、
   裁判报错，都会让回合停在 `wait_review`，卡片显示原因。裁判模型在 `Settings` 里设置；
   没有设置时用会话当前模型。
@@ -24,12 +26,13 @@
   会送给助理。
 - 会话放行规则随重启保留。子代理审批把规则写在父会话上。分叉与侧边会话在创建时拷贝一份，
   之后各自独立。
+- 项目与 Bot 的放行规则不拷进会话；它们保持实时，每次运行都会加载。
 - 会话里至少有一条规则时，策略按钮旁出现 `Allow Rules (N)` 控件。它列出规则，也能删除其中
   一条。
 - 命令放行规则只认一条精确命令及其运行的绝对目录。换一个参数、换一个目录、或换另一个 shell
   工具都不匹配。针对 `bash` 或 `powershell` 的工具放行规则，是放行其作用域内的全部 shell；
   卡片永不提供它，只有规则 API 能加。
-- 档位与规则属于会话：创建时复制一份，之后与 Bot 独立。
+- 档位与会话放行规则属于会话。项目与 Bot 的放行规则留在各自的作用域。
 
 ## 人以什么路径到达（用户视角）
 
@@ -58,7 +61,7 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
   `Auto`、`Full access`。
 - 发 `Update the second line in notes.md`。
 - `Edit` 下改动落地、不弹卡片。右侧面板的 `Changes` 视图显示 `1 files changed`（先按右上角
-  的 `Files` 按钮，再按 `Add a tab` 选 `Changes`），`projectDir` 里的 `notes.md` 是
+  的 `Files` 按钮，再在新标签页里选 `Changes`），`projectDir` 里的 `notes.md` 是
   `second line edited`。
 - `Read-only` 下出现拒绝的那句话，文件仍是 `second line`。
 
@@ -72,9 +75,9 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 ```
 
 - 保持档位 `Edit`，建好项目与会话，发一句要求跑后台命令的话。
-- 卡片出现，带 `Approve once`、`Always allow this exact command in this session`、
-  `Always allow this exact command in this Project`（或 `… in this Bot`）与 `Deny`。卡片写出
-  命令与 `Runs in: <目录>`。
+- 卡片出现，带 `Allow once`、`Always allow this command in this session`、
+  `Always allow this command in this Project`（没有项目时是 `… in this Bot`），以及拒绝输入框
+  `No, tell the agent what to do`。卡片写出命令与 `Runs in: <目录>`。
 - 按本会话那个动作。卡片离开页面，策略按钮旁出现放行规则控件：可见的是那个数字，无障碍名字
   才是 `Allow Rules (1)`。
 - 打开它。弹层里是一条规则：精确命令加目录，不是 `All bash` / `All powershell` 这类整体放行。

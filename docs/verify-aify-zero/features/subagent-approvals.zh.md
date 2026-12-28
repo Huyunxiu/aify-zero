@@ -26,8 +26,9 @@
   的每个审批都答完，子代理才接着跑。
 - 在等的子代理不写完成通知（`Completion Notice`）。通知在运行真的结束时才来，带子代理
   的报告。
-- 任何审批策略（`Approval Policy`）下，内置 `Tool` 都不会问人。只有不自动放行、且不带
-  注解的 MCP 服务器的 `Tool` 才会让宿主停下来问。
+- 默认 `Edit` 下发快速通道之外的内置 `Tool` 会问人；`questionnaire` 在任何策略下都会问。
+  MCP 服务器的工具不带注解且服务器不自动放行时会问。带 `destructiveHint: true` 的工具
+  即使服务器开了 `autoApprove` 也会问。
 
 ## 人以什么路径到达（用户视角）
 
@@ -39,8 +40,8 @@
 
 对的样子：父会话回答 `Started AGENT-1. It will ask before it acts.`，停靠栏上方浮出审批条，
 写着 `AGENT-1` 和 `guard · destroy`。卡是开着的，画出 `Allow once`、`Always allow 'guard ·
-destroy' in this session`、`Always allow 'guard · destroy' in this Bot`、否决输入框，以及入参
-`{ "id": "record-1" }`。这时还没有 `Subagent finished` 通知：子代理在等，没有回报。
+destroy' in this session`、`Always allow 'guard · destroy' in this Project`、否决输入框，以及
+入参 `{ "id": "record-1" }`。这时还没有 `Subagent finished` 通知：子代理在等，没有回报。
 
 按 `Allow once`。子代理执行 `Tool`，来一条 `Subagent finished` 通知，带
 `The record is destroyed.`，审批条消失，父会话接着回答
@@ -103,10 +104,11 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-approval.
 - 假模型在批准和拒绝时都回 `The record is destroyed.`，那句话永远不能当证据。只有 `Tool`
   part 能分辨：批准之后是 `output-available` 带结果文字；拒绝之后是 `approval-responded`、
   没有 `output` 键。
-- 注解会结束等待。带 `readOnlyHint` 的 `Tool` 不问就放行，`autoApprove` 的服务器永远不被
-  问。样板 `Tool` 故意不带注解；有人「顺手」给它加注解，这条用例就什么也证明不了。
-- 一场现场答一个决定。假供应商每条规则只花一次，同一场里再发一条就会撞上规则用尽，那个
-  报错不是产品故障。
+- 注解会结束等待。带 `readOnlyHint` 的 `Tool` 不问就放行。`autoApprove` 的服务器遇到
+  `destructiveHint: true` 的工具仍会问。样板 `Tool` 故意不带注解；有人「顺手」给它加注解，
+  这条用例就什么也证明不了。
+- 剧本在决定之后还留着两条通配 `Noted.` 规则。再发一条会得到 `Noted.`，不会出现第二次审批。
+  要再走一次审批，重开现场。
 - 剧本只停在一个 `Tool` 调用上，证明不了「一步里两个决定」。「全答完才续跑」这条规则目前
   只有 agent 测试覆盖。
 - 胶囊把在等的话写进无障碍名，看得见的只有数量加一个三角；只读文字节点的验收会漏掉

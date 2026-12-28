@@ -30,8 +30,10 @@ lets the child run continue.
   Session Action. The child resumes only when every approval of the step has an answer.
 - A child that waits writes no `Completion Notice`. The notice comes when the run really ends,
   and it carries the child report.
-- No built-in `Tool` asks under any `Approval Policy`. Only a `Tool` of an MCP server that does
-  not auto-approve and carries no annotation stops the host.
+- A built-in `Tool` outside the fast path asks under the default `Edit` policy, and
+  `questionnaire` asks under every policy. An MCP `Tool` with no annotation asks when its
+  server does not auto-approve. A tool with `destructiveHint: true` asks even on a server with
+  `autoApprove` on.
 
 ## How to get to it (user POV)
 
@@ -43,9 +45,9 @@ session in it, then send `Delegate a guarded task`.
 
 Right: the parent answers `Started AGENT-1. It will ask before it acts.`, and the bar appears
 above the dock with `AGENT-1` and `guard · destroy`. The card is open, with `Allow once`,
-`Always allow 'guard · destroy' in this session`, `Always allow 'guard · destroy' in this Bot`,
-the deny field, and the payload `{ "id": "record-1" }`. No `Subagent finished` note exists yet:
-the child waits, it does not report.
+`Always allow 'guard · destroy' in this session`, `Always allow 'guard · destroy' in this
+Project`, the deny field, and the payload `{ "id": "record-1" }`. No `Subagent finished` note
+exists yet: the child waits, it does not report.
 
 Press `Allow once`. The child runs the `Tool`, a `Subagent finished` note arrives with
 `The record is destroyed.`, the bar leaves, and the parent answers
@@ -112,11 +114,11 @@ path above for a manual one.
 - The fake model answers `The record is destroyed.` after an approve and after a deny, so that
   sentence never proves a call. Only the `Tool` part tells them apart: `output-available` with
   the result text after an approve; `approval-responded` and no `output` key after a deny.
-- An annotation ends the wait. A `Tool` with `readOnlyHint` is allowed without a question, and
-  a server with `autoApprove` is never asked. The fixture `Tool` carries no annotation on
-  purpose; a "cleaner" fixture that adds one proves nothing.
-- One scene answers one decision. The fake provider spends each rule once, so a second send
-  meets an exhausted script, and that error is not a product fault.
+- An annotation ends the wait. A `Tool` with `readOnlyHint` is allowed without a question. A
+  server with `autoApprove` still asks for a tool with `destructiveHint: true`. The fixture
+  `Tool` carries no annotation on purpose; a "cleaner" fixture that adds one proves nothing.
+- The scenario has two wildcard `Noted.` rules after the decision. A later send answers
+  `Noted.`; it does not create a second approval. Use a new scene for another decision.
 - The script parks on one `Tool` call. It does not prove two decisions of one step; the resume
   rule ("every approval answered") is covered by the agent tests only.
 - The dock chip says the wait in words in its accessible name. The visible row shows the count
