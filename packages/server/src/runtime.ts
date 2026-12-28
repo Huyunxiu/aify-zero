@@ -898,8 +898,15 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         ...(session.parentSessionId === null
           ? {}
           : { parentSessionId: session.parentSessionId }),
+        ...(session.automationId === null
+          ? {}
+          : { automationId: session.automationId }),
         approvalPolicy: session.approvalPolicy,
       };
+    },
+    automationRunGuardOf: async (automationId) => {
+      const row = await automationStore.get(automationId);
+      return row?.runGuard ?? null;
     },
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
     botTools: () => botTools.port,

@@ -16,6 +16,7 @@ const fixture = (overrides: Partial<Automation> = {}): Automation => ({
   createdAt: 0,
   dueAt: Date.parse("2026-12-25T01:00:00Z"),
   enabled: true,
+  runGuard: null,
   endsAt: null,
   id: "automation-1",
   mergedSessionId: null,

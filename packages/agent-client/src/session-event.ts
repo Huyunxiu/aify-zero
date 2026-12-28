@@ -24,6 +24,8 @@ import type { ToolSet } from "ai";
 import type { AllowRuleScope } from "./allow-rule";
 import type { ApprovalPolicy } from "./approval-policy";
 import type { TurnDeliverableSummary } from "./deliverable";
+import { isInterruptReason } from "./run-guard";
+import type { InterruptReason } from "./run-guard";
 import {
   isAgentExtensionPart,
   isAgentStaticToolPart,
@@ -94,6 +96,8 @@ export type RunTrigger =
   | "inbox"
   /** A person answered held tool calls. */
   | "approval"
+  /** The Operator continued an interrupted run. */
+  | "continue"
   /** A `/compact` request. */
   | "compaction"
   /** A parent session started this child. */
@@ -151,6 +155,8 @@ export type TurnSettlePayload = {
   providerMetadata?: unknown;
   error?: unknown;
   abortReason?: string;
+  interruptReason?: InterruptReason;
+  interruptDetail?: string;
   extensions?: ExtensionBag;
 };
 
@@ -861,6 +867,7 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     status !== "streaming" &&
     status !== "done" &&
     status !== "wait_review" &&
+    status !== "interrupted" &&
     status !== "aborted" &&
     status !== "error"
   ) {
@@ -898,6 +905,14 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     ...(status === "error" ? { error: payload.error } : {}),
     ...(status === "aborted" && typeof payload.abortReason === "string"
       ? { abortReason: payload.abortReason }
+      : {}),
+    ...(status === "interrupted" && isInterruptReason(payload.interruptReason)
+      ? {
+          interruptReason: payload.interruptReason,
+          ...(typeof payload.interruptDetail === "string"
+            ? { interruptDetail: payload.interruptDetail }
+            : {}),
+        }
       : {}),
   } as AgentTurn<TOOLS>;
   turn.headerSettled = true;

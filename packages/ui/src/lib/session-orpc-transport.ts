@@ -16,6 +16,7 @@ export type OrpcSessionRpc = Pick<
   | "streamSessionEvents"
   | "createSession"
   | "resumeSession"
+  | "continueSession"
   | "stopSession"
   | "listInboxItems"
   | "enqueueInboxItem"
@@ -165,6 +166,12 @@ export function createOrpcSessionTransport(
       },
       resume: async ({ sessionId }) =>
         await rpcClient.resumeSession({ sessionId }),
+      continueInterrupted: async ({ sessionId, model, modelEffort }) =>
+        await rpcClient.continueSession({
+          sessionId,
+          ...(model === undefined ? {} : { model }),
+          ...(modelEffort === undefined ? {} : { modelEffort }),
+        }),
       stop: async ({ sessionId, keepSubagents }) =>
         await rpcClient.stopSession({
           sessionId,

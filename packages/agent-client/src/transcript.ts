@@ -5,6 +5,7 @@ import type {
   ToolSet,
 } from "ai";
 
+import type { InterruptReason } from "./run-guard";
 import type { TurnSummary } from "./session-event";
 import type { AgentToolSet } from "./tool-contracts";
 import type { BranchMetrics, TurnPerformance } from "./turn-metrics";
@@ -20,6 +21,7 @@ export type SessionStatus =
   | "idle"
   | "running"
   | "wait_review"
+  | "interrupted"
   | "done"
   | "canceled"
   | "timed-out"
@@ -29,6 +31,7 @@ export type TurnStatus =
   | "streaming"
   | "done"
   | "wait_review"
+  | "interrupted"
   | "aborted"
   | "error";
 
@@ -44,6 +47,8 @@ export type TurnDetail = {
   providerMetadata?: ProviderMetadata;
   error?: unknown;
   abortReason?: string;
+  interruptReason?: InterruptReason;
+  interruptDetail?: string;
   extensions?: ExtensionBag;
 };
 

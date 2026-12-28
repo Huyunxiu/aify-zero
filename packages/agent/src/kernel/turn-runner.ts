@@ -22,6 +22,7 @@ import {
   retryReason,
   shouldRetry,
 } from "./retry-policy";
+import type { RunGuard } from "./run-guard";
 import type { StepRetryInput, StepRunner } from "./step-runner";
 import type { TranscriptJournal } from "./transcript-journal";
 import {
@@ -53,6 +54,8 @@ export interface TurnRunnerDeps {
   streamId(): string | undefined;
   /** Active Approval Policy for UserPromptSubmit steering hooks. */
   approvalPolicy(): ApprovalPolicy;
+  /** Create the per-Run guard instance evaluated on every completed step. */
+  createRunGuard(): RunGuard;
 }
 
 /**
@@ -102,6 +105,7 @@ export class TurnRunner {
     let retriesUsed = 0;
     /** Backoff info when the next step is a retry. */
     let retry: StepRetryInput | undefined;
+    const runGuard = this.#deps.createRunGuard();
     while (true) {
       // A retry re-sends the exact same request: never compact or claim steering before it.
       if (!firstStep && !retry) {
@@ -156,6 +160,7 @@ export class TurnRunner {
         stepId,
         stepType: "assistant",
         ...(pendingRetry ? { retry: pendingRetry } : {}),
+        runGuard,
       });
 
       if (!outcome.ok) {
@@ -200,6 +205,16 @@ export class TurnRunner {
       // continue past a call nobody has answered yet.
       if (outcome.result.awaitingApproval) {
         ending = { status: "wait_review" };
+        steeringAllowed = false;
+        continue;
+      }
+
+      if (outcome.result.interrupted) {
+        ending = {
+          status: "interrupted",
+          interruptReason: outcome.result.interrupted.reason,
+          interruptDetail: outcome.result.interrupted.detail,
+        };
         steeringAllowed = false;
         continue;
       }

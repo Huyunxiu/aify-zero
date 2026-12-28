@@ -115,6 +115,7 @@ function latestCompactionEpochKey(
 const TURN_END_TO_SESSION_STATUS = {
   done: "done",
   wait_review: "wait_review",
+  interrupted: "interrupted",
   aborted: "canceled",
   error: "error",
   streaming: "error",
@@ -434,6 +435,14 @@ export class RunController {
         userTurnWrite(this.#deps.sessionId, mostRecentTurn, lastTurnId),
         { head: true }
       );
+      lastTurnId = mostRecentTurn.id;
+    } else if (
+      mostRecentTurn.type === "assistant" &&
+      mostRecentTurn.status !== "wait_review"
+    ) {
+      // Continuing from a settled assistant turn (such as `interrupted`) opens
+      // a new assistant turn, so it must chain onto that turn instead of
+      // reusing its parent and detaching it from the active branch.
       lastTurnId = mostRecentTurn.id;
     }
 

@@ -106,6 +106,8 @@ export type SessionComposerProps = {
   onCompact?: () => void;
   /** Opens the Bot settings, where a missing Model is fixed. */
   onConfigureModel: () => void;
+  /** Continues an interrupted turn with a fresh Run Guard budget/loop window. */
+  onContinueInterrupted?: () => void;
   onModelChange: (model: ModelRef) => void;
   onModelEffortChange: (effort: ModelEffort) => void;
   onProjectChange: (projectId: string | undefined) => void;
@@ -321,6 +323,7 @@ export function SessionComposer({
   onBusyModeChange,
   onCompact,
   onConfigureModel,
+  onContinueInterrupted,
   onModelChange,
   onModelEffortChange,
   onProjectChange,
@@ -347,6 +350,13 @@ export function SessionComposer({
 }: SessionComposerProps) {
   const { t } = useTranslation();
   const isGenerating = status === "submitted" || status === "streaming";
+  const lastTurn = turns.at(-1);
+  const interruptedTurn =
+    !isGenerating &&
+    lastTurn?.type === "assistant" &&
+    lastTurn.status === "interrupted"
+      ? lastTurn
+      : undefined;
   const selectedModel = models.find((option) => sameModel(option.ref, model));
   const toolsEnd =
     allowRules && allowRules.length > 0 && onAllowRulesChange ? (
@@ -437,6 +447,28 @@ export function SessionComposer({
       />
       <SubagentApprovalBar />
       <ActivityDock />
+      {interruptedTurn !== undefined && onContinueInterrupted !== undefined ? (
+        <div
+          className="flex items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
+          data-part="run-guard-interrupted-bar"
+          role="alert"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertTriangleIcon className="size-4 shrink-0" />
+            <span className="truncate">
+              {t(`runGuard.interrupted.${interruptedTurn.interruptReason}`)}
+            </span>
+          </div>
+          <Button
+            onClick={onContinueInterrupted}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            {t("runGuard.actions.continue")}
+          </Button>
+        </div>
+      ) : null}
       {pendingQuestionnaire === undefined ? (
         <>
           <PromptComposer

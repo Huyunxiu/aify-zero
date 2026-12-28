@@ -44,6 +44,12 @@ function deliverablesBlock(settlement: SubagentSettlement): string {
   return `\n\nDeliverables presented:\n${lines.join("\n")}`;
 }
 
+function truncateReport(report: string): string {
+  return report.length > REPORT_BUDGET
+    ? `${report.slice(0, REPORT_BUDGET)}\n[report truncated]`
+    : report;
+}
+
 export function composeSubagentNotice(settlement: SubagentSettlement): string {
   // A Delegated Bot is named as one: the parent must know whether a built-in
   // role or a specialist Bot answered, because the two are followed up the same
@@ -53,21 +59,30 @@ export function composeSubagentNotice(settlement: SubagentSettlement): string {
     name: settlement.name,
     role,
     status: settlement.status,
+    ...(settlement.status === "interrupted" &&
+    settlement.interruptReason !== undefined
+      ? { interruptReason: settlement.interruptReason }
+      : {}),
   });
   const report = settlement.report.trim();
   const dropped = droppedLine(settlement.dropped);
   const deliverables = deliverablesBlock(settlement);
 
+  if (settlement.status === "interrupted") {
+    const reason = settlement.interruptReason ?? "unknown";
+    const guardLine =
+      settlement.interruptDetail === undefined
+        ? `Run Guard: ${reason}`
+        : `Run Guard: ${reason} — ${settlement.interruptDetail}`;
+    const body = report.length === 0 ? "" : `\n\n${truncateReport(report)}`;
+    return `${head}\n${guardLine}${body}${deliverables}${dropped}`;
+  }
+
   if (report.length === 0) {
     return `${head}\n\nIt finished without a report.${deliverables}${dropped}`;
   }
 
-  const body =
-    report.length > REPORT_BUDGET
-      ? `${report.slice(0, REPORT_BUDGET)}\n[report truncated]`
-      : report;
-
-  return `${head}\n\n${body}${deliverables}${dropped}`;
+  return `${head}\n\n${truncateReport(report)}${deliverables}${dropped}`;
 }
 
 /**

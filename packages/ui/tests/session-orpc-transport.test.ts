@@ -70,6 +70,9 @@ const createFakeRpc = (
   resumeSession: vi.fn<OrpcSessionRpc["resumeSession"]>(() =>
     Promise.resolve({ ok: true } as never)
   ),
+  continueSession: vi.fn<OrpcSessionRpc["continueSession"]>(() =>
+    Promise.resolve({ accepted: true })
+  ),
   stopSession: vi.fn<OrpcSessionRpc["stopSession"]>(() =>
     Promise.resolve({ ok: true } as never)
   ),

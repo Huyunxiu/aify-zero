@@ -227,6 +227,7 @@ describe("Capabilities Skills view", () => {
       delegation: DEFAULT_BOT_DELEGATION_CONFIG,
       includeGlobalContext: true,
       compaction: null,
+      runGuard: null,
       envKeys: [],
       homeDir: "/tmp/bot-1",
       workspaceDir: "/tmp/bot-1/workspace",

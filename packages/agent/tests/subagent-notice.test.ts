@@ -46,6 +46,27 @@ describe(composeSubagentNotice, () => {
     expect(notice).toContain("finished without a report");
   });
 
+  test("puts the Run Guard reason on the head and keeps the detail for the parent", () => {
+    const notice = composeSubagentNotice(
+      settlement({
+        status: "interrupted",
+        interruptReason: "loop",
+        interruptDetail:
+          "Repeated the same tool call (read-file) 3 times in a row.",
+        report: "The child found two files before the stop.",
+      })
+    );
+
+    expect(notice).toBe(
+      [
+        "subagent AGENT-1 (explore) settled: interrupted [run-guard:loop]",
+        "Run Guard: loop — Repeated the same tool call (read-file) 3 times in a row.",
+        "",
+        "The child found two files before the stop.",
+      ].join("\n")
+    );
+  });
+
   test("says how many waiting items the run never read", () => {
     const notice = composeSubagentNotice(
       settlement({ status: "canceled", dropped: 2 })

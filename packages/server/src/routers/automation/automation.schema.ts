@@ -4,6 +4,7 @@ import {
   AUTOMATION_OUTPUT_MODES,
   AUTOMATION_PROMPT_MAX_LENGTH,
   APPROVAL_POLICIES,
+  automationRunGuardOverrideSchema,
   botEffortSchema,
   botModelRefSchema,
 } from "@workspace/agent-client";
@@ -44,6 +45,7 @@ export const automationCreateSchema = z
     recurrence: automationRecurrenceSchema,
     startsAt: z.number().int().nullable().optional(),
     endsAt: z.number().int().nullable().optional(),
+    runGuard: automationRunGuardOverrideSchema.nullable().optional(),
   })
   .strict();
 
@@ -67,6 +69,7 @@ export const automationUpdateSchema = z
     startsAt: z.number().int().nullable().optional(),
     endsAt: z.number().int().nullable().optional(),
     enabled: z.boolean().optional(),
+    runGuard: automationRunGuardOverrideSchema.nullable().optional(),
   })
   .strict();
 

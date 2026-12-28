@@ -203,10 +203,11 @@ process has never run.
 _Avoid_: 模型配置、参数、配置
 
 **Outbox (发件箱)**:
-The reply records of a session that settled and did not reach a person. It is the opposite
-of the inbox: the inbox holds what comes in, and the outbox holds what goes out. A run
-leaves one record when it settles as `done` and it did speak. A run leaves no record when
-it has nothing to say, fails, is canceled, or waits for approval.
+The attention records of a session that settled and need the **Operator** while the page is
+not visible. It is the opposite of the **Inbox**: the inbox holds what comes in, and the
+outbox holds what goes out. A **Run** leaves one record when control returns to the Operator:
+`done` with spoken text, `wait_review`, `interrupted`, or `error`. A run leaves no record
+when it settles as silent `done`, when the Operator cancels it, or when it is a **Subagent**.
 _Avoid_: 发送队列、通知列表
 
 **Outbox Item (发件项)**:
@@ -516,3 +517,22 @@ Each Deliverable belongs to one of 9 stable OS categories (`image`, `audio`, `vi
 file extension and MIME type. Operators always see Deliverables even when disabling interactive
 **Built-in Plugins**.
 _Avoid_: 交互产物、Interactive Artifact、插件视图
+
+**Run Progress (运行进度)**:
+The live, read-only progress summary of an active **Run** that a built-in sidecar **Extension**
+derives from tool-action skeletons for the **Operator**. It is not written by the main model
+and does not enter the **System Prompt** or model history.
+_Avoid_: 任务清单、检查清单、checklist、todo list、工作计划
+
+**Run Guard (运行护栏)**:
+The runtime guard that watches one **Run** for repeated tool loops, **Equivalent Tokens** budget
+exhaustion, or the step safety fuse. It nudges once on the first warning and stops the turn as
+`interrupted` on a repeat or hard limit, pausing automatic queue advance so the **Operator** can
+decide the next move.
+_Avoid_: 熔断器、步数限制、loop detector、safety limiter
+
+**Equivalent Tokens (等效 Token)**:
+The weighted token count that **Run Guard** sums over one **Run**, discounting cached input
+relative to uncached input and output so long cache-heavy runs do not trip false budget stops.
+It is a guard meter, distinct from raw **Turn Usage** and **Context Occupancy**.
+_Avoid_: 折算用量、有效 token、费用 token、cost tokens

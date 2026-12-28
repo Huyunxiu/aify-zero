@@ -10,6 +10,7 @@ import type {
   SubagentApprovalOutcome,
   TurnSummary,
 } from "@workspace/agent-client";
+import type { ModelRef } from "@workspace/shared/model";
 import * as React from "react";
 
 import { createSessionClient } from "../lib/session-client";
@@ -93,6 +94,10 @@ export type UseAgentSessionResponse = {
   }) => Promise<ReadableStream<JobOutputStreamEvent> | undefined>;
   submit: (options: SubmitOptions) => Promise<void>;
   sendPending: () => Promise<void>;
+  continueInterrupted: (options?: {
+    model?: ModelRef;
+    modelEffort?: string;
+  }) => Promise<void>;
   cancelPending: (itemId: string) => Promise<void>;
   clearPending: () => Promise<void>;
   addToolApprovalResponse: (
@@ -253,6 +258,7 @@ export function useConversationSession(
     openJobOutput: sessionClient.openJobOutput,
     submit: sessionClient.submit,
     sendPending: sessionClient.sendPending,
+    continueInterrupted: sessionClient.continueInterrupted,
     cancelPending: sessionClient.cancelPending,
     clearPending: sessionClient.clearPending,
     addToolApprovalResponse: sessionClient.addToolApprovalResponse,

@@ -7,8 +7,10 @@ import {
   jobNoticeHead,
   readJobNoticeCommand,
   readNoticeStatus,
+  readSubagentNoticeInterruptReason,
   readSubagentNoticeReport,
   readSubagentNoticeRole,
+  splitLegacyRunGuardParagraph,
   subagentNoticeHead,
 } from "../src/notice";
 
@@ -74,6 +76,44 @@ describe("the notice text format", () => {
 
     expect(isTimerNoticeText(text)).toBeTruthy();
     expect(readNoticeStatus(text)).toBe("fired");
+  });
+
+  test("carries a Run Guard reason beside the settled status", () => {
+    const text = `${subagentNoticeHead({
+      name: "AGENT-1",
+      role: "explore",
+      status: "interrupted",
+      interruptReason: "step_fuse",
+    })}\n\nPartial report.`;
+
+    expect(readNoticeStatus(text)).toBe("interrupted");
+    expect(readSubagentNoticeInterruptReason(text.split("\n")[0] ?? "")).toBe(
+      "step_fuse"
+    );
+    expect(readSubagentNoticeRole(text.split("\n")[0] ?? "")).toBe("explore");
+    expect(readSubagentNoticeReport(text)).toBe("Partial report.");
+  });
+
+  test("splits a pre-marker Run Guard paragraph from the report", () => {
+    expect(
+      splitLegacyRunGuardParagraph(
+        "Stopped by Run Guard (loop): Repeated the same tool call.\n\nThe child found two files."
+      )
+    ).toStrictEqual({
+      reason: "loop",
+      report: "The child found two files.",
+    });
+    expect(
+      splitLegacyRunGuardParagraph(
+        "Stopped by Run Guard.\n\nThe child found one file."
+      )
+    ).toStrictEqual({ report: "The child found one file." });
+    expect(
+      splitLegacyRunGuardParagraph("Stopped by Run Guard (budget).")
+    ).toStrictEqual({ reason: "budget" });
+    expect(
+      splitLegacyRunGuardParagraph("Stopped by Run Guard is the report title.")
+    ).toStrictEqual({ report: "Stopped by Run Guard is the report title." });
   });
 
   test("names each source from its own head", () => {

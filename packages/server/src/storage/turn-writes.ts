@@ -192,6 +192,14 @@ function turnSettlePayload(content: AgentTurn) {
     ...(content.status === "aborted" && content.abortReason !== undefined
       ? { abortReason: content.abortReason }
       : {}),
+    ...(content.status === "interrupted"
+      ? {
+          interruptReason: content.interruptReason,
+          ...(content.interruptDetail === undefined
+            ? {}
+            : { interruptDetail: content.interruptDetail }),
+        }
+      : {}),
     ...(content.extensions === undefined
       ? {}
       : { extensions: content.extensions }),

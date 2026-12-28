@@ -6,6 +6,7 @@ import type {
   CreateBotToolInput,
   CreateBotToolMetadata,
   GetBotToolMetadata,
+  InterruptReason,
   JSONValue,
   ListBotsToolMetadata,
   RecurrenceDraft,
@@ -25,6 +26,7 @@ import type { SteeringSignal } from "../inbox/steering";
 import type { JobRegistry } from "../jobs/registry";
 import type { CompactionStrategy } from "../kernel/compaction-strategy";
 import type { ModelGateway } from "../kernel/model-gateway";
+import type { RunGuardFactory } from "../kernel/run-guard";
 import type { AgentStore, SessionKind } from "../storage";
 import type { SubagentDefinition } from "../subagent/definitions";
 import type { SessionTimers } from "../timers/types";
@@ -178,6 +180,10 @@ export interface SubagentSettlement {
   readonly delegateBot?: Pick<SubagentDelegateBot, "id" | "name">;
   readonly status: string;
   readonly report: string;
+  /** Run Guard reason when the child settled as `interrupted`. */
+  readonly interruptReason?: InterruptReason;
+  /** Human-readable Run Guard detail when the child settled as `interrupted`. */
+  readonly interruptDetail?: string;
   /** Items the run never read; they were thrown away with it. Zero means none. */
   readonly dropped: number;
   /**
@@ -393,6 +399,8 @@ export const Capabilities = {
   approvalPolicy: capability<() => ApprovalPolicy>("approvalPolicy"),
   /** 上下文压缩策略；没有提供者时压缩不可用。 */
   compaction: capability<CompactionStrategy>("compaction"),
+  /** Optional Run Guard factory overriding the kernel default (ADR-0092). */
+  runGuard: capability<RunGuardFactory>("runGuard"),
   /**
    * 工具目录里搜不到的服务器。
    *

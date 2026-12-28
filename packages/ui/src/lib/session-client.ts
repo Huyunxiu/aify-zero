@@ -128,6 +128,11 @@ export type InboxTransport = {
 export type SessionWriteTransport = {
   send: (input: SendSessionInput) => Promise<unknown>;
   resume: (input: { sessionId: string }) => Promise<unknown>;
+  continueInterrupted: (input: {
+    sessionId: string;
+    model?: ModelRef;
+    modelEffort?: string;
+  }) => Promise<unknown>;
   stop: (input: { sessionId: string } & StopOptions) => Promise<unknown>;
   inbox: InboxTransport;
 };
@@ -309,6 +314,10 @@ export type SessionClient = {
   loadTurnSteps: (turnId: string) => Promise<void>;
   submit: (options: SubmitOptions) => Promise<void>;
   sendPending: () => Promise<void>;
+  continueInterrupted: (options?: {
+    model?: ModelRef;
+    modelEffort?: string;
+  }) => Promise<void>;
   cancelPending: (itemId: string) => Promise<void>;
   clearPending: () => Promise<void>;
   addToolApprovalResponse: (
@@ -401,6 +410,14 @@ export function hydrateTranscriptTurn(
       : {}),
     ...(item.status === "aborted" && detail.abortReason !== undefined
       ? { abortReason: detail.abortReason }
+      : {}),
+    ...(item.status === "interrupted" && detail.interruptReason !== undefined
+      ? {
+          interruptReason: detail.interruptReason,
+          ...(detail.interruptDetail === undefined
+            ? {}
+            : { interruptDetail: detail.interruptDetail }),
+        }
       : {}),
     ...(detail.extensions === undefined
       ? {}
@@ -1726,6 +1743,33 @@ export function createSessionClient({
     await refreshInbox();
   };
 
+  const continueInterrupted = async (options?: {
+    model?: ModelRef;
+    modelEffort?: string;
+  }): Promise<void> => {
+    const { write } = transport;
+    if (!write) {
+      return;
+    }
+
+    status = "submitted";
+    currentError = undefined;
+    notify();
+    try {
+      await write.continueInterrupted({
+        sessionId: id,
+        ...(options?.model === undefined ? {} : { model: options.model }),
+        ...(options?.modelEffort === undefined
+          ? {}
+          : { modelEffort: options.modelEffort }),
+      });
+      await refreshInbox();
+    } catch (error) {
+      settleRun(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+  };
+
   const forgetPending = (itemId: string): void => {
     const item = inbox.find((entry) => entry.id === itemId);
     if (item) {
@@ -1898,6 +1942,7 @@ export function createSessionClient({
     loadTurnSteps,
     submit,
     sendPending,
+    continueInterrupted,
     cancelPending,
     clearPending,
     addToolApprovalResponse,

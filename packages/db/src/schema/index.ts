@@ -86,6 +86,18 @@ export type BotCompactionColumn = {
   maxSummaryTokens?: number;
 };
 
+/** Aligns with `BotRunGuardOverride` in `@workspace/agent-client`. */
+export type BotRunGuardColumn = {
+  mainBudgetTokens?: number | null;
+  automationBudgetTokens?: number | null;
+  subagentBudgetTokens?: number | null;
+};
+
+/** Aligns with `AutomationRunGuardOverride` in `@workspace/agent-client`. */
+export type AutomationRunGuardColumn = {
+  budgetTokens?: number | null;
+};
+
 /**
  * Persistent Bot definitions (ADR 0032, ADR 0033).
  *
@@ -159,6 +171,9 @@ export const bot_table = sqliteTable(
     compaction: text("compaction", {
       mode: "json",
     }).$type<BotCompactionColumn | null>(),
+    runGuard: text("run_guard", {
+      mode: "json",
+    }).$type<BotRunGuardColumn | null>(),
     deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
@@ -286,6 +301,10 @@ export const automation_table = sqliteTable(
     /** The optional end of the Firing Window, as a millisecond timestamp. */
     endsAt: integer("ends_at", { mode: "timestamp_ms" }),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    /** Optional per-Automation Run Guard budget override (ADR 0092). */
+    runGuard: text("run_guard", {
+      mode: "json",
+    }).$type<AutomationRunGuardColumn | null>(),
     /** The next scheduled firing, as a millisecond timestamp. */
     dueAt: integer("due_at", { mode: "timestamp_ms" }).notNull(),
     /** The merged run session this Automation currently writes into. */
@@ -383,6 +402,7 @@ export const session_table = sqliteTable(
         "idle",
         "running",
         "wait_review",
+        "interrupted",
         "done",
         "canceled",
         "timed-out",
@@ -524,7 +544,14 @@ export const turn_table = sqliteTable(
     metadata: text("metadata", { mode: "json" }),
     parentId: text("parent_id"),
     status: text("status", {
-      enum: ["streaming", "done", "wait_review", "aborted", "error"],
+      enum: [
+        "streaming",
+        "done",
+        "wait_review",
+        "interrupted",
+        "aborted",
+        "error",
+      ],
     })
       .notNull()
       .default("done"),

@@ -95,3 +95,9 @@ and the other contexts use the same word.
   `packages/ui/GLOSSARY.md`. `Extension` remains kernel-internal only; external capabilities enter
   solely through `Plugin` or `Registry` and never mix with `Tool Catalog`, `Provider Key`,
   `Authorization Token`, `Access Token`, or `Artifact Revision`.
+- **packages/agent ↔ packages/agent-client ↔ packages/server → packages/ui**: `Run Guard` and
+  `Equivalent Tokens` are defined in `packages/agent/GLOSSARY.md`. `packages/agent-client`
+  holds the settings schemas, cascade resolver, and `InterruptReason` literals; the server
+  persists overrides across Global settings, Bots, and Automations (`packages/db` aligns via
+  comments); the UI renders localized interruption status and budget inputs with the same
+  terms.

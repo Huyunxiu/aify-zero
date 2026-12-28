@@ -203,6 +203,82 @@ describe.each(BACKENDS)("the turn write path (%s)", (backend) => {
     );
   });
 
+  test("round-trips an interrupted turn detail through rows and rebuilt events", async () => {
+    const session = "session-interrupted";
+    await store.saveSession({
+      id: session,
+      title: "interrupted",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "iu1",
+        sessionId: session,
+        type: "user",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: userTurn("iu1", "run this"),
+      },
+      { head: true }
+    );
+    await store.beginTurn({
+      turn: {
+        id: "ia1",
+        sessionId: session,
+        type: "assistant",
+        parentId: "iu1",
+        createdAt: new Date(2),
+        content: {
+          ...assistantTurn("ia1", []),
+          status: "streaming",
+        },
+      },
+    });
+    const step = assistantStep("is1", { text: "Partial work." });
+    await store.saveStep({
+      stepId: "is1",
+      turnId: "ia1",
+      sessionId: session,
+      seq: 0,
+      streamId: "run-interrupted",
+      type: "assistant",
+      status: "done",
+      content: step,
+      createdAt: new Date(3),
+      updatedAt: new Date(3),
+    });
+    const settled = {
+      ...assistantTurn("ia1", [step]),
+      status: "interrupted",
+      interruptReason: "budget",
+      interruptDetail: "Reached the Equivalent Tokens budget (310k / 300k).",
+      completedAt: 4,
+    } as AgentTurn;
+    await store.updateTurn(session, "ia1", settled);
+
+    const branch = await store.getBranchTurns(session);
+    const row = branch.find((turn) => turn.id === "ia1");
+    expect(row).toMatchObject({
+      status: "interrupted",
+      detail: {
+        interruptReason: "budget",
+        interruptDetail: "Reached the Equivalent Tokens budget (310k / 300k).",
+      },
+    });
+
+    await db.delete(turn_table).where(eq(turn_table.sessionId, session));
+    const rebuilt = await store.rebuildTurns(session);
+    expect(rebuilt.find((turn) => turn.id === "ia1")).toMatchObject({
+      status: "interrupted",
+      detail: {
+        interruptReason: "budget",
+        interruptDetail: "Reached the Equivalent Tokens budget (310k / 300k).",
+      },
+    });
+  });
+
   test("keeps the summary equal to a reduction of the turn's own steps", async () => {
     const { user, answer } = await writeRun();
 

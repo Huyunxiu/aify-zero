@@ -4,6 +4,7 @@ import type {
   ApprovalPolicy,
   BotToolGroups,
   PersistentAllowRuleScope,
+  ResolvedRunGuardConfig,
 } from "@workspace/agent-client";
 import {
   CUSTOM_BOT_TOOL_GROUPS,
@@ -110,6 +111,10 @@ export interface SessionHostConfig {
   enabledToolGroups?: Partial<BotToolGroups>;
   /** User-settings compaction overrides; thresholds resolve against model window. */
   compactionOverrides?: CompactionPolicyOverrides;
+  /** Resolved Run Guard budget and safety fuse for this session. */
+  runGuard?: ResolvedRunGuardConfig;
+  /** Resolved Run Guard budget inherited by built-in Subagents started by this session. */
+  subagentRunGuard?: ResolvedRunGuardConfig;
   /** Context windows for configured models, keyed by provider then model. */
   modelContextWindows?: ModelContextWindows;
   /** Wait limit for job tools; defaults to the tool's own limit. */
@@ -304,6 +309,10 @@ export async function createSessionAgent(
     model: options.model.ref,
     modelEffort: options.model.effort,
     compactionOverrides: options.compactionOverrides,
+    ...(options.runGuard === undefined ? {} : { runGuard: options.runGuard }),
+    ...(options.subagentRunGuard === undefined
+      ? {}
+      : { subagentRunGuard: options.subagentRunGuard }),
     modelContextWindows: options.modelContextWindows,
     jobs: jobsEnabled ? options.jobs : undefined,
     timers,

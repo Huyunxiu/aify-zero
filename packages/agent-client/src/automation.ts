@@ -1,6 +1,7 @@
 import type { ModelRef } from "@workspace/shared/model";
 
 import type { ApprovalPolicy } from "./approval-policy";
+import type { AutomationRunGuardOverride } from "./run-guard";
 import type { SessionStatus } from "./transcript";
 
 /**
@@ -223,6 +224,7 @@ export type Automation = {
   /** The optional end of the Firing Window, as epoch milliseconds. */
   endsAt: number | null;
   enabled: boolean;
+  runGuard: AutomationRunGuardOverride | null;
   /** The next scheduled firing; a `Run Now` does not move it. */
   dueAt: number;
   /** The merged session a `merged` Automation currently writes into. */

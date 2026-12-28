@@ -33,11 +33,13 @@ import type {
 import {
   dedupeAllowRules,
   persistentAllowRuleScope,
+  resolveRunGuardConfig,
 } from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalJudgeEventPayload,
   ApprovalPolicy,
+  AutomationRunGuardOverride,
   BotSandboxConfig,
   BotToolGroups,
   MemoryScopeRef,
@@ -134,8 +136,13 @@ export interface HostAssemblyDeps {
   readonly sessionMetaOf: (sessionId: string) => Promise<{
     kind: SessionKind;
     parentSessionId?: string;
+    automationId?: string;
     approvalPolicy?: ApprovalPolicy;
   }>;
+  /** Optional late-bound lookup for per-Automation Run Guard overrides (ADR-0092). */
+  readonly automationRunGuardOf?: (
+    automationId: string
+  ) => Promise<AutomationRunGuardOverride | null>;
   /**
    * The Bot management port, resolved late.
    *
@@ -186,6 +193,7 @@ interface HostAssemblyInput {
   readonly allowRules: readonly AllowRule[];
   readonly purpose: SessionAssemblyPurpose | undefined;
   readonly sessionKind: SessionKind;
+  readonly automationRunGuard?: AutomationRunGuardOverride | null;
   readonly memory: MemoryPlan | null;
   readonly hostBotId?: string;
   readonly delegatableBots?: readonly DelegatableBot[];
@@ -409,6 +417,17 @@ async function assembleHost(
   const compactionOverrides = bot.compaction
     ? { ...settings.compaction, ...bot.compaction }
     : settings.compaction;
+  const runGuard = resolveRunGuardConfig({
+    sessionKind: input.sessionKind,
+    global: settings.runGuard,
+    bot: bot.runGuard,
+    automation: input.automationRunGuard,
+  });
+  const subagentRunGuard = resolveRunGuardConfig({
+    sessionKind: "subagent",
+    global: settings.runGuard,
+    bot: bot.runGuard,
+  });
   const prefixDigest = buildPromptPrefixDigest({
     model: model.ref,
     ...(model.effort === undefined ? {} : { effort: model.effort }),
@@ -562,6 +581,8 @@ async function assembleHost(
           blobOwnerSessionId: input.sessionId,
         }),
     compactionOverrides,
+    runGuard,
+    subagentRunGuard,
     modelContextWindows: modelContextWindows(settings),
     timeZone,
     sandbox,
@@ -628,6 +649,12 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
     const approvalPolicy =
       sessionMeta?.approvalPolicy ?? bot.defaultApprovalPolicy;
     const sessionKind = sessionMeta?.kind;
+    const automationRunGuard =
+      sessionKind === "automation" &&
+      sessionMeta?.automationId !== undefined &&
+      deps.automationRunGuardOf !== undefined
+        ? await deps.automationRunGuardOf(sessionMeta.automationId)
+        : null;
     const memory: MemoryPlan | null =
       input.purpose === "compaction"
         ? null
@@ -665,6 +692,7 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       allowRules,
       purpose: input.purpose,
       sessionKind: sessionKind ?? "main",
+      automationRunGuard,
       memory,
       hostBotId: bot.id,
       delegatableBots,

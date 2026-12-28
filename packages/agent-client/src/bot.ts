@@ -8,6 +8,7 @@ import { APPROVAL_POLICIES } from "./approval-policy";
 import type { ApprovalPolicy } from "./approval-policy";
 import { mcpServerSchema } from "./mcp-config";
 import type { McpServerConfig } from "./mcp-config";
+import type { BotRunGuardOverride } from "./run-guard";
 
 /** Built-in Default Bot identifier. Cannot be deleted. */
 export const DEFAULT_BOT_ID = "default";
@@ -320,6 +321,7 @@ export type BotConfig = {
   delegation: BotDelegationConfig;
   includeGlobalContext: boolean;
   compaction: BotCompactionOverride | null;
+  runGuard: BotRunGuardOverride | null;
 };
 
 /** Compact Bot representation returned in list endpoints and sidebar views. */

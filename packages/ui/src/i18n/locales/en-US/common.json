@@ -43,6 +43,14 @@
         "description": "Model that reviews tool calls under the Auto Approval Policy.",
         "followSession": "Follow session model"
       },
+      "runGuard": {
+        "title": "Run Guard",
+        "mainBudget": "Main session budget",
+        "automationBudget": "Automation budget",
+        "subagentBudget": "Subagent budget",
+        "unlimited": "Unlimited",
+        "save": "Save"
+      },
       "updates": {
         "title": "Updates",
         "version": "Version {{version}}",
@@ -389,6 +397,16 @@
     "inDirectory": "in {{cwd}}",
     "remove": "Remove Allow Rule"
   },
+  "runGuard": {
+    "interrupted": {
+      "loop": "Run Guard stopped a repeated tool loop.",
+      "budget": "Run Guard reached the Equivalent Tokens budget.",
+      "step_fuse": "Run Guard reached the step safety fuse."
+    },
+    "actions": {
+      "continue": "Continue"
+    }
+  },
   "compaction": {
     "title": "Context compacted",
     "trigger": {
@@ -530,6 +548,7 @@
       "idle": "Idle",
       "running": "Running",
       "waitReview": "Awaiting review",
+      "interrupted": "Interrupted",
       "done": "Done",
       "canceled": "Canceled",
       "timedOut": "Timed out",
@@ -617,7 +636,8 @@
     "marker": "Job finished"
   },
   "subagentNotice": {
-    "marker": "Subagent finished"
+    "marker": "Subagent finished",
+    "interrupted": "Subagent stopped"
   },
   "timerNotice": {
     "marker": "Timer fired"
@@ -785,6 +805,14 @@
         "pruneToolResults": "Prune old tool results",
         "thresholdRatio": "Threshold ratio",
         "keepRecentTokens": "Keep recent tokens"
+      },
+      "runGuard": {
+        "title": "Run Guard",
+        "override": "Override global Run Guard",
+        "mainBudget": "Main session budget",
+        "automationBudget": "Automation budget",
+        "subagentBudget": "Subagent budget",
+        "unlimited": "Unlimited"
       }
     },
     "skills": {
@@ -1066,6 +1094,10 @@
       "outputMode": "Output mode",
       "outputMerged": "Merged output",
       "outputIsolated": "Isolated output",
+      "runBudget": "Equivalent Tokens budget",
+      "runBudgetInherit": "Inherit Bot / global",
+      "runBudgetUnlimited": "Unlimited",
+      "runBudgetCustom": "Custom",
       "outputHelp": "About output modes",
       "outputMergedHint": "Merged output: every run reuses one session and shares its context.",
       "outputIsolatedHint": "Isolated output: each run starts a new session and reads no other run.",

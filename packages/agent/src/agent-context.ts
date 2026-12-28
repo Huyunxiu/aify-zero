@@ -1,4 +1,7 @@
-import type { AgentStreamEvent } from "@workspace/agent-client";
+import type {
+  AgentStreamEvent,
+  ResolvedRunGuardConfig,
+} from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
@@ -130,6 +133,10 @@ export type AgentContextOptions = {
   isSubagent?: boolean;
   /** Session kind (`main`, `subagent`, `side`, `automation`). */
   sessionKind?: SessionKind;
+  /** Resolved Run Guard budget and safety fuse for this session. */
+  runGuard?: ResolvedRunGuardConfig;
+  /** Resolved Run Guard budget inherited by built-in Subagents started by this session. */
+  subagentRunGuard?: ResolvedRunGuardConfig;
   controller?: AgentStreamEventController;
   /**
    * 工具在其中读写文件和运行命令的环境。工具只认这个面，不认具体实现；
@@ -172,6 +179,8 @@ export class AgentContext {
   blobOwnerSessionId?: string;
   isSubagent?: boolean;
   sessionKind: SessionKind;
+  runGuard?: ResolvedRunGuardConfig;
+  subagentRunGuard?: ResolvedRunGuardConfig;
   currentTurnId?: string;
   currentStepId?: string;
   controller?: AgentStreamEventController;
@@ -210,6 +219,8 @@ export class AgentContext {
     this.isSubagent = options.isSubagent;
     this.sessionKind =
       options.sessionKind ?? (options.isSubagent ? "subagent" : "main");
+    this.runGuard = options.runGuard;
+    this.subagentRunGuard = options.subagentRunGuard;
     this.controller = options.controller;
     this.sandbox = options.sandbox;
   }

@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DEFAULT_RUN_GUARD_SETTINGS } from "@workspace/agent-client";
+import type { RunGuardSettings } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
 import { useLang } from "@workspace/ui/blocks/lang-provider";
 import { Button } from "@workspace/ui/components/button";
@@ -15,9 +17,14 @@ import { toast } from "@workspace/ui/components/toast";
 import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
-import { useState } from "react";
+import {
+  formatBudgetK,
+  parseBudgetK,
+} from "@workspace/ui/lib/run-guard-budget";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { RunGuardBudgetInput } from "../run-guard-budget-input";
 import {
   SettingGroup,
   SettingGroupHeader,
@@ -117,6 +124,58 @@ export function GeneralSettings() {
   const judgeMutation = useMutation({
     mutationFn: async (approvalJudgeModel: ModelRef | null) =>
       await client.setting.update({ approvalJudgeModel }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: () => {
+      toast.error(t("requestFailed"));
+    },
+  });
+
+  const savedRunGuard: RunGuardSettings =
+    settingsQuery.data?.runGuard ?? DEFAULT_RUN_GUARD_SETTINGS;
+  const [mainBudgetK, setMainBudgetK] = useState(() =>
+    formatBudgetK(savedRunGuard.mainBudgetTokens)
+  );
+  const [automationBudgetK, setAutomationBudgetK] = useState(() =>
+    formatBudgetK(savedRunGuard.automationBudgetTokens)
+  );
+  const [subagentBudgetK, setSubagentBudgetK] = useState(() =>
+    formatBudgetK(savedRunGuard.subagentBudgetTokens)
+  );
+
+  const storedRunGuard = settingsQuery.data?.runGuard;
+  useEffect(() => {
+    if (!storedRunGuard) {
+      return;
+    }
+    setMainBudgetK(formatBudgetK(storedRunGuard.mainBudgetTokens));
+    setAutomationBudgetK(formatBudgetK(storedRunGuard.automationBudgetTokens));
+    setSubagentBudgetK(formatBudgetK(storedRunGuard.subagentBudgetTokens));
+  }, [storedRunGuard]);
+
+  const parsedMain = parseBudgetK(mainBudgetK);
+  const parsedAutomation = parseBudgetK(automationBudgetK);
+  const parsedSubagent = parseBudgetK(subagentBudgetK);
+  const nextRunGuard: RunGuardSettings | null =
+    !parsedMain.ok || !parsedAutomation.ok || !parsedSubagent.ok
+      ? null
+      : {
+          ...savedRunGuard,
+          mainBudgetTokens: parsedMain.value,
+          automationBudgetTokens: parsedAutomation.value,
+          subagentBudgetTokens: parsedSubagent.value,
+        };
+  const runGuardDirty =
+    nextRunGuard !== null &&
+    (nextRunGuard.mainBudgetTokens !== savedRunGuard.mainBudgetTokens ||
+      nextRunGuard.automationBudgetTokens !==
+        savedRunGuard.automationBudgetTokens ||
+      nextRunGuard.subagentBudgetTokens !== savedRunGuard.subagentBudgetTokens);
+
+  const runGuardMutation = useMutation({
+    mutationFn: async (runGuard: RunGuardSettings) =>
+      await client.setting.update({ runGuard }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
@@ -241,6 +300,78 @@ export function GeneralSettings() {
           </SettingItem>
         )}
       </SettingGroup>
+      <div className="mt-6">
+        <SettingGroupHeader className="flex-row items-center justify-between">
+          <SettingGroupTitle>
+            {t("settings.general.runGuard.title")}
+          </SettingGroupTitle>
+          {runGuardDirty && nextRunGuard !== null ? (
+            <Button
+              disabled={runGuardMutation.isPending}
+              loading={runGuardMutation.isPending}
+              onClick={() => {
+                runGuardMutation.mutate(nextRunGuard);
+              }}
+              size="sm"
+              type="button"
+            >
+              {t("settings.general.runGuard.save")}
+            </Button>
+          ) : null}
+        </SettingGroupHeader>
+        <SettingGroup>
+          <SettingItem variant="muted">
+            <SettingItemContent>
+              <SettingItemTitle>
+                {t("settings.general.runGuard.mainBudget")}
+              </SettingItemTitle>
+            </SettingItemContent>
+            <SettingItemActions>
+              <RunGuardBudgetInput
+                ariaLabel={t("settings.general.runGuard.mainBudget")}
+                invalid={!parsedMain.ok}
+                onChange={setMainBudgetK}
+                placeholder={t("settings.general.runGuard.unlimited")}
+                value={mainBudgetK}
+              />
+            </SettingItemActions>
+          </SettingItem>
+          <SettingSeparator />
+          <SettingItem variant="muted">
+            <SettingItemContent>
+              <SettingItemTitle>
+                {t("settings.general.runGuard.automationBudget")}
+              </SettingItemTitle>
+            </SettingItemContent>
+            <SettingItemActions>
+              <RunGuardBudgetInput
+                ariaLabel={t("settings.general.runGuard.automationBudget")}
+                invalid={!parsedAutomation.ok}
+                onChange={setAutomationBudgetK}
+                placeholder={t("settings.general.runGuard.unlimited")}
+                value={automationBudgetK}
+              />
+            </SettingItemActions>
+          </SettingItem>
+          <SettingSeparator />
+          <SettingItem variant="muted">
+            <SettingItemContent>
+              <SettingItemTitle>
+                {t("settings.general.runGuard.subagentBudget")}
+              </SettingItemTitle>
+            </SettingItemContent>
+            <SettingItemActions>
+              <RunGuardBudgetInput
+                ariaLabel={t("settings.general.runGuard.subagentBudget")}
+                invalid={!parsedSubagent.ok}
+                onChange={setSubagentBudgetK}
+                placeholder={t("settings.general.runGuard.unlimited")}
+                value={subagentBudgetK}
+              />
+            </SettingItemActions>
+          </SettingItem>
+        </SettingGroup>
+      </div>
       <UpdateSettings />
     </div>
   );

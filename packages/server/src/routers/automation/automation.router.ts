@@ -132,6 +132,9 @@ export function createAutomationRouter(runtime: ServerRuntime) {
               ? {}
               : { startsAt: input.startsAt }),
             ...(input.endsAt === undefined ? {} : { endsAt: input.endsAt }),
+            ...(input.runGuard === undefined
+              ? {}
+              : { runGuard: input.runGuard }),
           }),
         };
       } catch (error) {

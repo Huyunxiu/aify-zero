@@ -5,6 +5,8 @@ import type {
   AgentTurnStatus,
   AgentUserTurn,
   ApprovalPolicy,
+  InterruptReason,
+  ResolvedRunGuardConfig,
 } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
 import type { ToolSet } from "ai";
@@ -22,6 +24,7 @@ import type { InstructionsSection } from "../extensions/types";
 import type { HooksManager } from "../hooks-manager";
 import type { CompactionStrategy } from "../kernel/compaction-strategy";
 import type { ModelTargetResolver } from "../kernel/model-gateway";
+import type { RunGuardFactory } from "../kernel/run-guard";
 import type { AgentStore } from "../storage";
 import type { CatalogEntry } from "../tool-catalog/catalog";
 import { catalogEntries } from "../tool-catalog/catalog";
@@ -218,6 +221,10 @@ export type SubagentHost = {
   inheritedHooks?: HooksManager;
   /** 父的压缩策略；子 agent 继承它解析出的策略和摘要器。 */
   compaction?: CompactionStrategy;
+  /** Resolved Run Guard budget inherited by built-in Subagents started by the parent. */
+  subagentRunGuard?: ResolvedRunGuardConfig;
+  /** Optional Run Guard factory override copied from the parent's `Capabilities.runGuard`. */
+  runGuardFactory?: RunGuardFactory;
   /** Host-owned Deliverable store port copied from parent. */
   deliverables?: DeliverableStorePort;
   /**
@@ -532,6 +539,9 @@ export function buildSubagent(
     blobOwnerSessionId: parent.context.blobOwnerSessionId ?? parent.sessionId,
     isSubagent: true,
     sessionKind: "subagent",
+    ...(parent.subagentRunGuard === undefined
+      ? {}
+      : { runGuard: parent.subagentRunGuard }),
   });
 
   const subagentTools = selectSubagentTools(tools ?? parent.tools, definition);
@@ -595,6 +605,9 @@ export function buildSubagent(
     ...(parent.inheritedHooks === undefined
       ? {}
       : { hooks: parent.inheritedHooks.cloneForSubagent() }),
+    ...(parent.runGuardFactory === undefined
+      ? {}
+      : { runGuardFactory: parent.runGuardFactory }),
     ...(isCurrentRun === undefined ? {} : { isCurrentRun }),
     // No inherited abort scope. A parent's stop has two answers — take the
     // children with it, or leave them running — and a signal fixed at
@@ -625,6 +638,7 @@ export function buildSubagent(
  */
 export function subagentHostOf(agent: Agent): SubagentHost {
   const compaction = agent.extensions.capability(Capabilities.compaction);
+  const runGuardFactory = agent.extensions.capability(Capabilities.runGuard);
   const catalogUnavailable = agent.extensions.capability(
     Capabilities.catalogUnavailable
   );
@@ -648,6 +662,10 @@ export function subagentHostOf(agent: Agent): SubagentHost {
       : { toolApprovalPattern: agent.toolApprovalPattern }),
     ...(inheritedHooks === undefined ? {} : { inheritedHooks }),
     ...(compaction === undefined ? {} : { compaction }),
+    ...(agent.context.subagentRunGuard === undefined
+      ? {}
+      : { subagentRunGuard: agent.context.subagentRunGuard }),
+    ...(runGuardFactory === undefined ? {} : { runGuardFactory }),
     ...(agent.context.deliverables === undefined
       ? {}
       : { deliverables: agent.context.deliverables }),
@@ -661,6 +679,10 @@ export type SubagentResult = {
   report: string;
   /** How its turn ended, in the turn's own vocabulary. */
   status: AgentTurnStatus["status"];
+  /** Run Guard reason when the child settled as `interrupted`. */
+  interruptReason?: InterruptReason;
+  /** Human-readable Run Guard detail when the child settled as `interrupted`. */
+  interruptDetail?: string;
 };
 
 export function readSubagentResult(
@@ -686,5 +708,16 @@ export function readSubagentResult(
       ? undefined
       : (parts[answerPartIndex]?.part as AgentTextPart | undefined);
 
-  return { report: answerPart?.text || "", status: turn.status };
+  return {
+    report: answerPart?.text || "",
+    status: turn.status,
+    ...(turn.status === "interrupted"
+      ? {
+          interruptReason: turn.interruptReason,
+          ...(turn.interruptDetail === undefined
+            ? {}
+            : { interruptDetail: turn.interruptDetail }),
+        }
+      : {}),
+  };
 }

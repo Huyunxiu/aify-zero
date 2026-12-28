@@ -6,6 +6,7 @@ import {
   DEFAULT_APPROVAL_POLICY,
   DEFAULT_AUTOMATION_OUTPUT_MODE,
   DEFAULT_BOT_ID,
+  DEFAULT_RUN_GUARD_SETTINGS,
   timeZoneOrHost,
 } from "@workspace/agent-client";
 import type {
@@ -44,6 +45,10 @@ import { AlertTriangleIcon } from "@workspace/ui/icons";
 import { flattenModels, sameModel } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
+import {
+  formatBudgetK,
+  parseBudgetK,
+} from "@workspace/ui/lib/run-guard-budget";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -57,6 +62,7 @@ import {
 import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
 import { ProjectSelect } from "../project-select";
 import { textToJSONContent } from "../prompt-tag";
+import { RunGuardBudgetInput } from "../run-guard-budget-input";
 import { invalidateAutomationReads } from "./automation-actions";
 import {
   automationDetailTab,
@@ -77,6 +83,8 @@ import { WaitReviewBadge } from "./automation-wait-review";
 const INHERIT = "inherit";
 const NO_PROJECT = "__none__";
 
+type BudgetMode = "inherit" | "unlimited" | "custom";
+
 type Draft = TriggerDraft & {
   readonly approvalPolicy: ApprovalPolicy | null;
   readonly botId: string;
@@ -87,6 +95,8 @@ type Draft = TriggerDraft & {
   readonly outputMode: AutomationOutputMode;
   readonly projectId: string;
   readonly prompt: string;
+  readonly runBudgetMode: BudgetMode;
+  readonly runBudgetK: string;
 };
 
 type FormErrors = {
@@ -104,6 +114,8 @@ const DEFAULT_DRAFT: Draft = {
   outputMode: DEFAULT_AUTOMATION_OUTPUT_MODE,
   projectId: NO_PROJECT,
   prompt: "",
+  runBudgetMode: "inherit",
+  runBudgetK: formatBudgetK(DEFAULT_RUN_GUARD_SETTINGS.automationBudgetTokens),
 };
 
 const toDraft = (automation: Automation | null): Draft =>
@@ -123,6 +135,16 @@ const toDraft = (automation: Automation | null): Draft =>
         outputMode: automation.outputMode,
         projectId: automation.projectId ?? NO_PROJECT,
         prompt: automation.prompt,
+        runBudgetMode:
+          automation.runGuard?.budgetTokens === undefined
+            ? "inherit"
+            : automation.runGuard.budgetTokens === null
+              ? "unlimited"
+              : "custom",
+        runBudgetK:
+          typeof automation.runGuard?.budgetTokens === "number"
+            ? formatBudgetK(automation.runGuard.budgetTokens)
+            : DEFAULT_DRAFT.runBudgetK,
       };
 
 const serialize = (draft: Draft): string =>
@@ -437,11 +459,21 @@ export function AutomationOverview({
     );
   const livePromptError = promptIssueFor(draft.prompt);
   const promptError = livePromptError ?? errors.prompt;
-  const saveBlocked = modelUnavailable || livePromptError !== undefined;
+  const parsedCustomBudget = parseBudgetK(draft.runBudgetK);
+  const customBudgetInvalid =
+    draft.runBudgetMode === "custom" &&
+    (!parsedCustomBudget.ok || parsedCustomBudget.value === null);
+  const saveBlocked =
+    modelUnavailable || livePromptError !== undefined || customBudgetInvalid;
 
   const outputLabels = new Map<string, string>([
     ["isolated", t("automations.form.outputIsolated")],
     ["merged", t("automations.form.outputMerged")],
+  ]);
+  const budgetModeLabels = new Map<string, string>([
+    ["inherit", t("automations.form.runBudgetInherit")],
+    ["unlimited", t("automations.form.runBudgetUnlimited")],
+    ["custom", t("automations.form.runBudgetCustom")],
   ]);
   const updateDraft = (patch: Partial<Draft>): void => {
     setDraft((previous) => ({ ...previous, ...patch }));
@@ -474,6 +506,15 @@ export function AutomationOverview({
           ? {}
           : { approvalPolicy: next.approvalPolicy };
       const window = triggerDraftWindow(next, automation);
+      const customBudget = parseBudgetK(next.runBudgetK);
+      const runGuard =
+        next.runBudgetMode === "inherit"
+          ? null
+          : next.runBudgetMode === "unlimited"
+            ? { budgetTokens: null }
+            : {
+                budgetTokens: customBudget.ok ? customBudget.value : null,
+              };
       const common = {
         model:
           next.modelKey === INHERIT
@@ -490,6 +531,7 @@ export function AutomationOverview({
         recurrence: triggerDraftRecurrence(next, effectiveTimeZone),
         startsAt: window.startsAt,
         endsAt: window.endsAt,
+        runGuard,
       };
 
       if (automation === null) {
@@ -777,6 +819,54 @@ export function AutomationOverview({
                 </SelectItem>
               </SelectContent>
             </Select>
+          </SettingRow>
+          <SettingRow label={t("automations.form.runBudget")}>
+            <div className="flex items-center gap-2">
+              <Select
+                onValueChange={(value: string | null) => {
+                  if (
+                    value === "inherit" ||
+                    value === "unlimited" ||
+                    value === "custom"
+                  ) {
+                    updateDraft({ runBudgetMode: value });
+                  }
+                }}
+                value={draft.runBudgetMode}
+              >
+                <SelectTrigger
+                  aria-label={t("automations.form.runBudget")}
+                  className="w-full"
+                  id="automation-run-budget"
+                >
+                  <SelectValue>
+                    {({ value }) => labelOf(budgetModeLabels, value)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger>
+                  <SelectItem value="inherit">
+                    {t("automations.form.runBudgetInherit")}
+                  </SelectItem>
+                  <SelectItem value="unlimited">
+                    {t("automations.form.runBudgetUnlimited")}
+                  </SelectItem>
+                  <SelectItem value="custom">
+                    {t("automations.form.runBudgetCustom")}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              {draft.runBudgetMode === "custom" ? (
+                <RunGuardBudgetInput
+                  ariaLabel={t("automations.form.runBudgetCustom")}
+                  className="w-20"
+                  invalid={customBudgetInvalid}
+                  onChange={(value) => {
+                    updateDraft({ runBudgetK: value });
+                  }}
+                  value={draft.runBudgetK}
+                />
+              ) : null}
+            </div>
           </SettingRow>
         </dl>
       </section>

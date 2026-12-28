@@ -72,6 +72,14 @@ const streamingTurn = (): AgentTurn<AgentToolSet> => {
   } as AgentTurn<AgentToolSet>;
 };
 
+const interruptedTurn = (): AgentTurn<AgentToolSet> =>
+  ({
+    ...assistantTurn("a1", [assistantStep("s1", { text: "partial" })]),
+    status: "interrupted",
+    interruptReason: "budget",
+    interruptDetail: "Reached the Equivalent Tokens budget (310k / 300k).",
+  }) as AgentTurn<AgentToolSet>;
+
 /** A streaming turn that holds an answered call. */
 const answeringTurn = (approved = true): AgentTurn<AgentToolSet> => {
   const step = {
@@ -223,6 +231,25 @@ describe(recoverInterruptedRuns, () => {
         sessionId: "session-1",
         streamId: "stream-1",
         status: "done",
+        recordActivity: false,
+      },
+    ]);
+  });
+
+  test("keeps an interrupted head as interrupted when clearing the marker", async () => {
+    const store = new FakeStore({
+      sessions: [session()],
+      branch: [record(interruptedTurn())],
+    });
+
+    await recoverInterruptedRuns(store);
+
+    expect(store.updates).toHaveLength(0);
+    expect(store.clears).toStrictEqual([
+      {
+        sessionId: "session-1",
+        streamId: "stream-1",
+        status: "interrupted",
         recordActivity: false,
       },
     ]);

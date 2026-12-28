@@ -6,6 +6,9 @@
  * change to one side changes the other side too.
  */
 
+import { isInterruptReason } from "./run-guard";
+import type { InterruptReason } from "./run-guard";
+
 /** The marker that starts the output section of a job notice. */
 export const JOB_NOTICE_OUTPUT_HEADER = "\nOutput:\n";
 
@@ -47,8 +50,22 @@ export const subagentNoticeHead = (input: {
   readonly name: string;
   readonly role: string;
   readonly status: string;
+  readonly interruptReason?: InterruptReason;
 }): string =>
-  `subagent ${input.name} (${input.role}) ${SUBAGENT_NOTICE_SETTLED_PREFIX}${input.status}`;
+  `subagent ${input.name} (${input.role}) ${SUBAGENT_NOTICE_SETTLED_PREFIX}${input.status}${
+    input.interruptReason === undefined
+      ? ""
+      : ` [run-guard:${input.interruptReason}]`
+  }`;
+
+/** Reads the Run Guard reason from the head of a settled subagent notice. */
+export const readSubagentNoticeInterruptReason = (
+  head: string
+): InterruptReason | undefined => {
+  const value = / \[run-guard:([a-z_]+)\]$/u.exec(head)?.[1];
+
+  return isInterruptReason(value) ? value : undefined;
+};
 
 /** Reads the report after the blank line of a subagent notice. */
 export const readSubagentNoticeReport = (text: string): string | undefined => {
@@ -61,6 +78,30 @@ export const readSubagentNoticeReport = (text: string): string | undefined => {
   const report = text.slice(blank + 2).trim();
 
   return report.length > 0 ? report : undefined;
+};
+
+/**
+ * Split the guard paragraph that pre-marker interrupted notices put before
+ * their report. A current notice keeps this text inside the real report.
+ */
+export const splitLegacyRunGuardParagraph = (
+  report: string
+): { readonly reason?: InterruptReason; readonly report?: string } => {
+  const match =
+    /^Stopped by Run Guard(?: \(([a-z_]+)\))?(?::[^\n]*|\.)(?:\n\n|$)/u.exec(
+      report
+    );
+  if (match === null) {
+    return { report };
+  }
+
+  const [, reason] = match;
+  const rest = report.slice(match[0].length).trim();
+
+  return {
+    ...(isInterruptReason(reason) ? { reason } : {}),
+    ...(rest.length === 0 ? {} : { report: rest }),
+  };
 };
 
 /** Reads the role that names a subagent notice, before its report. */

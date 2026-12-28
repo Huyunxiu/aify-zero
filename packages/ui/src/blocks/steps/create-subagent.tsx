@@ -36,6 +36,7 @@ const SUBAGENT_STEP_STATUS: Record<ChildSessionStatus, AgentStepStatus> = {
   idle: "complete",
   running: "running",
   wait_review: "running",
+  interrupted: "aborted",
   done: "complete",
   canceled: "aborted",
   "timed-out": "aborted",

@@ -23,5 +23,6 @@ export * from "./id";
 export * from "./tool-contracts";
 export * from "./mcp-config";
 export * from "./memory";
+export * from "./run-guard";
 export type * from "./skill";
 export * from "./notice";

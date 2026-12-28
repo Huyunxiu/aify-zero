@@ -109,6 +109,25 @@ export function createSessionRouter(runtime: ServerRuntime) {
     .input(z.object({ sessionId: z.string() }))
     .handler(({ input }) => sessionHost.resumeSession(input.sessionId));
 
+  /** Continue a session stopped by Run Guard (`interrupted`) with a fresh budget. */
+  const continueSession = publicProcedure
+    .route({ method: "POST", path: "/sessions/{sessionId}/continue" })
+    .errors({
+      SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
+      SESSION_NOT_RUNNABLE: ErrorMap.SESSION_NOT_RUNNABLE,
+      SESSION_BUSY: ErrorMap.SESSION_BUSY,
+      MODEL_NOT_FOUND: ErrorMap.MODEL_NOT_FOUND,
+      PROVIDER_KEY_MISSING: ErrorMap.PROVIDER_KEY_MISSING,
+    })
+    .input(
+      z.object({
+        sessionId: z.string(),
+        model: modelRefSchema.optional(),
+        modelEffort: z.string().optional(),
+      })
+    )
+    .handler(({ input }) => sessionHost.continueSession(input));
+
   /** Stop the running turn of a session, optionally keeping child subagents alive. */
   const stopSession = publicProcedure
     .route({ method: "POST", path: "/sessions/{sessionId}/stop" })
@@ -257,6 +276,7 @@ export function createSessionRouter(runtime: ServerRuntime) {
     streamJobOutput,
     cancelSessionTimer,
     resumeSession,
+    continueSession,
     stopSession,
     listInboxItems,
     enqueueInboxItem,

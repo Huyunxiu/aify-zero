@@ -989,7 +989,8 @@ export class SubagentSupervisor {
       const turns = AgentSession.toAgentTurns(
         await this.#store.getBranchTurns(row.id)
       );
-      const { report, status } = readSubagentResult(turns);
+      const { report, status, interruptReason, interruptDetail } =
+        readSubagentResult(turns);
 
       await this.#notices.write({
         ...subagentNoticeRequest({
@@ -1001,6 +1002,8 @@ export class SubagentSupervisor {
           // and only failed to clear its marker reads as `done`. An empty
           // answer still settles as an error, matching live settlement.
           status: settledStatus(status, report),
+          ...(interruptReason === undefined ? {} : { interruptReason }),
+          ...(interruptDetail === undefined ? {} : { interruptDetail }),
           report,
           dropped: 0,
           ...(await this.#settlementOf(row.delegateBotId)),
@@ -1270,7 +1273,9 @@ export class SubagentSupervisor {
     this.#started.delete(child.sessionId);
 
     const { parentSessionId } = owner;
-    const { report } = readSubagentResult(childAgent.session.turns);
+    const { report, interruptReason, interruptDetail } = readSubagentResult(
+      childAgent.session.turns
+    );
     const settled = settledStatus(status, report) as SessionEndStatus;
     const held = this.#active.get(child.sessionId);
     const parked = isParked(status);
@@ -1308,6 +1313,8 @@ export class SubagentSupervisor {
             subagentType: child.definition.name,
             status: settled,
             report,
+            ...(interruptReason === undefined ? {} : { interruptReason }),
+            ...(interruptDetail === undefined ? {} : { interruptDetail }),
             dropped,
             runKey: childAgent.session.turns.at(-1)?.id,
             ...(deliverables.length > 0 ? { deliverables } : {}),

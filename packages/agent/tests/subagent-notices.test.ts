@@ -4,6 +4,7 @@ import type {
   EnqueueInboxInput,
   InboxItem,
   InboxPayload,
+  InterruptReason,
 } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -108,7 +109,11 @@ const userTurn = (id: string, text = id): AgentUserTurn => ({
 const assistantTurnRecord = (
   sessionId: string,
   text: string,
-  status: "done" | "error" | "streaming" = "error"
+  status: "done" | "error" | "streaming" | "interrupted" = "error",
+  interrupt?: {
+    readonly reason?: InterruptReason;
+    readonly detail?: string;
+  }
 ): TurnRecord => ({
   id: "turn-1",
   sessionId,
@@ -127,6 +132,14 @@ const assistantTurnRecord = (
     type: "assistant",
     createdAt: 1,
     status,
+    ...(status === "interrupted"
+      ? {
+          interruptReason: interrupt?.reason,
+          ...(interrupt?.detail === undefined
+            ? {}
+            : { interruptDetail: interrupt.detail }),
+        }
+      : {}),
     content: [
       {
         id: "step-1",
@@ -484,6 +497,57 @@ describe("recovery notices through AgentRunner.start()", () => {
     expect(store.items[0]?.content.content[0]?.content[0]).toMatchObject({
       type: "text",
       text: expect.stringContaining("settled: done"),
+    });
+
+    await runner.shutdown();
+  });
+
+  test("reports a Run Guard stop with its reason and detail on restart recovery", async () => {
+    const store = new FakeStore(
+      [
+        parentRow(
+          "parent-1",
+          { model: testModel() },
+          { status: "wait_review" }
+        ),
+        childRow(),
+      ],
+      {
+        "child-1": [
+          assistantTurnRecord("child-1", "Found two files.", "interrupted", {
+            reason: "budget",
+            detail: "Reached the Equivalent Tokens budget (205k / 200k).",
+          }),
+        ],
+      }
+    );
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: silentResolveHost,
+      logger: { warn: () => {} },
+    });
+
+    const report = await runner.start();
+    const text =
+      store.items[0]?.content.content[0]?.content[0]?.type === "text"
+        ? store.items[0].content.content[0].content[0].text
+        : "";
+
+    expect(report.recovered).toStrictEqual([{ sessionId: "child-1" }]);
+    expect({
+      kind: store.items[0]?.kind,
+      status: store.items[0]?.dedupeKey,
+      guardHead: text.includes("settled: interrupted [run-guard:budget]"),
+      guardDetail: text.includes(
+        "Run Guard: budget — Reached the Equivalent Tokens budget (205k / 200k)."
+      ),
+      report: text.includes("Found two files."),
+    }).toStrictEqual({
+      kind: "subagent-settled",
+      status: "subagent-settled:child-1:recovered",
+      guardHead: true,
+      guardDetail: true,
+      report: true,
     });
 
     await runner.shutdown();

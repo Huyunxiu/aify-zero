@@ -99,6 +99,13 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
     resume: vi.fn<SessionHostRunner["resume"]>(() =>
       Promise.resolve({ status: "held" as const, awaitingToolApprovals: 1 })
     ),
+    continueInterrupted: vi.fn<SessionHostRunner["continueInterrupted"]>(() =>
+      Promise.resolve({
+        status: "running" as const,
+        activeStreamId: "stream-1",
+        settled: Promise.resolve("done" as const),
+      })
+    ),
     wakeAfterPause: vi.fn<SessionHostRunner["wakeAfterPause"]>(() => {}),
     stop: vi.fn<SessionHostRunner["stop"]>(() =>
       Promise.resolve({ aborted: true })
@@ -551,6 +558,33 @@ describe("session host", () => {
           error instanceof ApiError &&
           error.code === "SESSION_BUSY" &&
           (error.data as { reason?: string } | undefined)?.reason === "running"
+      );
+    });
+
+    test("continueSession resolves optional model, delegates to runner, and translates errors", async () => {
+      const { host, runnerMocks } = createDeps();
+
+      const result = await host.continueSession({
+        sessionId: "s-interrupted",
+        model: MODEL_REF,
+      });
+
+      runnerMocks.continueInterrupted.mockRejectedValueOnce(
+        new AgentRunnerError("SESSION_NOT_FOUND", { sessionId: "s-missing" })
+      );
+      await expect(
+        host.continueSession({ sessionId: "s-missing" })
+      ).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ApiError && error.code === "SESSION_NOT_FOUND"
+      );
+
+      expect(result).toStrictEqual({ accepted: true });
+      expect(runnerMocks.continueInterrupted).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "s-interrupted",
+          model: MODEL_REF,
+        })
       );
     });
 

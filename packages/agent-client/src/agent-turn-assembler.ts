@@ -645,6 +645,10 @@ function turnHandlers<TOOLS extends ToolSet>() {
         if (event.status === "aborted" && turn.status === "aborted") {
           turn.abortReason = event.abortReason;
         }
+        if (event.status === "interrupted" && turn.status === "interrupted") {
+          turn.interruptReason = event.interruptReason;
+          turn.interruptDetail = event.interruptDetail;
+        }
         if (event.usage !== undefined) {
           turn.usage = event.usage;
         }
