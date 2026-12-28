@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { addedLines } from "./comment-language.js";
+import { findUnmappedE2eCases } from "./e2e-guide-coverage.js";
 import { findStaleGuideClaims } from "./verify-guide-claims.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -21,6 +22,16 @@ const git = (args: readonly string[]): string =>
 const changedPaths = git(["diff", baseRef, "--name-only", "--diff-filter=ACMR"])
   .split("\n")
   .filter((file) => file.length > 0);
+const untrackedPaths = git([
+  "ls-files",
+  "--others",
+  "--exclude-standard",
+  "--",
+  "e2e",
+])
+  .split("\n")
+  .filter((file) => file.length > 0);
+const changedE2ePaths = [...new Set([...changedPaths, ...untrackedPaths])];
 const diff = git(["diff", baseRef, "-U0", "--no-color", "--", "*.md"]);
 const touched = addedLines(diff);
 
@@ -38,13 +49,26 @@ const problems = findStaleGuideClaims({
   changedPaths,
   documents,
 });
-if (problems.length === 0) {
+const unmappedE2e = findUnmappedE2eCases({
+  changedPaths: changedE2ePaths,
+  e2eGuide: readFileSync(path.join(ROOT, "docs", "testing", "e2e.md"), "utf-8"),
+  featureMap: readFileSync(
+    path.join(ROOT, "docs", "verify-aify-zero", "features", "README.md"),
+    "utf-8"
+  ),
+});
+if (problems.length === 0 && unmappedE2e.length === 0) {
   process.exit(0);
 }
 
 for (const problem of problems) {
   console.error(
     `${problem.file}:${problem.line}: stale claim "${problem.claim}" while this change ships the Capabilities UI. Update the verification guide.`
+  );
+}
+for (const problem of unmappedE2e) {
+  console.error(
+    `${problem.file}: add this case to docs/testing/e2e.md Cases by surface or docs/verify-aify-zero/features/README.md.`
   );
 }
 process.exit(1);
