@@ -26,6 +26,9 @@ The test checks the 18 update stories, the interactive click flow, the worst-cas
 layouts, one English light-mode view with the system theme, and one Chinese dark-mode
 view with the Slate theme. The rest of the workbench stays local.
 
+The same command runs the Filter Bar story checks: keyboard and focus, multi-select,
+narrow-viewport flipping, wrapping, and light, dark, and optical themes.
+
 ## Screenshot a story
 
 `scripts/shot-story.ts` renders one story to a PNG. It needs a running workbench:
