@@ -5,7 +5,13 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +35,19 @@ export const PROJECT_NAME = "E2E project";
 
 /** 仓库里那个待改文件的初始内容。 */
 const NOTES = "# Notes\n\nfirst line\nsecond line\n";
+
+/** Recent stack-log lines to include when a stack fails to start in CI. */
+const LOG_TAIL_LINES = 20;
+
+const readLogTail = (logPath: string): string => {
+  if (!existsSync(logPath)) {
+    return "";
+  }
+
+  const lines = readFileSync(logPath, "utf-8").trimEnd().split("\n");
+
+  return lines.slice(-LOG_TAIL_LINES).join("\n");
+};
 
 export type Stack = {
   readonly fake: FakeProvider;
@@ -503,8 +522,20 @@ export async function startStack(
     return { fake, loginUrl, apiUrl, token, projectDir, dataDir, stop };
   } catch (error) {
     await stop({ keep: true });
-    throw new Error(`the stack did not come up; logs are in ${runDir}`, {
-      cause: error,
-    });
+    const logTails = ["web.log", "api.log"]
+      .map((name) => {
+        const tail = readLogTail(join(logsDir, name));
+
+        return tail === "" ? undefined : `--- ${name} ---\n${tail}`;
+      })
+      .filter((entry): entry is string => entry !== undefined);
+    const details = logTails.length === 0 ? "" : `\n${logTails.join("\n")}`;
+
+    throw new Error(
+      `the stack did not come up; logs are in ${runDir}${details}`,
+      {
+        cause: error,
+      }
+    );
   }
 }
