@@ -1,3 +1,5 @@
+import type { IconComponent } from "@workspace/ui/icons";
+
 export type CollectionFieldType =
   | "text"
   | "single-select"
@@ -9,6 +11,8 @@ export type CollectionFieldType =
 export type CollectionFieldOption = {
   readonly value: string;
   readonly label: string;
+  readonly icon?: IconComponent;
+  readonly iconClassName?: string;
 };
 
 export type OperatorId =
@@ -42,6 +46,7 @@ export type CollectionField<T> = {
   readonly type: CollectionFieldType;
   readonly getValue: (item: T) => unknown;
   readonly options?: readonly CollectionFieldOption[];
+  readonly icon?: IconComponent;
   readonly operators?: readonly OperatorId[];
   readonly sortable?: boolean;
 };

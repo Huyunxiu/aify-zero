@@ -1,3 +1,18 @@
+import {
+  ArchiveIcon,
+  CalendarClockIcon,
+  CircleCheckIcon,
+  CircleSlashIcon,
+  CircleStopIcon,
+  ClockIcon,
+  EyeIcon,
+  GaugeIcon,
+  ListChecksIcon,
+  Rows3Icon,
+  TextIcon,
+  UsersIcon,
+} from "@workspace/ui/icons";
+
 import type { CollectionField, CollectionFieldOption } from "./query";
 
 export type CollectionItem = {
@@ -16,10 +31,29 @@ const options = (values: readonly string[]): readonly CollectionFieldOption[] =>
   values.map((value) => ({ label: value, value }));
 
 const STATUS_OPTIONS: readonly CollectionFieldOption[] = [
-  { label: "To do", value: "todo" },
-  { label: "In progress", value: "in-progress" },
-  { label: "In review", value: "in-review" },
-  { label: "Done", value: "done" },
+  {
+    icon: CircleSlashIcon,
+    label: "To do",
+    value: "todo",
+  },
+  {
+    icon: ClockIcon,
+    iconClassName: "text-warning",
+    label: "In progress",
+    value: "in-progress",
+  },
+  {
+    icon: EyeIcon,
+    iconClassName: "text-info",
+    label: "In review",
+    value: "in-review",
+  },
+  {
+    icon: CircleCheckIcon,
+    iconClassName: "text-success",
+    label: "Done",
+    value: "done",
+  },
 ];
 
 const PRIORITY_OPTIONS: readonly CollectionFieldOption[] = [
@@ -207,12 +241,14 @@ export const ITEMS: readonly CollectionItem[] = [
 export const FIELDS: readonly CollectionField<CollectionItem>[] = [
   {
     getValue: (item) => item.title,
+    icon: TextIcon,
     id: "title",
     label: "Title",
     type: "text",
   },
   {
     getValue: (item) => item.status,
+    icon: CircleStopIcon,
     id: "status",
     label: "Status",
     options: STATUS_OPTIONS,
@@ -220,6 +256,7 @@ export const FIELDS: readonly CollectionField<CollectionItem>[] = [
   },
   {
     getValue: (item) => item.priority,
+    icon: Rows3Icon,
     id: "priority",
     label: "Priority",
     options: PRIORITY_OPTIONS,
@@ -227,6 +264,7 @@ export const FIELDS: readonly CollectionField<CollectionItem>[] = [
   },
   {
     getValue: (item) => item.assignee,
+    icon: UsersIcon,
     id: "assignee",
     label: "Assignee",
     options: ASSIGNEE_OPTIONS,
@@ -234,6 +272,7 @@ export const FIELDS: readonly CollectionField<CollectionItem>[] = [
   },
   {
     getValue: (item) => item.labels,
+    icon: ListChecksIcon,
     id: "labels",
     label: "Labels",
     options: LABEL_OPTIONS,
@@ -242,18 +281,21 @@ export const FIELDS: readonly CollectionField<CollectionItem>[] = [
   },
   {
     getValue: (item) => item.archived,
+    icon: ArchiveIcon,
     id: "archived",
     label: "Archived",
     type: "boolean",
   },
   {
     getValue: (item) => item.dueDate,
+    icon: CalendarClockIcon,
     id: "dueDate",
     label: "Due date",
     type: "date",
   },
   {
     getValue: (item) => item.estimate,
+    icon: GaugeIcon,
     id: "estimate",
     label: "Estimate",
     type: "number",

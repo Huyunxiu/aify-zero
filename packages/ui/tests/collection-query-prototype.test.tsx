@@ -64,6 +64,10 @@ async function settleUi(): Promise<void> {
   });
 }
 
+function expectOk(result: Awaited<ReturnType<typeof agent.act>>): void {
+  expect(result).toMatchObject({ ok: true });
+}
+
 describe(CollectionQueryPrototype, () => {
   beforeAll(() => {
     if (!("ResizeObserver" in globalThis)) {
@@ -108,29 +112,102 @@ describe(CollectionQueryPrototype, () => {
     ]);
   });
 
-  test("adds an agent-selected filter and keeps the builder open", async () => {
+  test("keeps the operator path behind Advanced filter", async () => {
     const container = mountPrototype();
-    const popover = agent
-      .snapshot()
-      .find((entry) => entry.component === "popover");
-    if (popover === undefined) {
-      throw new Error("The filter popover is missing");
-    }
+    await agent.act({ steps: [{ action: "press", ref: "Filter" }] });
 
-    const opened = await agent.act({
-      steps: [{ action: "setOpen", args: [true], ref: popover.ref }],
+    const advanced = await agent.act({
+      steps: [{ action: "press", ref: "Advanced filter" }],
     });
-    expect(opened).toMatchObject({ ok: true });
+    expectOk(advanced);
+
+    const selectedField = await agent.act({
+      steps: [{ action: "run", args: ["status"], ref: "Search fields" }],
+    });
+    expectOk(selectedField);
+
+    const selectedOperator = await agent.act({
+      steps: [{ action: "run", args: ["isAnyOf"], ref: "Search operators" }],
+    });
+    expectOk(selectedOperator);
+
+    const selectedValue = await agent.act({
+      steps: [{ action: "run", args: ["done"], ref: "Search values" }],
+    });
+    expectOk(selectedValue);
 
     const added = await agent.act({
-      steps: [
-        { action: "run", args: ["status"], ref: "Search fields" },
-        { action: "run", args: ["isAnyOf"], ref: "Search operators" },
-        { action: "run", args: ["done"], ref: "Search values" },
-        { action: "press", ref: "Add condition" },
-      ],
+      steps: [{ action: "press", ref: "Add condition" }],
     });
-    expect(added).toMatchObject({ ok: true });
+    expectOk(added);
+    await settleUi();
+
+    expect(container.querySelector("output")?.textContent).toBe(
+      "3 of 14 items"
+    );
+    expect(
+      pageComponents().some((entry) => entry.label === "Search fields")
+    ).toBeTruthy();
+    expect(
+      pageComponents().some(
+        (entry) => entry.label === "Remove filter: Status is any of Done"
+      )
+    ).toBeTruthy();
+  });
+
+  test("sorts from the panel and changes direction in place", async () => {
+    const container = mountPrototype();
+    const opened = await agent.act({
+      steps: [{ action: "press", ref: "Sort: Default" }],
+    });
+    expectOk(opened);
+
+    const sorted = await agent.act({
+      steps: [{ action: "setValue", args: ["Title"], ref: "Sort by" }],
+    });
+    expectOk(sorted);
+    await settleUi();
+
+    expect(
+      pageComponents().some((entry) => entry.label === "Sort: Title")
+    ).toBeTruthy();
+    expect(
+      container.querySelector('th[aria-sort="ascending"]')?.textContent?.trim()
+    ).toBe("Title");
+    expect(container.querySelector("tbody tr")?.textContent?.trim()).toContain(
+      "Add empty states for filters"
+    );
+
+    const descending = await agent.act({
+      steps: [{ action: "setValue", args: ["Descending"], ref: "Order" }],
+    });
+    expectOk(descending);
+    await settleUi();
+
+    expect(
+      container.querySelector('th[aria-sort="descending"]')?.textContent?.trim()
+    ).toBe("Title");
+    expect(container.querySelector("tbody tr")?.textContent?.trim()).toContain(
+      "Write onboarding guide"
+    );
+  });
+
+  test("adds a filter from the value menu and keeps the menu open", async () => {
+    const container = mountPrototype();
+    const opened = await agent.act({
+      steps: [{ action: "press", ref: "Filter" }],
+    });
+    expectOk(opened);
+
+    const selectedField = await agent.act({
+      steps: [{ action: "run", args: ["status"], ref: "Search fields" }],
+    });
+    expectOk(selectedField);
+
+    const added = await agent.act({
+      steps: [{ action: "run", args: ["done"], ref: "Search values" }],
+    });
+    expectOk(added);
     await settleUi();
 
     expect(container.querySelector("output")?.textContent).toBe(

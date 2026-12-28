@@ -14,6 +14,7 @@ export type CollectionCopy = {
   readonly filter: string;
   readonly filterButtonLabel: (count: number) => string;
   readonly addFilter: string;
+  readonly advancedFilter: string;
   readonly editFilter: string;
   readonly done: string;
   readonly back: string;
@@ -144,6 +145,7 @@ const ENGLISH: CollectionCopy = {
   filter: "Filter",
   filterButtonLabel: (count) => (count > 0 ? `Filter (${count})` : "Filter"),
   addFilter: "Add filter",
+  advancedFilter: "Advanced filter",
   editFilter: "Edit filter",
   done: "Done",
   back: "Back",
@@ -198,6 +200,7 @@ const CHINESE: CollectionCopy = {
   filter: "筛选",
   filterButtonLabel: (count) => (count > 0 ? `筛选（${count}）` : "筛选"),
   addFilter: "添加筛选",
+  advancedFilter: "高级筛选",
   editFilter: "编辑筛选",
   done: "完成",
   back: "返回",

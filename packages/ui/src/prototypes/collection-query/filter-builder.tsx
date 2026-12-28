@@ -9,10 +9,15 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@workspace/ui/components/popover";
-import { CheckIcon, ChevronLeftIcon } from "@workspace/ui/icons";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+} from "@workspace/ui/icons";
 import * as React from "react";
 
 import { useCollectionCopy } from "./copy";
+import { FieldIcon } from "./field-icon";
 import { formatCondition } from "./format";
 import {
   PickerCommand,
@@ -37,6 +42,16 @@ import type {
 } from "./query";
 
 type BuilderStep = "field" | "operator" | "value";
+
+type FilterBuilderPanelProps<T> = {
+  readonly afterAdd?: () => void;
+  readonly condition?: FilterCondition | null;
+  readonly fields: readonly CollectionField<T>[];
+  readonly onAdd?: (condition: FilterCondition) => void;
+  readonly onClose: () => void;
+  readonly onUpdate?: (condition: FilterCondition) => void;
+  readonly title?: string;
+};
 
 type FilterBuilderPopoverProps<T> = {
   readonly condition?: FilterCondition | null;
@@ -101,15 +116,16 @@ function FieldFrame({
   );
 }
 
-export function FilterBuilderPopover<T>({
+export function FilterBuilderPanel<T>({
+  afterAdd,
   condition,
   fields,
   onAdd,
+  onClose,
   onUpdate,
-  trigger,
-}: FilterBuilderPopoverProps<T>) {
+  title,
+}: FilterBuilderPanelProps<T>) {
   const copy = useCollectionCopy();
-  const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<FilterDraft>(() =>
     draftFromCondition(condition)
   );
@@ -161,23 +177,11 @@ export function FilterBuilderPopover<T>({
   }
 
   React.useEffect(() => {
-    if (!open) {
-      return;
-    }
-
     const input = bodyRef.current?.querySelector<HTMLInputElement>(
       'input:not([type="hidden"]):not(:disabled)'
     );
     input?.focus();
-  }, [draft.fieldId, draft.operator, open, step]);
-
-  const changeOpen = (next: boolean): void => {
-    if (next) {
-      setDraft(draftFromCondition(condition));
-      setStep(initialStepFor(fields, condition));
-    }
-    setOpen(next);
-  };
+  }, [draft.fieldId, draft.operator, step]);
 
   const commit = (operator: OperatorId, values: readonly string[]): void => {
     if (selectedField === undefined) {
@@ -193,13 +197,14 @@ export function FilterBuilderPopover<T>({
 
     if (isEditing) {
       onUpdate?.(next);
-      setOpen(false);
+      onClose();
       return;
     }
 
     onAdd?.(next);
     setDraft(emptyDraft());
     setStep("field");
+    afterAdd?.();
   };
 
   const selectField = (fieldId: string): void => {
@@ -276,8 +281,14 @@ export function FilterBuilderPopover<T>({
       <PickerCommandEmpty>{copy.noFields}</PickerCommandEmpty>
       <PickerCommandList>
         {fields.map((field) => (
-          <PickerCommandItem key={field.id} value={field.id}>
-            {field.label}
+          <PickerCommandItem
+            key={field.id}
+            label={field.label}
+            value={field.id}
+          >
+            <FieldIcon field={field} />
+            <span className="min-w-0 flex-1 truncate">{field.label}</span>
+            <ChevronRightIcon aria-hidden className="text-muted-foreground" />
           </PickerCommandItem>
         ))}
       </PickerCommandList>
@@ -349,6 +360,7 @@ export function FilterBuilderPopover<T>({
                 label={option.label}
                 value={option.value}
               >
+                <FieldIcon field={selectedField} option={option} />
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
                 {selected ? (
                   <>
@@ -486,8 +498,80 @@ export function FilterBuilderPopover<T>({
     stepContent = renderDateValue();
   }
 
+  const resolvedTitle = title ?? (isEditing ? copy.editFilter : copy.addFilter);
+
   return (
-    <Popover onOpenChange={changeOpen} open={open}>
+    <>
+      <div className="flex items-center border-b border-border px-3 py-2">
+        <PopoverTitle className="font-medium text-sm">
+          {resolvedTitle}
+        </PopoverTitle>
+      </div>
+      <div className="flex min-h-0 flex-col gap-2 p-3">
+        {summary === null ? null : (
+          <p className="text-muted-foreground text-xs">
+            <span className="font-medium text-foreground">{summary}</span>
+          </p>
+        )}
+        <div ref={bodyRef}>{stepContent}</div>
+        {rangeError ? (
+          <p className="text-destructive text-xs" role="alert">
+            {copy.invalidRange}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
+        <div className="flex items-center gap-1">
+          {step === "field" ? null : (
+            <Button
+              onClick={() => {
+                setStep(step === "value" ? "operator" : "field");
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <ChevronLeftIcon aria-hidden />
+              {copy.back}
+            </Button>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          <Button onClick={onClose} size="sm" type="button" variant="ghost">
+            {copy.done}
+          </Button>
+          {step === "value" ? (
+            <Button
+              disabled={!canSubmit}
+              onClick={() => {
+                if (draft.operator === null || !canSubmit) {
+                  return;
+                }
+                commit(draft.operator, draft.values);
+              }}
+              size="sm"
+              type="button"
+            >
+              {isEditing ? copy.updateCondition : copy.addCondition}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function FilterBuilderPopover<T>({
+  condition,
+  fields,
+  onAdd,
+  onUpdate,
+  trigger,
+}: FilterBuilderPopoverProps<T>) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger render={trigger} />
       <PopoverContent
         align="start"
@@ -495,68 +579,17 @@ export function FilterBuilderPopover<T>({
         initialFocus="none"
         sideOffset={6}
       >
-        <div className="flex items-center border-b border-border px-3 py-2">
-          <PopoverTitle className="font-medium text-sm">
-            {isEditing ? copy.editFilter : copy.addFilter}
-          </PopoverTitle>
-        </div>
-        <div className="flex min-h-0 flex-col gap-2 p-3">
-          {summary === null ? null : (
-            <p className="text-muted-foreground text-xs">
-              <span className="font-medium text-foreground">{summary}</span>
-            </p>
-          )}
-          <div ref={bodyRef}>{stepContent}</div>
-          {rangeError ? (
-            <p className="text-destructive text-xs" role="alert">
-              {copy.invalidRange}
-            </p>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
-          <div className="flex items-center gap-1">
-            {step === "field" ? null : (
-              <Button
-                onClick={() => {
-                  setStep(step === "value" ? "operator" : "field");
-                }}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                <ChevronLeftIcon aria-hidden />
-                {copy.back}
-              </Button>
-            )}
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              onClick={() => {
-                setOpen(false);
-              }}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {copy.done}
-            </Button>
-            {step === "value" ? (
-              <Button
-                disabled={!canSubmit}
-                onClick={() => {
-                  if (draft.operator === null || !canSubmit) {
-                    return;
-                  }
-                  commit(draft.operator, draft.values);
-                }}
-                size="sm"
-                type="button"
-              >
-                {isEditing ? copy.updateCondition : copy.addCondition}
-              </Button>
-            ) : null}
-          </div>
-        </div>
+        {open ? (
+          <FilterBuilderPanel
+            condition={condition}
+            fields={fields}
+            onAdd={onAdd}
+            onClose={() => {
+              setOpen(false);
+            }}
+            onUpdate={onUpdate}
+          />
+        ) : null}
       </PopoverContent>
     </Popover>
   );

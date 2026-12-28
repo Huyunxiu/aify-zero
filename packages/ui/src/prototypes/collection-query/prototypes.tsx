@@ -8,8 +8,8 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { useCollectionCopy } from "./copy";
-import { FilterBuilderPopover } from "./filter-builder";
 import { FilterChips } from "./filter-chips";
+import { FilterMenuPopover } from "./filter-menu";
 import { FIELDS, ITEMS } from "./fixture";
 import type { CollectionItem } from "./fixture";
 import {
@@ -123,7 +123,7 @@ export function CollectionQueryPrototype() {
             {variant === "toolbar" ? (
               <section className="rounded-lg border border-border bg-card">
                 <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-                  <FilterBuilderPopover
+                  <FilterMenuPopover
                     fields={FIELDS}
                     onAdd={addCondition}
                     trigger={filterTrigger}
@@ -145,7 +145,7 @@ export function CollectionQueryPrototype() {
             ) : (
               <section className="rounded-lg border border-border bg-card">
                 <div className="flex items-center gap-2 px-3 py-2">
-                  <FilterBuilderPopover
+                  <FilterMenuPopover
                     fields={FIELDS}
                     onAdd={addCondition}
                     trigger={addFilterTrigger}
