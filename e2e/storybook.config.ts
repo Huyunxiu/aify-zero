@@ -9,7 +9,7 @@ const { default: base } = await import("./playwright.config");
 
 export default defineConfig({
   ...base,
-  testMatch: /storybook-(desktop-update|filter-bar)\.e2e\.ts$/u,
+  testMatch: /storybook-(desktop-update|filter-bar|play-stories)\.e2e\.ts$/u,
   testIgnore: [],
   webServer: {
     command: "vp run storybook --ci --host 127.0.0.1",

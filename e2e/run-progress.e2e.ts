@@ -134,6 +134,149 @@ test("long run shows collapsible Run Progress in Background Dock, survives mid-r
   }
 });
 
+test("model-backed Run Progress uses the configured memory model", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+  const finalAnswer = "Model-backed progress finished.";
+  const modelSummary = "Model-derived progress";
+  const modelProgress = JSON.stringify({
+    summary: modelSummary,
+    items: [
+      { id: "inspect", label: "Inspect project files", status: "done" },
+      { id: "edit", label: "Edit notes.md", status: "done" },
+      { id: "verify", label: "Verify changes", status: "in_progress" },
+    ],
+  });
+  const scenario: Scenario = {
+    name: "run-progress-model",
+    models: ["fake-fast", "fake-memory"],
+    rules: [
+      {
+        when: {
+          stream: false,
+          model: "fake-memory",
+        },
+        answer: modelProgress,
+      },
+      { when: { stream: false }, answer: "Model-backed progress run" },
+      {
+        when: { stream: true },
+        toolCall: {
+          id: "call_model_rp_1",
+          name: "glob",
+          args: { pattern: "*.md" },
+        },
+      },
+      {
+        when: { stream: true },
+        toolCall: {
+          id: "call_model_rp_2",
+          name: "read-file",
+          args: { path: "notes.md" },
+        },
+      },
+      {
+        when: { stream: true },
+        toolCall: {
+          id: "call_model_rp_3",
+          name: "edit-file",
+          args: {
+            path: "notes.md",
+            edits: [{ oldText: "second line", newText: "second line updated" }],
+          },
+        },
+      },
+      {
+        when: { stream: true },
+        toolCall: {
+          id: "call_model_rp_4",
+          name: "read-file",
+          args: { path: "summary.md" },
+        },
+      },
+      {
+        when: { stream: true },
+        answer: finalAnswer,
+        slow: { firstChunkMs: 6000, chunkMs: 80 },
+      },
+    ],
+  };
+
+  try {
+    stack = await startStack({ scenario, memoryModel: "fake-memory" });
+    writeFileSync(
+      path.join(stack.projectDir, "notes.md"),
+      "first line\nsecond line\n"
+    );
+    writeFileSync(
+      path.join(stack.projectDir, "summary.md"),
+      "summary content\n"
+    );
+
+    await openProjectSession(page, stack);
+
+    const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
+    await composer.click();
+    await page.keyboard.type("Inspect files and update notes.md");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+
+    const progressBar = page.locator('[data-part="run-progress"]');
+    await expect(progressBar).toBeVisible({ timeout: 15_000 });
+    const toggle = progressBar.getByRole("button");
+    await expect(toggle).toContainText("2/3");
+    await expect(toggle).toContainText(modelSummary);
+
+    await toggle.click();
+    await expect(
+      progressBar
+        .getByRole("list", { name: "Run progress" })
+        .getByText("Edit notes.md")
+    ).toBeVisible();
+
+    const streamingModels = [
+      ...new Set(
+        stack.fake.requests
+          .filter((request) => request.stream)
+          .map((request) => request.model)
+      ),
+    ];
+    const sidecarRequests = stack.fake.requests.filter(
+      (request) => request.model === "fake-memory"
+    );
+    expect(streamingModels).toStrictEqual(["fake-fast"]);
+    expect(sidecarRequests).toHaveLength(1);
+    const sidecarRequest = sidecarRequests.at(0);
+    const sidecarBody = sidecarRequest?.body as
+      | {
+          readonly max_tokens?: number;
+          readonly response_format?: { readonly type?: string };
+        }
+      | undefined;
+    expect({
+      found: sidecarRequest !== undefined,
+      stream: sidecarRequest?.stream,
+      responseFormat: sidecarBody?.response_format?.type,
+    }).toStrictEqual({
+      found: true,
+      stream: false,
+      responseFormat: "json_schema",
+    });
+    expect(sidecarBody?.max_tokens).toBeGreaterThanOrEqual(2048);
+
+    await expect(page.getByText(finalAnswer)).toBeVisible({ timeout: 20_000 });
+    await expect(progressBar).toHaveCount(0);
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
 test("short run (< 4 steps) never displays Run Progress", async ({ page }) => {
   let stack: Stack | undefined;
   let failed = false;

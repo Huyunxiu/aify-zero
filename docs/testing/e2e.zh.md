@@ -27,13 +27,15 @@
 vp run e2e
 ```
 
-桌面端更新的 Storybook 冒烟测试有自己的命令，因为它会启动 Storybook：
+Storybook 冒烟测试有自己的命令，因为它们会启动 Storybook：
 
 ```bash
 vp run e2e:storybook
 ```
 
 它在 CI 中接在其余端到端用例之后运行。`vp run e2e` 不运行它。
+它检查桌面端更新状态、筛选栏交互，以及每个带 `play` 函数的故事。出现控制台或页面
+错误时，测试失败。
 
 第一次要装浏览器。macOS 和 Windows 的浏览器自带依赖库；Linux 的库是单独的包，
 装它们要 root：
@@ -173,10 +175,11 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 第二轮产物：图钉批注、上下文、AI 授权、离线导出、文件查看器 | `artifacts-wave2.e2e.ts`                                                             |
 | 会话列表与侧栏                                              | `sidebar-collapse.e2e.ts`、`session-order.e2e.ts`                                    |
 | 运行护栏预算、继续运行与子代理拦停                          | `run-guard.e2e.ts`                                                                   |
-| Background Dock 运行进度条（短/长运行、刷新恢复与收口）     | `run-progress.e2e.ts`                                                                |
+| Background Dock 运行进度条（短/长运行与模型路径）           | `run-progress.e2e.ts`                                                                |
 | 发件箱通知与隐藏页面的已读标记                              | `outbox.e2e.ts`、`outbox-hidden.e2e.ts`                                              |
 | Bot 删除（设置页、侧栏、隐藏会话）                          | `bot-delete.e2e.ts`                                                                  |
 | 插件详情与插件页面                                          | `plugin-capabilities.e2e.ts`、`plugin-canvas.e2e.ts`、`plugin-canvas-session.e2e.ts` |
+| 带 `play` 函数的 Storybook 故事                             | `storybook-play-stories.e2e.ts`                                                      |
 
 ## 用例做什么
 

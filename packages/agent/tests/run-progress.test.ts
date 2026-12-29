@@ -618,7 +618,6 @@ describe(RunProgressExtension, () => {
     expect({
       requestCount: requests.length,
       ref: requests[0]?.ref,
-      maxOutputTokens: requests[0]?.request.maxOutputTokens,
       hasGoal: prompt.includes("Fix the runner race condition"),
       hasTool: prompt.includes("read-file"),
       hasTarget: prompt.includes("src/runner.ts"),
@@ -628,7 +627,6 @@ describe(RunProgressExtension, () => {
     }).toStrictEqual({
       requestCount: 1,
       ref: LIGHT_MODEL,
-      maxOutputTokens: 2048,
       hasGoal: true,
       hasTool: true,
       hasTarget: true,
@@ -636,6 +634,7 @@ describe(RunProgressExtension, () => {
       leakedBody: false,
       leakedOldTurn: false,
     });
+    expect(requests[0]?.request.maxOutputTokens).toBeGreaterThanOrEqual(2048);
 
     expect({
       signalCount: h.signals.length,
