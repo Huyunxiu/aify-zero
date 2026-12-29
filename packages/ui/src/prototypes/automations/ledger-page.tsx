@@ -32,6 +32,7 @@ import {
   TableIcon,
   TrashIcon,
 } from "@workspace/ui/icons";
+import { cn } from "@workspace/ui/lib/utils";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -202,7 +203,7 @@ function LedgerCard({
   const running = model.runningIds.has(automation.id);
 
   return (
-    <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
+    <article className="flex h-full flex-col rounded-xl bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
       <div className="flex items-center justify-between gap-2">
         <h2 className="min-w-0 flex-1 break-words font-medium text-sm">
           {automation.name}
@@ -294,39 +295,62 @@ function LedgerTableRow({
     automation.enabled ? nextRun : t("automations.paused")
   }`;
 
+  const grouped = variant === "grouped";
+  const cellHover = grouped ? "group-hover:bg-muted/30" : undefined;
+
   return (
     <tr
-      className={
-        variant === "flat"
-          ? "border-b border-border transition-colors last:border-b-0 hover:bg-muted/30"
-          : "transition-colors hover:bg-muted/30"
-      }
+      className={cn(
+        "transition-colors",
+        grouped
+          ? "group"
+          : "border-b border-border last:border-b-0 hover:bg-muted/30"
+      )}
     >
       <th
-        className="min-w-56 px-3 py-2.5 text-left align-top font-normal"
+        className={cn(
+          "min-w-56 px-3 py-2.5 text-left align-top font-normal",
+          grouped && "rounded-l-lg group-hover:bg-muted/30"
+        )}
         scope="row"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium text-sm">{automation.name}</span>
-          {running ? (
-            <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-              <Spinner aria-hidden className="size-3" />
-              {copy.running}
-            </span>
+        <div className={cn(grouped && "flex items-start gap-1.5")}>
+          {grouped ? (
+            <>
+              <span aria-hidden className="size-4 shrink-0" />
+              <CalendarClockIcon
+                aria-hidden
+                className="mt-0.5 size-5 shrink-0 text-muted-foreground"
+              />
+            </>
           ) : null}
-          <ReviewBadge count={automation.waitReview} />
-          {automation.enabled ? null : (
-            <span className="text-muted-foreground text-xs">
-              {t("automations.paused")}
-            </span>
-          )}
+          <div className={cn(grouped && "min-w-0")}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-sm">{automation.name}</span>
+              {running ? (
+                <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+                  <Spinner aria-hidden className="size-3" />
+                  {copy.running}
+                </span>
+              ) : null}
+              <ReviewBadge count={automation.waitReview} />
+              {automation.enabled ? null : (
+                <span className="text-muted-foreground text-xs">
+                  {t("automations.paused")}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 line-clamp-2 max-w-md break-words text-muted-foreground text-xs leading-5">
+              {automation.prompt}
+            </p>
+          </div>
         </div>
-        <p className="mt-0.5 line-clamp-2 max-w-md break-words text-muted-foreground text-xs leading-5">
-          {automation.prompt}
-        </p>
       </th>
       <td
-        className="hidden px-3 py-2.5 align-top text-muted-foreground text-xs md:table-cell"
+        className={cn(
+          "hidden px-3 py-2.5 align-top text-muted-foreground text-xs md:table-cell",
+          cellHover
+        )}
         title={scheduleText}
       >
         {schedule.rule}
@@ -339,19 +363,36 @@ function LedgerTableRow({
           </span>
         </td>
       ) : null}
-      <td className="hidden px-3 py-2.5 align-top text-muted-foreground text-xs lg:table-cell">
+      <td
+        className={cn(
+          "hidden px-3 py-2.5 align-top text-muted-foreground text-xs lg:table-cell",
+          cellHover
+        )}
+      >
         {automation.projectName ?? t("automations.noProject")}
       </td>
-      <td className="hidden px-3 py-2.5 text-right align-top text-muted-foreground text-xs tabular-nums sm:table-cell">
+      <td
+        className={cn(
+          "hidden px-3 py-2.5 text-right align-top text-muted-foreground text-xs tabular-nums sm:table-cell",
+          cellHover
+        )}
+      >
         {automation.sessionCount}
       </td>
-      <td className="hidden px-3 py-2.5 align-top lg:table-cell">
+      <td
+        className={cn("hidden px-3 py-2.5 align-top lg:table-cell", cellHover)}
+      >
         <RelativeTime
           at={new Date(automation.lastActivity)}
           className="text-muted-foreground"
         />
       </td>
-      <td className="px-3 py-2.5 align-top">
+      <td
+        className={cn(
+          "px-3 py-2.5 align-top",
+          grouped && "rounded-r-lg group-hover:bg-muted/30"
+        )}
+      >
         <div className="flex justify-end">
           <LedgerControls automation={automation} model={model} />
         </div>
@@ -466,7 +507,7 @@ function LedgerTable({
         <thead>
           <tr className="text-muted-foreground text-xs">
             <th className="px-3 py-2 font-normal" scope="col">
-              {copy.tableName}
+              <span className="block pl-12">{copy.tableName}</span>
             </th>
             <th
               className="hidden px-3 py-2 font-normal md:table-cell"
@@ -508,10 +549,10 @@ function LedgerTable({
                   colSpan={6}
                   scope="colgroup"
                 >
-                  <div className="flex items-center gap-1 rounded-lg bg-muted/60 pr-1 pl-1.5">
+                  <div className="flex items-center gap-1.5 rounded-lg bg-muted/60 px-3">
                     <button
                       aria-expanded={!collapsed}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left hover:bg-muted/60"
+                      className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
                       onClick={() => {
                         onToggleBot(botName);
                       }}
@@ -723,7 +764,7 @@ export function LedgerPage({
           <EmptyAutomations onCreate={model.onCreate} />
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pb-2">
               <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
                 <SegmentedControl
                   onValueChange={(next) => {

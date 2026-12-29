@@ -1313,6 +1313,10 @@
         "plugin": "插件",
         "registry": "注册源"
       },
+      "views": {
+        "cards": "卡片",
+        "list": "列表"
+      },
       "actions": {
         "browseStore": "浏览商店",
         "addLocal": "本地链接",
