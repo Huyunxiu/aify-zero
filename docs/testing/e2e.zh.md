@@ -173,6 +173,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 第二轮产物：图钉批注、上下文、AI 授权、离线导出、文件查看器 | `artifacts-wave2.e2e.ts`                                                             |
 | 会话列表与侧栏                                              | `sidebar-collapse.e2e.ts`、`session-order.e2e.ts`                                    |
 | 运行护栏预算、继续运行与子代理拦停                          | `run-guard.e2e.ts`                                                                   |
+| Background Dock 运行进度条（短/长运行、刷新恢复与收口）     | `run-progress.e2e.ts`                                                                |
 | 发件箱通知与隐藏页面的已读标记                              | `outbox.e2e.ts`、`outbox-hidden.e2e.ts`                                              |
 | Bot 删除（设置页、侧栏、隐藏会话）                          | `bot-delete.e2e.ts`                                                                  |
 | 插件详情与插件页面                                          | `plugin-capabilities.e2e.ts`、`plugin-canvas.e2e.ts`、`plugin-canvas-session.e2e.ts` |

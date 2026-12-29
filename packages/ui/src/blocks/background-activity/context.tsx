@@ -5,7 +5,10 @@
  * provider sits in the session, so a surface added later reads the same value
  * without a new prop chain.
  */
-import type { SessionBackgroundActivities } from "@workspace/agent-client";
+import type {
+  RunProgressSnapshot,
+  SessionBackgroundActivities,
+} from "@workspace/agent-client";
 import * as React from "react";
 
 import type {
@@ -17,6 +20,8 @@ import type { OpenJobOutput } from "./use-job-output";
 
 export type BackgroundActivityValue = {
   readonly activities: SessionBackgroundActivities | undefined;
+  /** Active Run Progress snapshot for the live Run, when present. */
+  readonly runProgress?: RunProgressSnapshot;
   /** Whether the first aggregate read finished. */
   readonly loaded: boolean;
   readonly counts: BackgroundActivityCounts;

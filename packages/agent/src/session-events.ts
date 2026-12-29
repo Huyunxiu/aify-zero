@@ -11,6 +11,14 @@ import { logger } from "@workspace/shared/logger";
 import type { ToolSet } from "ai";
 
 import type { Agent } from "./agents";
+import type { ExtensionSignalOptions } from "./extensions/capabilities";
+
+type RetainedExtensionSignal = {
+  seq: number;
+  pluginId: string;
+  kind: string;
+  payload: JSONValue;
+};
 
 /**
  * One run as the session channel records it.
@@ -36,6 +44,8 @@ type RunRecord<TOOLS extends ToolSet> = {
   /** Index in `events` where a cursorless late subscriber starts replay. */
   replayStartIndex: number;
   events: { seq: number; event: AgentStreamEvent<TOOLS> }[];
+  /** Latest retained live-run signals keyed by `pluginId\0kind`; cleared on `endRun`. */
+  retainedSignals: Map<string, RetainedExtensionSignal>;
   done: boolean;
   failure?: string;
 };
@@ -88,6 +98,10 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     return idle && this.#subscribers.size === 0;
   }
 
+  hasSubscribers(): boolean {
+    return this.#subscribers.size > 0;
+  }
+
   startRun(streamId: string, token: object, started: StartedTurns = {}): void {
     if (this.#run && !this.#run.done) {
       // One session should run one run at a time. When it happens anyway, the
@@ -104,6 +118,7 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     this.#run = {
       done: false,
       events: [],
+      retainedSignals: new Map(),
       replayStartIndex: 0,
       startSeq: seq,
       streamId,
@@ -157,6 +172,7 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     // record stays until the next run or the channel's removal so the end is
     // still reportable.
     run.events.length = 0;
+    run.retainedSignals.clear();
   }
 
   /**
@@ -176,18 +192,39 @@ class SessionEventChannel<TOOLS extends ToolSet> {
 
   /**
    * Push one transient extension signal to online subscribers without persisting it.
+   *
+   * When `retainForRun` is set during a live Run, stores the newest payload for
+   * `(pluginId, kind)` in memory until `endRun` so reconnecting or returning
+   * subscribers catch up immediately.
    */
   broadcastExtensionSignal(
     pluginId: string,
     kind: string,
-    payload: JSONValue
+    payload: JSONValue,
+    options?: ExtensionSignalOptions
   ): void {
-    if (this.#subscribers.size === 0) {
+    const live = this.#run?.done === false ? this.#run : undefined;
+    const key = `${pluginId}\u0000${kind}`;
+    const retain = options?.retainForRun === true && live !== undefined;
+    if (!retain && live !== undefined) {
+      live.retainedSignals.delete(key);
+    }
+    if (!retain && this.#subscribers.size === 0) {
       return;
     }
 
     const seq = this.#next();
-    this.#broadcast({ type: "extension", seq, pluginId, kind, payload });
+    if (retain) {
+      live.retainedSignals.set(key, {
+        seq,
+        pluginId,
+        kind,
+        payload,
+      });
+    }
+    if (this.#subscribers.size > 0) {
+      this.#broadcast({ type: "extension", seq, pluginId, kind, payload });
+    }
   }
 
   /**
@@ -236,6 +273,23 @@ class SessionEventChannel<TOOLS extends ToolSet> {
                 streamId: live.streamId,
                 type: "run.event",
               });
+            }
+          }
+
+          if (live.retainedSignals.size > 0) {
+            const retained = [...live.retainedSignals.values()].toSorted(
+              (a, b) => a.seq - b.seq
+            );
+            for (const signal of retained) {
+              if (signal.seq > after) {
+                controller.enqueue({
+                  type: "extension",
+                  seq: signal.seq,
+                  pluginId: signal.pluginId,
+                  kind: signal.kind,
+                  payload: signal.payload,
+                });
+              }
             }
           }
         }
@@ -577,20 +631,27 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
     this.#channels.get(sessionId)?.broadcastActivity(activity);
   }
 
+  /** Whether at least one live stream subscriber currently watches this session. */
+  hasSubscribers(sessionId: string): boolean {
+    return this.#channels.get(sessionId)?.hasSubscribers() ?? false;
+  }
+
   /**
-   * Broadcast one transient extension signal when subscribers exist.
+   * Broadcast one transient extension signal when subscribers exist, or retain
+   * it on a live Run when `retainForRun` is set.
    *
-   * Skips creating a channel when no client watches this session.
+   * Skips creating a channel when no client watches this session and no Run is live.
    */
   broadcastExtensionSignal(
     sessionId: string,
     pluginId: string,
     kind: string,
-    payload: JSONValue
+    payload: JSONValue,
+    options?: ExtensionSignalOptions
   ): void {
     this.#channels
       .get(sessionId)
-      ?.broadcastExtensionSignal(pluginId, kind, payload);
+      ?.broadcastExtensionSignal(pluginId, kind, payload, options);
   }
 
   /** Release the agent and drop the run if it is still the current one. */

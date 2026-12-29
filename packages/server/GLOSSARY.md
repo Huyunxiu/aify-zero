@@ -81,8 +81,9 @@ alters **Pinned Memory**.
 _Avoid_: 记忆整理, Memory Consolidation, 记忆清理
 
 **Memory Model (记忆模型)**:
-The optional lightweight **Model Ref** configured for **Dreaming**. When unset, **Dreaming** falls
-back to the target **Bot** default model or the global default model.
+The optional lightweight **Model Ref** configured for **Dreaming** and **Run Progress** sidecar
+updates. When unset, **Dreaming** falls back to the target **Bot** default model or the global
+default model, and **Run Progress** falls back to zero-token local rule extraction.
 _Avoid_: 整理模型, 后台模型, observer model
 
 **Subagent Host (子代理宿主)**:

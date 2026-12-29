@@ -336,9 +336,25 @@ export type CatalogUnavailable = {
   reason: string;
 };
 
+/** Delivery options for transient extension signals. */
+export interface ExtensionSignalOptions {
+  /**
+   * Retain the latest payload for `(pluginId, kind)` while the current Run is
+   * live so late or reconnecting subscribers catch up without event-log storage.
+   */
+  readonly retainForRun?: boolean;
+}
+
 /** Publishes transient extension signals onto the session stream without persistence. */
 export interface ExtensionSignalBroadcaster {
-  broadcast(pluginId: string, kind: string, payload: JSONValue): void;
+  broadcast(
+    pluginId: string,
+    kind: string,
+    payload: JSONValue,
+    options?: ExtensionSignalOptions
+  ): void;
+  /** Whether at least one live subscriber is currently attached to this session. */
+  hasSubscribers?(): boolean;
 }
 
 /**

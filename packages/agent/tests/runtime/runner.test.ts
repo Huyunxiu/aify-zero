@@ -8,6 +8,7 @@ import {
 } from "@workspace/agent-client";
 import type {
   ActionPayload,
+  AgentStreamEvent,
   AgentTurn,
   AgentUserTurn,
   InboxItem,
@@ -1075,6 +1076,104 @@ describe("AgentRunner", () => {
       turns: [incomingTurn],
     });
 
+    await runner.shutdown();
+  });
+
+  test("gives assembled agents live subscriber awareness and retains signals for late readers", async () => {
+    const store = new FakeStore([session("s1")]);
+    let streamController!: ReadableStreamDefaultController<
+      AgentStreamEvent<AgentToolSet>
+    >;
+    let finishRun!: FakeStreamOptions["onFinish"];
+    const calls = captureAssembly(
+      (sessionId) =>
+        ({
+          sessionId,
+          stream: (options: FakeStreamOptions) => {
+            const { onFinish } = options;
+            finishRun = onFinish;
+            return Promise.resolve(
+              new ReadableStream<AgentStreamEvent<AgentToolSet>>({
+                start(controller) {
+                  streamController = controller;
+                },
+              })
+            );
+          },
+          dispose: () => Promise.resolve(),
+        }) as unknown as Agent
+    );
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await runner.createSession({ sessionId: "s1" });
+    await runner.enqueue({
+      sessionId: "s1",
+      turn: userTurn("turn-1"),
+      model,
+    });
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const signals = calls[0]?.signals;
+    if (signals === undefined) {
+      throw new Error("AgentRunner did not pass the signals capability");
+    }
+    expect(signals.hasSubscribers?.()).toBeFalsy();
+
+    const first = runner.subscribe("s1").getReader();
+    const opening: SessionStreamEvent<AgentToolSet>[] = [];
+    for (;;) {
+      const { value } = await first.read();
+      opening.push(value!);
+      if (value?.type === "run.start") {
+        break;
+      }
+    }
+    expect(opening.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+    ]);
+    expect(signals.hasSubscribers?.()).toBeTruthy();
+
+    signals.broadcast(
+      "test.extension",
+      "retained",
+      { revision: 1 },
+      { retainForRun: true }
+    );
+    await first.cancel();
+    expect(signals.hasSubscribers?.()).toBeFalsy();
+
+    const late = runner.subscribe("s1").getReader();
+    const replayed: SessionStreamEvent<AgentToolSet>[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const { value } = await late.read();
+      replayed.push(value!);
+    }
+    const retained = replayed.at(2);
+    expect({
+      types: replayed.map((event) => event.type),
+      retained:
+        retained?.type === "extension"
+          ? {
+              pluginId: retained.pluginId,
+              kind: retained.kind,
+              payload: retained.payload,
+            }
+          : undefined,
+    }).toStrictEqual({
+      types: ["ready", "run.start", "extension"],
+      retained: {
+        pluginId: "test.extension",
+        kind: "retained",
+        payload: { revision: 1 },
+      },
+    });
+    await late.cancel();
+
+    streamController.close();
+    await finishRun("done");
     await runner.shutdown();
   });
 

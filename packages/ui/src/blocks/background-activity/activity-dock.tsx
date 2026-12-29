@@ -48,6 +48,7 @@ import {
   TIMER_KIND_LABEL_KEY,
 } from "./format";
 import { JobOutputPane } from "./job-output-pane";
+import { RunProgressBar } from "./run-progress-bar";
 import type { BackgroundActivityControls } from "./use-activity-actions";
 import type { OpenJobOutput } from "./use-job-output";
 
@@ -69,9 +70,17 @@ const ROW_BUTTON_CLASS =
 
 export function ActivityDock() {
   const { t } = useTranslation();
-  const { activities, controls, openJobOutput, openPanel, selectSubagent } =
-    useBackgroundActivity();
+  const {
+    activities,
+    controls,
+    openJobOutput,
+    openPanel,
+    runProgress,
+    selectSubagent,
+  } = useBackgroundActivity();
   const [subagentsOpen, setSubagentsOpen] = React.useState(false);
+  const activeProgress =
+    runProgress?.phase === "active" ? runProgress : undefined;
   const counts =
     activities === undefined
       ? { active: 0, jobs: 0, subagents: 0, timers: 0 }
@@ -96,165 +105,190 @@ export function ActivityDock() {
     (entry) => entry.item.status === "wait_review"
   ).length;
 
-  if (counts.active === 0) {
+  if (counts.active === 0 && activeProgress === undefined) {
     return null;
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
-        {subagents.length > 0 ? (
-          <Popover onOpenChange={setSubagentsOpen} open={subagentsOpen}>
-            <PopoverTrigger
-              render={
-                <button
-                  aria-label={
-                    waiting === 0
-                      ? t("backgroundActivity.counts.subagent", {
-                          count: subagents.length,
-                        })
-                      : t("backgroundActivity.counts.subagentWaiting", {
-                          count: subagents.length,
-                        })
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {activeProgress === undefined ? null : (
+        <RunProgressBar progress={activeProgress} />
+      )}
+      {counts.active > 0 ? (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+            {subagents.length > 0 ? (
+              <Popover onOpenChange={setSubagentsOpen} open={subagentsOpen}>
+                <PopoverTrigger
+                  render={
+                    <button
+                      aria-label={
+                        waiting === 0
+                          ? t("backgroundActivity.counts.subagent", {
+                              count: subagents.length,
+                            })
+                          : t("backgroundActivity.counts.subagentWaiting", {
+                              count: subagents.length,
+                            })
+                      }
+                      className={CHIP_CLASS}
+                      type="button"
+                    />
                   }
-                  className={CHIP_CLASS}
-                  type="button"
-                />
-              }
-            >
-              <BotIcon className="size-3.5" />
-              <span>
-                {t("backgroundActivity.counts.subagent", {
-                  count: subagents.length,
-                })}
-              </span>
-              {waiting === 0 ? null : (
-                // The triangle is the shape; the chip's name carries the word,
-                // so a reader who cannot see either still learns it waits.
-                <AlertTriangleIcon
-                  aria-hidden
-                  className="size-3.5 text-warning"
-                />
-              )}
-            </PopoverTrigger>
-            <PopoverContent align="start" className={POPOVER_CLASS} side="top">
-              <PopoverTitle className="sr-only">
-                {t("backgroundActivity.counts.subagent", {
-                  count: subagents.length,
-                })}
-              </PopoverTitle>
-              <ul className={LIST_CLASS}>
-                {subagents.map(({ item }) => (
-                  <SubagentRow
-                    controls={controls}
-                    item={item}
-                    key={item.sessionId}
-                    onOpened={() => setSubagentsOpen(false)}
-                    onSelect={selectSubagent}
-                  />
-                ))}
-              </ul>
-            </PopoverContent>
-          </Popover>
-        ) : null}
+                >
+                  <BotIcon className="size-3.5" />
+                  <span>
+                    {t("backgroundActivity.counts.subagent", {
+                      count: subagents.length,
+                    })}
+                  </span>
+                  {waiting === 0 ? null : (
+                    // The triangle is the shape; the chip's name carries the word,
+                    // so a reader who cannot see either still learns it waits.
+                    <AlertTriangleIcon
+                      aria-hidden
+                      className="size-3.5 text-warning"
+                    />
+                  )}
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className={POPOVER_CLASS}
+                  side="top"
+                >
+                  <PopoverTitle className="sr-only">
+                    {t("backgroundActivity.counts.subagent", {
+                      count: subagents.length,
+                    })}
+                  </PopoverTitle>
+                  <ul className={LIST_CLASS}>
+                    {subagents.map(({ item }) => (
+                      <SubagentRow
+                        controls={controls}
+                        item={item}
+                        key={item.sessionId}
+                        onOpened={() => setSubagentsOpen(false)}
+                        onSelect={selectSubagent}
+                      />
+                    ))}
+                  </ul>
+                </PopoverContent>
+              </Popover>
+            ) : null}
 
-        {jobs.length > 0 ? (
-          <Popover>
-            <PopoverTrigger
-              render={
-                <button
-                  aria-label={
-                    jobs.length === 1
+            {jobs.length > 0 ? (
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <button
+                      aria-label={
+                        jobs.length === 1
+                          ? jobs[0]!.item.label || jobs[0]!.item.kind
+                          : t("backgroundActivity.counts.job", {
+                              count: jobs.length,
+                            })
+                      }
+                      className={CHIP_CLASS}
+                      title={
+                        jobs.length === 1 ? jobs[0]?.item.label : undefined
+                      }
+                      type="button"
+                    />
+                  }
+                >
+                  <SquareActivityIcon className="size-3.5" />
+                  <span className="max-w-40 truncate">
+                    {jobs.length === 1
+                      ? jobs[0]!.item.kind
+                      : t("backgroundActivity.counts.job", {
+                          count: jobs.length,
+                        })}
+                  </span>
+                  {jobs.length === 1 ? (
+                    <ElapsedText
+                      className="text-muted-foreground/70"
+                      startedAt={jobs[0]!.item.startedAt}
+                    />
+                  ) : null}
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className={POPOVER_CLASS}
+                  side="top"
+                >
+                  <PopoverTitle className="sr-only">
+                    {jobs.length === 1
                       ? jobs[0]!.item.label || jobs[0]!.item.kind
                       : t("backgroundActivity.counts.job", {
                           count: jobs.length,
-                        })
-                  }
-                  className={CHIP_CLASS}
-                  title={jobs.length === 1 ? jobs[0]?.item.label : undefined}
-                  type="button"
-                />
-              }
-            >
-              <SquareActivityIcon className="size-3.5" />
-              <span className="max-w-40 truncate">
-                {jobs.length === 1
-                  ? jobs[0]!.item.kind
-                  : t("backgroundActivity.counts.job", { count: jobs.length })}
-              </span>
-              {jobs.length === 1 ? (
-                <ElapsedText
-                  className="text-muted-foreground/70"
-                  startedAt={jobs[0]!.item.startedAt}
-                />
-              ) : null}
-            </PopoverTrigger>
-            <PopoverContent align="start" className={POPOVER_CLASS} side="top">
-              <PopoverTitle className="sr-only">
-                {jobs.length === 1
-                  ? jobs[0]!.item.label || jobs[0]!.item.kind
-                  : t("backgroundActivity.counts.job", { count: jobs.length })}
-              </PopoverTitle>
-              <ul className={LIST_CLASS}>
-                {jobs.map(({ item }) => (
-                  <JobRow
-                    controls={controls}
-                    item={item}
-                    key={item.id}
-                    openJobOutput={openJobOutput}
-                  />
-                ))}
-              </ul>
-            </PopoverContent>
-          </Popover>
-        ) : null}
+                        })}
+                  </PopoverTitle>
+                  <ul className={LIST_CLASS}>
+                    {jobs.map(({ item }) => (
+                      <JobRow
+                        controls={controls}
+                        item={item}
+                        key={item.id}
+                        openJobOutput={openJobOutput}
+                      />
+                    ))}
+                  </ul>
+                </PopoverContent>
+              </Popover>
+            ) : null}
 
-        {timers.length > 0 ? (
-          <Popover>
-            <PopoverTrigger
-              render={
-                <button
-                  aria-label={t("backgroundActivity.counts.timer", {
-                    count: timers.length,
-                  })}
-                  className={CHIP_CLASS}
-                  type="button"
-                />
-              }
-            >
-              <TimerMark />
-              <DueText dueAt={timers[0]!.item.dueAt} />
-              {timers.length > 1 ? (
-                <span className="text-muted-foreground/70">
-                  +{timers.length - 1}
-                </span>
-              ) : null}
-            </PopoverTrigger>
-            <PopoverContent align="start" className={POPOVER_CLASS} side="top">
-              <PopoverTitle className="sr-only">
-                {t("backgroundActivity.counts.timer", {
-                  count: timers.length,
-                })}
-              </PopoverTitle>
-              <ul className={LIST_CLASS}>
-                {timers.map(({ item }) => (
-                  <TimerRow controls={controls} item={item} key={item.id} />
-                ))}
-              </ul>
-            </PopoverContent>
-          </Popover>
-        ) : null}
-      </div>
-      <Button
-        aria-label={t("backgroundActivity.openInPanel")}
-        className="shrink-0"
-        onClick={openPanel}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <ActivityIcon className="size-3.5" />
-      </Button>
+            {timers.length > 0 ? (
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <button
+                      aria-label={t("backgroundActivity.counts.timer", {
+                        count: timers.length,
+                      })}
+                      className={CHIP_CLASS}
+                      type="button"
+                    />
+                  }
+                >
+                  <TimerMark />
+                  <DueText dueAt={timers[0]!.item.dueAt} />
+                  {timers.length > 1 ? (
+                    <span className="text-muted-foreground/70">
+                      +{timers.length - 1}
+                    </span>
+                  ) : null}
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className={POPOVER_CLASS}
+                  side="top"
+                >
+                  <PopoverTitle className="sr-only">
+                    {t("backgroundActivity.counts.timer", {
+                      count: timers.length,
+                    })}
+                  </PopoverTitle>
+                  <ul className={LIST_CLASS}>
+                    {timers.map(({ item }) => (
+                      <TimerRow controls={controls} item={item} key={item.id} />
+                    ))}
+                  </ul>
+                </PopoverContent>
+              </Popover>
+            ) : null}
+          </div>
+          <Button
+            aria-label={t("backgroundActivity.openInPanel")}
+            className="shrink-0"
+            onClick={openPanel}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <ActivityIcon className="size-3.5" />
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

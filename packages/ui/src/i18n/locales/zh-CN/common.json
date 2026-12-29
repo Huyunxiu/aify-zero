@@ -982,6 +982,30 @@
     },
     "activeCount": "{{count}} 个进行中"
   },
+  "runProgress": {
+    "label": "运行进度",
+    "status": {
+      "done": "已完成",
+      "in_progress": "进行中",
+      "failed": "失败",
+      "pending": "待处理"
+    },
+    "rules": {
+      "explore": "正在查看工作区",
+      "exploreTarget": "正在查看 {{target}}",
+      "edit": "正在修改文件",
+      "editTarget": "正在修改 {{target}}",
+      "test": "正在运行测试",
+      "command": "正在执行命令",
+      "commandTarget": "正在执行 {{target}}",
+      "web": "正在搜索网页",
+      "webTarget": "正在搜索 {{target}}",
+      "subagent": "正在协调子代理",
+      "subagentTarget": "正在协调 {{target}}",
+      "tool": "正在执行工具",
+      "toolTarget": "正在使用 {{target}}"
+    }
+  },
   "sideSession": {
     "chooser": {
       "description": "侧边会话在这里探讨一个问题，工具能力与主会话相同。",

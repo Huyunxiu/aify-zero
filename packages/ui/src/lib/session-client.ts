@@ -4,6 +4,9 @@ import {
   findToolApprovalRequests,
   formatSessionCursor,
   isAgentToolPart,
+  parseRunProgressSnapshot,
+  RUN_PROGRESS_PLUGIN_ID,
+  RUN_PROGRESS_SIGNAL_KIND,
   SUBAGENT_NOTICE_STEP_SOURCE,
   summarizeSteps,
 } from "@workspace/agent-client";
@@ -22,6 +25,7 @@ import type {
   JSONObject,
   JSONValue,
   NumberedStep,
+  RunProgressSnapshot,
   SessionBackgroundActivities,
   SessionCursor,
   SessionStatus,
@@ -271,6 +275,8 @@ export type SessionClient = {
   getInbox: () => InboxItem[];
   /** The last background activity snapshot, or `undefined` before the first read. */
   getActivities: () => SessionBackgroundActivities | undefined;
+  /** The latest active Run Progress snapshot, or `undefined` when idle or settled. */
+  getRunProgress: () => RunProgressSnapshot | undefined;
   /** Whether the aggregate read finished, so an empty panel means "nothing is running". */
   hasLoadedActivities: () => boolean;
   refreshActivities: () => Promise<void>;
@@ -561,6 +567,8 @@ export function createSessionClient({
   // before that change landed on the server.
   let activities: SessionBackgroundActivities | undefined;
   let activitiesLoaded = false;
+  let runProgress: RunProgressSnapshot | undefined;
+  let runProgressRevision = 0;
   let sessionEstablished = hydrate;
   let activityRefreshSeq = 0;
   let activityRefreshInFlight: Promise<void> | undefined;
@@ -619,6 +627,7 @@ export function createSessionClient({
 
   const getActivities = (): SessionBackgroundActivities | undefined =>
     activities;
+  const getRunProgress = (): RunProgressSnapshot | undefined => runProgress;
   const hasLoadedActivities = (): boolean => activitiesLoaded;
 
   /** A queued event applies on top of the answer of the read in flight. */
@@ -1115,10 +1124,17 @@ export function createSessionClient({
   const settleRun = (failure: Error | undefined, fromRunEnd = false): void => {
     const hadStream = runStreamId !== undefined;
     if (!hadStream && status !== "submitted") {
+      if (runProgress !== undefined) {
+        runProgress = undefined;
+        runProgressRevision = 0;
+        notify();
+      }
       return;
     }
 
     runStreamId = undefined;
+    runProgress = undefined;
+    runProgressRevision = 0;
     if (hadStream) {
       assembler?.settle(failure ? "error" : "aborted");
       if (assembler) {
@@ -1192,6 +1208,8 @@ export function createSessionClient({
     });
 
     runStreamId = event.streamId;
+    runProgress = undefined;
+    runProgressRevision = 0;
     currentError = undefined;
     runEnded = false;
     status = "streaming";
@@ -1243,6 +1261,31 @@ export function createSessionClient({
     }
 
     if (event.type === "extension") {
+      if (
+        event.pluginId === RUN_PROGRESS_PLUGIN_ID &&
+        event.kind === RUN_PROGRESS_SIGNAL_KIND
+      ) {
+        const parsed = parseRunProgressSnapshot(event.payload);
+        if (parsed !== undefined) {
+          if (parsed.phase === "settled") {
+            runProgressRevision = Math.max(
+              runProgressRevision,
+              parsed.revision
+            );
+            if (runProgress !== undefined) {
+              runProgress = undefined;
+              notify();
+            }
+          } else if (
+            runStreamId !== undefined &&
+            parsed.revision > runProgressRevision
+          ) {
+            runProgressRevision = parsed.revision;
+            runProgress = parsed;
+            notify();
+          }
+        }
+      }
       const key = `${event.pluginId}\u0000${event.kind}`;
       const bucket = signalListeners.get(key);
       if (bucket) {
@@ -1937,6 +1980,7 @@ export function createSessionClient({
     getError,
     getInbox,
     getActivities,
+    getRunProgress,
     hasLoadedActivities,
     refreshActivities,
     stopSubagent,

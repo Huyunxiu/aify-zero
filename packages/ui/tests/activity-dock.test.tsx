@@ -1,4 +1,9 @@
-import type { BackgroundSubagentItem } from "@workspace/agent-client";
+import type {
+  BackgroundJobItem,
+  BackgroundSubagentItem,
+  BackgroundTimerItem,
+  RunProgressSnapshot,
+} from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
@@ -9,6 +14,7 @@ import {
 import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
 import type { BackgroundActivityValue } from "../src/blocks/background-activity/context";
 import "../src/i18n";
+import { groupBackgroundActivitiesByKind } from "../src/lib/background-activity";
 import { rowControls, subagentItem } from "./support/activity-row";
 import { delegatedBot } from "./support/delegated-bot";
 import { emptyJobOutput } from "./support/session-composer-fixtures";
@@ -52,17 +58,27 @@ describe("a dock subagent row", () => {
 });
 
 /** The dock over one snapshot; it reads the value from the session provider. */
-const dockOf = (subagents: BackgroundSubagentItem[]) => {
+const dockOf = (
+  subagents: BackgroundSubagentItem[],
+  runProgress?: RunProgressSnapshot,
+  extras?: {
+    readonly jobs?: BackgroundJobItem[];
+    readonly timers?: BackgroundTimerItem[];
+  }
+) => {
+  const jobs = extras?.jobs ?? [];
+  const timers = extras?.timers ?? [];
   const value: BackgroundActivityValue = {
-    activities: { jobs: [], subagents, timers: [] },
+    activities: { jobs, subagents, timers },
+    ...(runProgress === undefined ? {} : { runProgress }),
     controls: rowControls,
     counts: {
-      active: subagents.length,
-      jobs: 0,
+      active: jobs.length + subagents.length + timers.length,
+      jobs: jobs.length,
       subagents: subagents.length,
-      timers: 0,
+      timers: timers.length,
     },
-    groups: { jobs: [], subagents: [], timers: [] },
+    groups: groupBackgroundActivitiesByKind({ jobs, subagents, timers }),
     loaded: true,
     openJobOutput: () => Promise.resolve(emptyJobOutput()),
     openPanel: () => {},
@@ -89,5 +105,83 @@ describe("the dock subagent chip", () => {
     const markup = dockOf([subagentItem({ status: "running" })]);
 
     expect(markup).not.toContain("waiting for approval");
+  });
+});
+
+const activeProgress: RunProgressSnapshot = {
+  phase: "active",
+  summary: "Running tests",
+  completed: 3,
+  total: 6,
+  source: "model",
+  revision: 3,
+  updatedAt: 1000,
+  items: [
+    { id: "1", label: "Read code", status: "done" },
+    { id: "2", label: "Running tests", status: "in_progress" },
+  ],
+};
+
+describe("the dock Run Progress bar", () => {
+  test("renders Run Progress alone without exposing the background panel button", () => {
+    const markup = dockOf([], activeProgress);
+
+    expect(markup).toContain('data-part="run-progress"');
+    expect(markup).toContain("3/6");
+    expect(markup).toContain("Running tests");
+    expect(markup).not.toContain("Open in panel");
+  });
+
+  test("renders nothing when Run Progress is settled and no background activity runs", () => {
+    const markup = dockOf([], { ...activeProgress, phase: "settled" });
+
+    expect(markup).toBe("");
+  });
+
+  test("coexists cleanly with active subagent chips", () => {
+    const markup = dockOf(
+      [subagentItem({ status: "running" })],
+      activeProgress
+    );
+
+    expect(markup).toContain('data-part="run-progress"');
+    expect(markup).toContain("1 subagent");
+    expect(markup).toContain("Open in panel");
+  });
+
+  test("keeps Run Progress beside active job and timer chips", () => {
+    const markup = dockOf([], activeProgress, {
+      jobs: [
+        {
+          id: "job-1",
+          kind: "bash",
+          label: "pnpm test",
+          outputBytes: 0,
+          spillPaths: [],
+          startedAt: 1000,
+          status: "running",
+        },
+      ],
+      timers: [
+        {
+          id: "timer-1",
+          note: "Check the build",
+          dueAt: Date.now() + 300_000,
+          createdAt: 1000,
+        },
+      ],
+    });
+
+    expect({
+      progress: markup.includes('data-part="run-progress"'),
+      job: markup.includes('aria-label="pnpm test"'),
+      timer: markup.includes('aria-label="1 timer"'),
+      panel: markup.includes('aria-label="Open in panel"'),
+    }).toStrictEqual({
+      progress: true,
+      job: true,
+      timer: true,
+      panel: true,
+    });
   });
 });

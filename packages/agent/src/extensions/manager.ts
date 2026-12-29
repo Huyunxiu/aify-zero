@@ -20,6 +20,7 @@ import { Capabilities } from "./capabilities";
 import type {
   CapabilityToken,
   EventWriter,
+  ExtensionSignalBroadcaster,
   ToolEnvironment,
 } from "./capabilities";
 import type {
@@ -265,13 +266,20 @@ export class ExtensionManager {
     };
 
     const stream: ExtensionStreamAPI = {
-      signal: (kind, payload) => {
+      signal: (kind, payload, options) => {
         const signals = this.#capabilities.get(Capabilities.signals.id) as
-          | {
-              broadcast(pluginId: string, kind: string, payload: unknown): void;
-            }
+          | ExtensionSignalBroadcaster
           | undefined;
-        signals?.broadcast(pluginId, kind, payload);
+        signals?.broadcast(pluginId, kind, payload, options);
+      },
+      hasSubscribers: () => {
+        const signals = this.#capabilities.get(Capabilities.signals.id) as
+          | ExtensionSignalBroadcaster
+          | undefined;
+        if (signals === undefined) {
+          return false;
+        }
+        return signals.hasSubscribers?.() ?? true;
       },
       openPart,
       beginStep: async (input) => {

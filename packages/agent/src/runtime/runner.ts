@@ -1709,14 +1709,16 @@ export class AgentRunner {
       subagentFactory: (owner) => this.#subagents.forParent(owner),
       notices: this.#notices,
       signals: {
-        broadcast: (pluginId, kind, payload) => {
+        broadcast: (pluginId, kind, payload, options) => {
           this.#events.broadcastExtensionSignal(
             input.sessionId,
             pluginId,
             kind,
-            payload
+            payload,
+            options
           );
         },
+        hasSubscribers: () => this.#events.hasSubscribers(input.sessionId),
       },
       steering: this.steeringSignal(input.sessionId),
       // The channel is the gate: a run that a newer one replaced must not write

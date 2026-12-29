@@ -954,4 +954,32 @@ describe("session host assembly", () => {
       }
     });
   });
+
+  describe("run progress sidecar model wiring", () => {
+    test("forwards configured settings.memoryModel as runProgressModel and omits it when null", async () => {
+      await server.runtime.store.saveSession({
+        id: "run-progress-model-wiring",
+        title: "Run progress model wiring",
+        kind: "main",
+        approvalPolicy: "edit",
+      });
+
+      const withoutMemoryModel = await server.runtime.resolveSessionHost({
+        sessionId: "run-progress-model-wiring",
+        model: MAIN_MODEL,
+      });
+      expect(withoutMemoryModel.runProgressModel).toBeUndefined();
+
+      await client.setting.update({ memoryModel: JUDGE_MODEL });
+      try {
+        const withMemoryModel = await server.runtime.resolveSessionHost({
+          sessionId: "run-progress-model-wiring",
+          model: MAIN_MODEL,
+        });
+        expect(withMemoryModel.runProgressModel).toStrictEqual(JUDGE_MODEL);
+      } finally {
+        await client.setting.update({ memoryModel: null });
+      }
+    });
+  });
 });

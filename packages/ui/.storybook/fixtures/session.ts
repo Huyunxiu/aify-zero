@@ -4,6 +4,7 @@ import type {
   BranchMetrics,
   ContextBreakdown,
   InboxItem,
+  RunProgressSnapshot,
   SessionBackgroundActivities,
 } from "@workspace/agent-client";
 import { ModelEffort } from "@workspace/shared/constants";
@@ -281,11 +282,66 @@ export const activities = (): SessionBackgroundActivities => {
   };
 };
 
+/** A sample active Run Progress snapshot for Background Dock stories. */
+export const sampleRunProgress = (): RunProgressSnapshot => ({
+  phase: "active",
+  summary: "Running tests",
+  summaryRule: { category: "test" },
+  completed: 3,
+  total: 6,
+  source: "rules",
+  revision: 3,
+  updatedAt: Date.now(),
+  items: [
+    {
+      id: "explore:runner.ts",
+      label: "Inspecting src/runner.ts",
+      status: "done",
+      rule: { category: "explore", target: "src/runner.ts" },
+    },
+    {
+      id: "edit:run-progress.ts",
+      label: "Editing builtin/run-progress.ts",
+      status: "done",
+      rule: { category: "edit", target: "builtin/run-progress.ts" },
+    },
+    {
+      id: "edit:activity-dock.tsx",
+      label: "Editing background-activity/activity-dock.tsx",
+      status: "done",
+      rule: {
+        category: "edit",
+        target: "background-activity/activity-dock.tsx",
+      },
+    },
+    {
+      id: "test:vp test",
+      label: "Running tests",
+      status: "in_progress",
+      rule: { category: "test" },
+    },
+    {
+      id: "command:vp check",
+      label: "Running vp check",
+      status: "pending",
+      rule: { category: "command", target: "vp check" },
+    },
+    {
+      id: "tool:summarize",
+      label: "Running tool",
+      status: "pending",
+      rule: { category: "tool" },
+    },
+  ],
+});
+
 /** A background activity value a story passes to the block. */
 export const backgroundActivity = (
-  snapshot: SessionBackgroundActivities = activities()
+  snapshot: SessionBackgroundActivities = activities(),
+  runProgress?: RunProgressSnapshot
 ): BackgroundActivityValue => ({
   activities: snapshot,
+  ...(runProgress === undefined ? {} : { runProgress }),
   controls: {
     cancelTimer: noop,
     killJob: noop,

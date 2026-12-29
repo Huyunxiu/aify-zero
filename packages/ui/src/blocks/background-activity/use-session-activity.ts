@@ -49,6 +49,11 @@ export function useSessionActivityValue({
     client.hasLoadedActivities,
     client.hasLoadedActivities
   );
+  const runProgress = React.useSyncExternalStore(
+    client.subscribe,
+    client.getRunProgress,
+    client.getRunProgress
+  );
   const { openJobOutput } = client;
 
   const handleRespondSubagentApproval = React.useCallback(
@@ -90,6 +95,7 @@ export function useSessionActivityValue({
       openJobOutput,
       openPanel,
       refresh,
+      ...(runProgress === undefined ? {} : { runProgress }),
       selectSubagent,
     }),
     [
@@ -99,6 +105,7 @@ export function useSessionActivityValue({
       openJobOutput,
       openPanel,
       refresh,
+      runProgress,
       selectSubagent,
       snapshot,
     ]
