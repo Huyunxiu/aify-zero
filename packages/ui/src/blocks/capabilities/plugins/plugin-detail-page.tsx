@@ -78,9 +78,6 @@ import type { PluginOverviewItem } from "./plugin-queries";
 import { PluginUninstallDialog } from "./plugin-uninstall-dialog";
 import { PluginUpgradeDialog } from "./plugin-upgrade-dialog";
 
-const DESTRUCTIVE_FILL_CLASS =
-  "bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive dark:hover:bg-destructive/90";
-
 type PluginDetailSection = "skills" | "mcpServers" | "hooks" | "extensions";
 
 const SECTION_IDS = {
@@ -619,14 +616,13 @@ function PluginDetailContent({
 
                 {plugin.record.installMode === "builtin" ? null : (
                   <Button
-                    className={DESTRUCTIVE_FILL_CLASS}
                     disabled={isMutating}
                     onClick={() => {
                       setUninstallOpen(true);
                     }}
                     size="sm"
                     type="button"
-                    variant="destructive"
+                    variant="destructive-fill"
                   >
                     <Trash2Icon aria-hidden className="size-3.5" />
                     {t("capabilities.plugins.actions.uninstall")}

@@ -20,9 +20,6 @@ import { useTranslation } from "react-i18next";
 import { invalidatePluginQueries, pluginDisplayName } from "./plugin-queries";
 import type { PluginOverviewItem } from "./plugin-queries";
 
-const DESTRUCTIVE_FILL_CLASS =
-  "bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive dark:hover:bg-destructive/90";
-
 export type PluginUninstallDialogProps = {
   readonly plugin: PluginOverviewItem | null;
   readonly open: boolean;
@@ -217,7 +214,6 @@ export function PluginUninstallDialog({
             {t("bots.actions.cancel")}
           </DialogClose>
           <Button
-            className={DESTRUCTIVE_FILL_CLASS}
             disabled={
               previewQuery.isLoading || isBlocked || uninstallMutation.isPending
             }
@@ -226,7 +222,7 @@ export function PluginUninstallDialog({
               uninstallMutation.mutate();
             }}
             type="button"
-            variant="destructive"
+            variant="destructive-fill"
           >
             {t("capabilities.plugins.uninstall.confirm")}
           </Button>
