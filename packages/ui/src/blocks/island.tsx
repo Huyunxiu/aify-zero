@@ -28,7 +28,9 @@ function Island({ className, ...props }: ResizablePrimitive.PanelProps) {
       {...props}
       className={cn(
         "island bg-background",
-        layout === "default" ? "rounded-none" : "rounded-lg shadow-md",
+        layout === "default"
+          ? "rounded-none"
+          : "rounded-lg border border-border shadow-md",
         className
       )}
     />

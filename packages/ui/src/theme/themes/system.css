@@ -23,6 +23,7 @@
   --aify-status-destructive: oklch(0.5393 0.1862 22.68);
   --aify-text-on-destructive: oklch(1 0 0);
   --aify-border: oklch(0 0 0 / 0.086);
+  --aify-border-strong: oklch(0 0 0 / 0.18);
   --aify-border-input: oklch(0 0 0 / 0.086);
   --aify-focus-ring: oklch(0.4692 0.12 282.16);
   --aify-chart-1: #3b82f6;
@@ -46,29 +47,25 @@
   --aify-status-success: oklch(0.5071 0.1509 147);
   --aify-text-on-success: oklch(1 0 0);
 
-  --aify-shadow-2xs: 0 0 0 1px oklch(0 0 0 / 0.06);
+  --aify-shadow-2xs: 0 1px 1px -0.5px rgb(0 0 0 / 0.04);
   --aify-shadow-xs:
-    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04);
+    0 1px 2px -0.5px rgb(0 0 0 / 0.05), 0 1px 1px -0.5px rgb(0 0 0 / 0.03);
   --aify-shadow-sm:
-    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
-    0px 3px 3px -1.5px rgba(0 0 0 / 0.06);
+    0 1px 2px -0.5px rgb(0 0 0 / 0.05), 0 3px 6px -2px rgb(0 0 0 / 0.07);
   --aify-shadow-md:
-    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
-    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08);
+    0 1px 2px -0.5px rgb(0 0 0 / 0.04), 0 3px 5px -1.5px rgb(0 0 0 / 0.06),
+    0 8px 12px -4px rgb(0 0 0 / 0.08);
   --aify-shadow-lg:
-    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
-    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08),
-    0px 12px 12px -6px rgba(0 0 0 / 0.1);
+    0 1px 2px -0.5px rgb(0 0 0 / 0.04), 0 3px 5px -1.5px rgb(0 0 0 / 0.06),
+    0 8px 12px -4px rgb(0 0 0 / 0.08), 0 14px 20px -6px rgb(0 0 0 / 0.1);
   --aify-shadow-xl:
-    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
-    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08),
-    0px 12px 12px -6px rgba(0 0 0 / 0.1), 0px 24px 24px -12px rgba(0 0 0 / 0.12);
+    0 1px 2px -0.5px rgb(0 0 0 / 0.04), 0 3px 5px -1.5px rgb(0 0 0 / 0.06),
+    0 8px 12px -4px rgb(0 0 0 / 0.08), 0 14px 20px -6px rgb(0 0 0 / 0.1),
+    0 24px 32px -10px rgb(0 0 0 / 0.12);
   --aify-shadow-2xl:
-    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
-    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08),
-    0px 12px 12px -6px rgba(0 0 0 / 0.1),
-    0px 24px 24px -12px rgba(0 0 0 / 0.12),
-    0px 48px 48px -24px rgba(0 0 0 / 0.14);
+    0 1px 2px -0.5px rgb(0 0 0 / 0.04), 0 3px 5px -1.5px rgb(0 0 0 / 0.06),
+    0 8px 12px -4px rgb(0 0 0 / 0.08), 0 14px 20px -6px rgb(0 0 0 / 0.1),
+    0 24px 32px -10px rgb(0 0 0 / 0.12), 0 40px 56px -16px rgb(0 0 0 / 0.15);
 
   --aify-radius: 0.625rem;
   --aify-border-width: var(--hairline);
@@ -119,6 +116,7 @@
   --aify-status-destructive: oklch(0.6499 0.1873 23.49);
   --aify-text-on-destructive: oklch(0.1829 0.0014 271.08);
   --aify-border: oklch(1 0 0 / 0.088);
+  --aify-border-strong: oklch(1 0 0 / 0.18);
   --aify-border-input: oklch(1 0 0 / 0.088);
   --aify-focus-ring: oklch(0.538 0.12 284.02);
   --aify-chart-1: #3b82f6;
@@ -142,28 +140,24 @@
   --aify-status-success: oklch(0.6165 0.1631 146.67);
   --aify-text-on-success: oklch(0.1829 0.0014 271.08);
 
-  --aify-shadow-2xs: 0 0 0 1px oklch(1 0 0 / 0.08);
-  --aify-shadow-xs:
-    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3);
+  --aify-shadow-2xs: 0 1px 1px 0 rgb(0 0 0 / 0.24);
+  --aify-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.28);
   --aify-shadow-sm:
-    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
-    0px 1px 2px 0px rgba(0 0 0 / 0.34);
+    0 1px 2px 0 rgb(0 0 0 / 0.28), 0 3px 6px -1.5px rgb(0 0 0 / 0.34);
   --aify-shadow-md:
-    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
-    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38);
+    0 1px 2px 0 rgb(0 0 0 / 0.28), 0 3px 6px -1.5px rgb(0 0 0 / 0.34),
+    0 6px 12px -3px rgb(0 0 0 / 0.38);
   --aify-shadow-lg:
-    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
-    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38),
-    0px 4px 8px -2px rgba(0 0 0 / 0.42);
+    0 1px 2px 0 rgb(0 0 0 / 0.28), 0 3px 6px -1.5px rgb(0 0 0 / 0.34),
+    0 6px 12px -3px rgb(0 0 0 / 0.38), 0 12px 20px -4px rgb(0 0 0 / 0.42);
   --aify-shadow-xl:
-    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
-    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38),
-    0px 4px 8px -2px rgba(0 0 0 / 0.42), 0px 8px 16px -4px rgba(0 0 0 / 0.46);
+    0 1px 2px 0 rgb(0 0 0 / 0.28), 0 3px 6px -1.5px rgb(0 0 0 / 0.34),
+    0 6px 12px -3px rgb(0 0 0 / 0.38), 0 12px 20px -4px rgb(0 0 0 / 0.42),
+    0 20px 32px -6px rgb(0 0 0 / 0.46);
   --aify-shadow-2xl:
-    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
-    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38),
-    0px 4px 8px -2px rgba(0 0 0 / 0.42), 0px 8px 16px -4px rgba(0 0 0 / 0.46),
-    0px 16px 32px -8px rgba(0 0 0 / 0.5);
+    0 1px 2px 0 rgb(0 0 0 / 0.28), 0 3px 6px -1.5px rgb(0 0 0 / 0.34),
+    0 6px 12px -3px rgb(0 0 0 / 0.38), 0 12px 20px -4px rgb(0 0 0 / 0.42),
+    0 20px 32px -6px rgb(0 0 0 / 0.46), 0 32px 48px -10px rgb(0 0 0 / 0.52);
 
   --aify-radius: 0.625rem;
   --aify-border-width: var(--hairline);

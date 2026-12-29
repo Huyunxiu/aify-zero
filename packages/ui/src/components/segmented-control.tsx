@@ -21,7 +21,7 @@ export const segmentedControlItemLayoutClassName =
   "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
 
 export const segmentedControlIndicatorSurfaceClassName =
-  "rounded-md bg-card shadow-sm dark:bg-input";
+  "rounded-md border border-border bg-card shadow-2xs dark:bg-input";
 
 const SegmentedControlContext: React.Context<SegmentedControlSize> =
   React.createContext<SegmentedControlSize>("default");
@@ -78,8 +78,8 @@ export function SegmentedControlItem({
       {...props}
       className={cn(
         "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-md border border-transparent font-medium text-base text-muted-foreground/72 transition-colors hover:bg-transparent hover:text-muted-foreground disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64 sm:text-sm",
-        "data-checked:bg-card data-checked:text-foreground data-checked:shadow-sm dark:data-checked:bg-input",
-        "[:has(>[data-slot=segmented-control-indicator][data-visible])>&]:bg-transparent! [:has(>[data-slot=segmented-control-indicator][data-visible])>&]:shadow-none!",
+        "data-checked:border-border data-checked:bg-card data-checked:text-foreground data-checked:shadow-2xs dark:data-checked:bg-input",
+        "[:has(>[data-slot=segmented-control-indicator][data-visible])>&]:border-transparent! [:has(>[data-slot=segmented-control-indicator][data-visible])>&]:bg-transparent! [:has(>[data-slot=segmented-control-indicator][data-visible])>&]:shadow-none!",
         segmentedControlItemLayoutClassName,
         segmentedControlItemSizeClassNames[resolvedSize],
         className

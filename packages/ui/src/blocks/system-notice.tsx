@@ -291,9 +291,7 @@ const NoticeDialog = ({
   readonly wrap: boolean;
 }) => (
   <DialogContent
-    className={cn(
-      "max-h-[85dvh] overflow-hidden bg-transparent p-0 ring-0 shadow-none sm:max-w-2xl"
-    )}
+    className="max-h-[85dvh] overflow-hidden sm:max-w-2xl"
     showCloseButton={false}
     size="large"
     surface="child"

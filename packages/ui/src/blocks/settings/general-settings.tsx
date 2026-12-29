@@ -83,7 +83,7 @@ export function ApprovalJudgeModelSelect({
       }}
       value={selectionValid ? currentValue : FOLLOW_SESSION_VALUE}
     >
-      <SelectTrigger className="w-56 border-none shadow-xs">
+      <SelectTrigger className="w-56 shadow-2xs">
         <SelectValue />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger>
@@ -232,7 +232,7 @@ export function GeneralSettings() {
                 }
               }}
             >
-              <SelectTrigger className="w-36 border-none shadow-xs">
+              <SelectTrigger className="w-36 shadow-2xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent alignItemWithTrigger>

@@ -26,6 +26,7 @@ export const COLOR_TOKEN_MAP = [
   ["destructive", "status-destructive"],
   ["destructive-foreground", "text-on-destructive"],
   ["border", "border"],
+  ["border-strong", "border-strong"],
   ["input", "border-input"],
   ["ring", "focus-ring"],
   ["chart-1", "chart-1"],

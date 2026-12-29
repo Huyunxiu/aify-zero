@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 
 import {
+  COLOR_TOKEN_MAP,
   DEFAULT_THEME_ID,
   REQUIRED_THEME_TOKENS,
   SHADCN_TOKEN_BRIDGE,
@@ -152,7 +153,29 @@ const THEME_MODE_CASES = Object.entries(THEMES).flatMap(([id, meta]) => {
   });
 });
 
+const FAUX_BORDER_SHADOW_LAYER =
+  /(?:^|,)\s*(?:inset\s+)?0(?:px)?\s+0(?:px)?\s+0(?:px)?\s+(?![+-]?0(?:\.0+)?(?:[a-z%]+)?(?:\s|$|,))\S+/u;
+
 describe("theme token contract", () => {
+  test("detects integer, fractional, and token faux-border shadow rings", () => {
+    const fauxRings = [
+      "0 0 0 1px rgb(0 0 0 / 0.08)",
+      "0 0 0 0.5px rgb(0 0 0 / 0.08)",
+      "0 0 0 var(--hairline) rgb(0 0 0 / 0.08)",
+      "0 1px 2px 0 rgb(0 0 0 / 0.2), 0 0 0 0.5px rgb(0 0 0 / 0.1)",
+    ];
+    const dropShadows = [
+      "0 1px 2px -0.5px rgb(0 0 0 / 0.05)",
+      "0 1px 2px 0 rgb(0 0 0 / 0.28)",
+    ];
+
+    for (const sample of fauxRings) {
+      expect(sample).toMatch(FAUX_BORDER_SHADOW_LAYER);
+    }
+    for (const sample of dropShadows) {
+      expect(sample).not.toMatch(FAUX_BORDER_SHADOW_LAYER);
+    }
+  });
   describe.each(THEME_MODE_CASES)(
     "$id ($mode)",
     ({ cssFile, mode, selector }) => {
@@ -165,6 +188,20 @@ describe("theme token contract", () => {
             declarations.has(token),
             `${cssFile} (${mode}) is missing --${token}`
           ).toBeTruthy();
+        }
+      });
+
+      test("keeps elevation shadows free of faux 0 0 0 <width> border rings", () => {
+        for (const shadow of SHADOW_TOKENS) {
+          const value = requireToken(declarations, `aify-${shadow}`);
+          expect(
+            value,
+            `${cssFile} (${mode}) --aify-${shadow} must define a drop shadow`
+          ).not.toBe("none");
+          expect(
+            value,
+            `${cssFile} (${mode}) --aify-${shadow} must not include a faux border ring`
+          ).not.toMatch(FAUX_BORDER_SHADOW_LAYER);
         }
       });
 
@@ -209,6 +246,12 @@ describe("globals.css Tailwind and shadcn bridge", () => {
       ).toBe(`var(--${aifyVar})`);
     }
     expect(bridge.get("spacing")).toBe("calc(0.25rem * var(--aify-density))");
+    for (const [shadcnVar] of COLOR_TOKEN_MAP) {
+      expect(
+        inlineTheme.get(`color-${shadcnVar}`),
+        `globals.css @theme inline missing --color-${shadcnVar}`
+      ).toBe(`var(--${shadcnVar})`);
+    }
     expect(globals).not.toMatch(/^@theme\s*\{/mu);
     for (const shadow of SHADOW_TOKENS) {
       expect(

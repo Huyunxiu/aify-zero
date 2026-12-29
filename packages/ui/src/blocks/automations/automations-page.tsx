@@ -190,7 +190,7 @@ function AutomationCard({ item }: { readonly item: AutomationItem }) {
   const scheduleText = `${item.schedule} → ${item.stateLabel}`;
 
   return (
-    <article className="relative flex h-full cursor-pointer flex-col rounded-xl bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
+    <article className="relative flex h-full cursor-pointer flex-col rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm">
       <div className="flex items-center justify-between gap-2">
         <h2 className="min-w-0 flex-1 break-words">
           <button

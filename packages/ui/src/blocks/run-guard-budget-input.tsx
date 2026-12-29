@@ -25,7 +25,7 @@ export function RunGuardBudgetInput({
       <Input
         aria-invalid={invalid || undefined}
         aria-label={ariaLabel}
-        className={cn("w-28 shadow-xs", className)}
+        className={cn("w-28 shadow-2xs", className)}
         min={MIN_RUN_GUARD_BUDGET_K}
         onChange={(event) => {
           onChange(event.target.value);

@@ -51,7 +51,7 @@ function DialogOverlay({
 }
 
 const dialogContentVariants = cva(
-  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards data-closed:zoom-out-95",
+  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 text-sm duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards data-closed:zoom-out-95",
   {
     variants: {
       size: {
@@ -59,9 +59,14 @@ const dialogContentVariants = cva(
         medium: "sm:max-w-md",
         large: "sm:max-w-3xl",
       },
+      surface: {
+        self: "rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl",
+        child: "border-0 bg-transparent p-0 shadow-none",
+      },
     },
     defaultVariants: {
       size: "default",
+      surface: "self",
     },
   }
 )
@@ -93,7 +98,7 @@ function DialogContent({
       <DialogSurfaceContext.Provider value={surface === "child"}>
         <DialogPrimitive.DialogContent
           data-size={size}
-          className={cn(dialogContentVariants({ size }), className)}
+          className={cn(dialogContentVariants({ size, surface }), className)}
           {...props}
           data-part={surface === "self" ? "dialog" : undefined}
         >

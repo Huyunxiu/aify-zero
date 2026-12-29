@@ -95,7 +95,7 @@ export function PrototypeFrame({
       </aside>
 
       <main className="min-w-0 flex-1 bg-sidebar p-2 max-md:p-0">
-        <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-background text-foreground shadow-md max-md:rounded-none max-md:shadow-none">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-md max-md:rounded-none max-md:border-0 max-md:shadow-none">
           {children}
         </div>
       </main>

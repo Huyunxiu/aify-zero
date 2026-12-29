@@ -66,7 +66,7 @@ const throughputTurns = TURN_READINGS.map(
  * story shows the same measure and the same hairlines.
  */
 const PanelFrame = ({ children }: { readonly children: React.ReactNode }) => (
-  <div className="flex w-[22rem] flex-col gap-2.5 rounded-lg bg-popover p-4 text-popover-foreground text-sm shadow-sm">
+  <div className="flex w-[22rem] flex-col gap-2.5 rounded-lg border border-border bg-popover p-4 text-popover-foreground text-sm shadow-sm">
     {children}
   </div>
 );

@@ -199,7 +199,7 @@ export function BotRuntimeSection() {
                   });
                 }}
               >
-                <SelectTrigger className="w-48 border-none shadow-xs">
+                <SelectTrigger className="w-48 shadow-2xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -226,7 +226,7 @@ export function BotRuntimeSection() {
                   <Input
                     value={image}
                     placeholder={t("bots.runtime.containerImagePlaceholder")}
-                    className="w-56 shadow-xs"
+                    className="w-56 shadow-2xs"
                     onChange={(event) => {
                       setImage(event.target.value);
                     }}
@@ -327,7 +327,7 @@ export function BotRuntimeSection() {
               <Input
                 value={newEnvKey}
                 placeholder={t("bots.runtime.envKeyPlaceholder")}
-                className="w-44 font-mono text-xs shadow-xs"
+                className="w-44 font-mono text-xs shadow-2xs"
                 autoComplete="off"
                 onChange={(event) => {
                   setNewEnvKey(event.target.value);
@@ -337,7 +337,7 @@ export function BotRuntimeSection() {
                 type="password"
                 value={newEnvValue}
                 placeholder={t("bots.runtime.envValuePlaceholder")}
-                className="flex-1 font-mono text-xs shadow-xs"
+                className="flex-1 font-mono text-xs shadow-2xs"
                 autoComplete="off"
                 onChange={(event) => {
                   setNewEnvValue(event.target.value);

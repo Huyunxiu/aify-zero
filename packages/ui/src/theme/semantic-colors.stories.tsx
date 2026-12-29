@@ -27,6 +27,16 @@ const SWATCH_TOKENS = [
   },
 ] as const;
 
+const SHADOW_STEPS = [
+  { className: "shadow-2xs", label: "2xs" },
+  { className: "shadow-xs", label: "xs" },
+  { className: "shadow-sm", label: "sm" },
+  { className: "shadow-md", label: "md" },
+  { className: "shadow-lg", label: "lg" },
+  { className: "shadow-xl", label: "xl" },
+  { className: "shadow-2xl", label: "2xl" },
+] as const;
+
 function ThemeCard({
   themeId,
   mode,
@@ -36,48 +46,83 @@ function ThemeCard({
 }) {
   return (
     <section
-      className={mode}
+      className={`${mode} flex flex-col gap-3 rounded-lg border border-border bg-background p-4 text-foreground shadow-sm`}
       data-theme={themeId}
-      style={{
-        background: "var(--aify-bg-page)",
-        border: "1px solid var(--aify-border)",
-        borderRadius: "var(--aify-radius)",
-        boxShadow: "var(--aify-shadow-sm)",
-        color: "var(--aify-text-primary)",
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-        padding: 16,
-      }}
     >
-      <header
-        style={{
-          alignItems: "baseline",
-          display: "flex",
-          justifyContent: "space-between",
-        }}
-      >
+      <header className="flex items-baseline justify-between">
         <strong className="text-md">{themeId}</strong>
         <span className="text-muted-foreground text-xs">{mode}</span>
       </header>
-      <div
-        style={{
-          display: "grid",
-          gap: 8,
-          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-        }}
-      >
+      <div className="grid grid-cols-3 gap-2">
         {SWATCH_TOKENS.map(({ fill, ink, label }) => (
           <div
-            className="text-xs font-medium"
+            className="rounded-md border border-border px-2.5 py-2 font-medium text-xs"
             key={label}
             style={{
               background: `var(${fill})`,
-              border: "1px solid var(--aify-border)",
-              borderRadius: 6,
               color: `var(${ink})`,
-              padding: "8px 10px",
             }}
+          >
+            {label}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ElevationThemeCard({
+  themeId,
+  mode,
+}: {
+  readonly themeId: ThemeId;
+  readonly mode: Mode;
+}) {
+  return (
+    <section
+      className={`${mode} flex flex-col gap-4 rounded-xl border border-border bg-background p-5 text-foreground shadow-sm`}
+      data-theme={themeId}
+    >
+      <header className="flex items-baseline justify-between">
+        <strong className="text-md">{themeId}</strong>
+        <span className="text-muted-foreground text-xs">{mode}</span>
+      </header>
+
+      <div className="grid grid-cols-3 gap-3">
+        <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3.5">
+          <span className="font-medium text-card-foreground text-xs">
+            Resting card
+          </span>
+          <span className="text-muted-foreground text-xs">border-border</span>
+        </div>
+
+        <button
+          className="flex cursor-pointer flex-col gap-1 rounded-xl border border-border bg-card p-3.5 text-left transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm"
+          type="button"
+        >
+          <span className="font-medium text-card-foreground text-xs">
+            Hover card
+          </span>
+          <span className="text-muted-foreground text-xs">
+            hover:border-border-strong + shadow-sm
+          </span>
+        </button>
+
+        <div className="flex flex-col gap-1 rounded-xl border border-border-strong bg-card p-3.5 shadow-sm">
+          <span className="font-medium text-card-foreground text-xs">
+            Emphasized state
+          </span>
+          <span className="text-muted-foreground text-xs">
+            border-border-strong + shadow-sm
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-7 gap-2">
+        {SHADOW_STEPS.map(({ className, label }) => (
+          <div
+            className={`flex h-12 items-center justify-center rounded-lg border border-border bg-card font-mono text-card-foreground text-xs ${className}`}
+            key={label}
           >
             {label}
           </div>
@@ -89,17 +134,29 @@ function ThemeCard({
 
 const SemanticColors = () => (
   <div
-    style={{
-      background: "#777",
-      display: "grid",
-      gap: 16,
-      gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-      padding: 24,
-    }}
+    className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-4 p-6"
+    style={{ background: "#777" }}
   >
     {themeIds().flatMap((themeId) =>
       themeModes(themeId).map((mode) => (
         <ThemeCard key={`${themeId}:${mode}`} mode={mode} themeId={themeId} />
+      ))
+    )}
+  </div>
+);
+
+const ElevationAndCardsView = () => (
+  <div
+    className="grid grid-cols-[repeat(auto-fit,minmax(520px,1fr))] gap-5 p-6"
+    style={{ background: "#777" }}
+  >
+    {themeIds().flatMap((themeId) =>
+      themeModes(themeId).map((mode) => (
+        <ElevationThemeCard
+          key={`${themeId}:${mode}`}
+          mode={mode}
+          themeId={themeId}
+        />
       ))
     )}
   </div>
@@ -117,3 +174,8 @@ type Story = StoryObj<typeof meta>;
 
 /** All shipped themes and modes rendered through their CSS Theme Tokens. */
 export const Overview: Story = {};
+
+/** Orthogonal hairline borders, interactive hover cards, and pure drop-shadow steps across all themes. */
+export const ElevationAndCards: Story = {
+  render: () => <ElevationAndCardsView />,
+};

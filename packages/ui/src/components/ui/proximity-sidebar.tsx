@@ -238,7 +238,7 @@ const Dash = ({
       <HoverCardContent
         align="center"
         alignOffset={0}
-        className="w-64 shadow-sm border-none"
+        className="w-64 shadow-sm"
         side={side === "right" ? "left" : "right"}
         sideOffset={-80}
       >
