@@ -307,7 +307,7 @@ answer, and the woken turn's answer. It also asserts that exactly one request ca
 subagent prompt: the child ran on its own, not as a second call in the same turn.
 
 The two answers that `Stop` offers are not here. They are covered by
-`packages/agent/tests/runtime` and `packages/agent/tests/subagent-factory`, and by the
+`packages/agent/tests/runtime` and `packages/agent/tests/subagent/subagent-factory.test.ts`, and by the
 manual pass in [subagent-acceptance.md](subagent-acceptance.md).
 
 ### Subagent approval (`subagent-approval.e2e.ts`)

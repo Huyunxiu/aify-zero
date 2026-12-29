@@ -3,7 +3,7 @@
 > 中文副本。以 [`skill-lifetime-acceptance.md`](./skill-lifetime-acceptance.md) 为准。
 
 技能这条链路变动时读这一页：`SKILL.md` 怎么被读、`load-skill` 与 `read-file` 往对话里放了什么、
-压缩之后什么还在。自动化用例按接缝各自覆盖一段：`packages/agent/tests/skill-manager.test.ts`
+压缩之后什么还在。自动化用例按接缝各自覆盖一段：`packages/agent/tests/skill/skill-manager.test.ts`
 管扫描，`packages/agent/tests/tools/skill-parity.test.ts` 管两个读取入口，
 `packages/agent/tests/compaction/retained-skills.test.ts` 管 checkpoint 带走什么。这一页管自动化碰
 不到的四件事：真的模型决定去加载技能、运行中会话里真的压一次、Bot 设置页、以及容器后端。

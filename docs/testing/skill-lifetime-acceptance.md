@@ -2,7 +2,7 @@
 
 Read this page when the skill pipeline changes: how a `SKILL.md` is read, what `load-skill` and
 `read-file` put in the conversation, or what survives a compaction. The automated suites cover
-the parts, one seam at a time: `packages/agent/tests/skill-manager.test.ts` for the scan,
+the parts, one seam at a time: `packages/agent/tests/skill/skill-manager.test.ts` for the scan,
 `packages/agent/tests/tools/skill-parity.test.ts` for the two readers,
 `packages/agent/tests/compaction/retained-skills.test.ts` for what a checkpoint carries. This
 page covers what no automated case reaches: a real model that decides to load a skill, a real
