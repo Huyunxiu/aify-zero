@@ -37,7 +37,7 @@ jobs:
         run: vp install --frozen-lockfile
 
       - name: Install the browser
-        run: vp exec playwright install --with-deps chromium
+        uses: ./.github/actions/setup-playwright
 
       - name: Capabilities plugin UI
         run: vp run e2e e2e/plugin-capabilities.e2e.ts

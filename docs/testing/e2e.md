@@ -160,6 +160,20 @@ the worktree is removed.
 The browser locale is fixed to `en-US`. The application uses the i18n default for its own
 language, because each case gets a new context and its `localStorage` is empty.
 
+### CI shards and workers
+
+The full Chromium suite runs in a four-job matrix. Each `End to end` job is a **shard**:
+GitHub Actions starts a separate runner, and Playwright runs only that shard's share of
+cases through `--shard=n/4`. Inside a runner, Playwright **workers** are test processes on
+the same machine. CI keeps one worker per shard because each case starts its own Vite dev
+server, API process, and browser; two workers per shard made the first page load time out.
+Local runs also use one worker.
+
+Each case still starts its own stack under a unique `.e2e/runs/` directory, so shards and
+workers share no database, ports, or browser profile. The jobs restore
+`~/.cache/ms-playwright` before installing Chromium, so a cache hit skips the browser
+download; system dependencies still install through `--with-deps`.
+
 ## Cases by surface
 
 Use these cases as a starting point for a change to one surface:
