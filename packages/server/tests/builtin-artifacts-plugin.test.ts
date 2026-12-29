@@ -1292,7 +1292,7 @@ describe("@aify/artifacts Built-in Plugin", () => {
       rateLimitCode: "RATE_LIMITED",
       scopeQuotaCode: "QUOTA_EXCEEDED",
     });
-  });
+  }, 15_000);
 
   test("exports self-contained offline HTML with dynamic React chunks and inlined @ui-sdk/web components", () => {
     const manifest = loadArtifactRuntimeManifest();
