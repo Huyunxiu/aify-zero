@@ -982,6 +982,30 @@
     },
     "activeCount": "{{count}} active"
   },
+  "runProgress": {
+    "label": "Run progress",
+    "status": {
+      "done": "Done",
+      "in_progress": "In progress",
+      "failed": "Failed",
+      "pending": "Pending"
+    },
+    "rules": {
+      "explore": "Inspecting workspace",
+      "exploreTarget": "Inspecting {{target}}",
+      "edit": "Editing files",
+      "editTarget": "Editing {{target}}",
+      "test": "Running tests",
+      "command": "Running command",
+      "commandTarget": "Running {{target}}",
+      "web": "Searching web",
+      "webTarget": "Searching {{target}}",
+      "subagent": "Coordinating subagent",
+      "subagentTarget": "Coordinating {{target}}",
+      "tool": "Running tool",
+      "toolTarget": "Using {{target}}"
+    }
+  },
   "sideSession": {
     "chooser": {
       "description": "A side session explores one question beside this session, with the same tools.",

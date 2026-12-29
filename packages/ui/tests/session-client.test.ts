@@ -1,6 +1,8 @@
 import {
   applyStepSummaryDelta,
   emptyTurnSummary,
+  RUN_PROGRESS_PLUGIN_ID,
+  RUN_PROGRESS_SIGNAL_KIND,
   SUBAGENT_NOTICE_STEP_SOURCE,
   summarizeSteps,
   unrecordedRequestOf,
@@ -2461,5 +2463,238 @@ describe("IM transcript pagination and summary tracking", () => {
 
     client.destroy();
     events.close();
+  });
+
+  test("tracks active Run Progress signals, ignores stale or malformed payloads, and clears on settle or run.end", async () => {
+    const events = sessionEvents();
+    const client = createSessionClient({
+      id: "session-progress",
+      hydrate: false,
+      throttleMs: 0,
+      transport: createTestTransport({
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await flush();
+
+    events.send({ type: "ready", epoch: "epoch-1", seq: 0 });
+    events.send({ type: "run.start", seq: 1, streamId: "run-1" });
+
+    events.send({
+      type: "extension",
+      seq: 2,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: { phase: "active", bad: true },
+    });
+    await flush();
+    expect(client.getRunProgress()).toBeUndefined();
+
+    events.send({
+      type: "extension",
+      seq: 3,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "active",
+        summary: "Running tests",
+        completed: 2,
+        total: 4,
+        source: "rules",
+        revision: 2,
+        updatedAt: 2000,
+        items: [
+          { id: "1", label: "Read", status: "done" },
+          { id: "2", label: "Running tests", status: "in_progress" },
+        ],
+      },
+    });
+    await vi.waitFor(() =>
+      expect(client.getRunProgress()?.summary).toBe("Running tests")
+    );
+
+    events.send({
+      type: "extension",
+      seq: 4,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "active",
+        summary: "Older revision",
+        completed: 1,
+        total: 4,
+        source: "rules",
+        revision: 1,
+        updatedAt: 1000,
+        items: [{ id: "1", label: "Older", status: "in_progress" }],
+      },
+    });
+    await flush();
+    expect(client.getRunProgress()?.revision).toBe(2);
+
+    events.send({
+      type: "extension",
+      seq: 5,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "settled",
+        summary: "Running tests",
+        completed: 2,
+        total: 2,
+        source: "rules",
+        revision: 3,
+        updatedAt: 3000,
+        items: [
+          { id: "1", label: "Read", status: "done" },
+          { id: "2", label: "Running tests", status: "done" },
+        ],
+      },
+    });
+    await vi.waitFor(() => expect(client.getRunProgress()).toBeUndefined());
+
+    events.send({
+      type: "extension",
+      seq: 6,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "active",
+        summary: "Final check",
+        completed: 1,
+        total: 2,
+        source: "model",
+        revision: 4,
+        updatedAt: 4000,
+        items: [{ id: "1", label: "Final check", status: "in_progress" }],
+      },
+    });
+    await vi.waitFor(() =>
+      expect(client.getRunProgress()?.summary).toBe("Final check")
+    );
+
+    events.send({ type: "run.end", seq: 7, streamId: "run-1" });
+    await vi.waitFor(() => expect(client.getRunProgress()).toBeUndefined());
+
+    events.send({
+      type: "extension",
+      seq: 8,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "active",
+        summary: "Stray after end",
+        completed: 1,
+        total: 2,
+        source: "rules",
+        revision: 5,
+        updatedAt: 5000,
+        items: [{ id: "1", label: "Stray", status: "in_progress" }],
+      },
+    });
+    await flush();
+    expect(client.getRunProgress()).toBeUndefined();
+
+    events.send({ type: "run.start", seq: 9, streamId: "run-2" });
+    events.send({
+      type: "extension",
+      seq: 10,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "settled",
+        summary: "Done",
+        completed: 2,
+        total: 2,
+        source: "rules",
+        revision: 3,
+        updatedAt: 6000,
+        items: [{ id: "1", label: "Done", status: "done" }],
+      },
+    });
+    events.send({
+      type: "extension",
+      seq: 11,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "active",
+        summary: "Out-of-order after settle",
+        completed: 1,
+        total: 2,
+        source: "rules",
+        revision: 2,
+        updatedAt: 5500,
+        items: [{ id: "1", label: "Old", status: "in_progress" }],
+      },
+    });
+    await flush();
+    expect(client.getRunProgress()).toBeUndefined();
+
+    client.destroy();
+    events.close();
+  });
+
+  test("keeps active Run Progress across a same-stream reconnect and clears it when the epoch changes", async () => {
+    const first = sessionEvents();
+    const second = sessionEvents();
+    let attempts = 0;
+    const client = createSessionClient({
+      id: "session-progress-reconnect",
+      hydrate: false,
+      throttleMs: 0,
+      transport: createTestTransport({
+        openEvents: () => {
+          attempts += 1;
+          return Promise.resolve(attempts === 1 ? first.stream : second.stream);
+        },
+      }),
+    });
+    client.start();
+    await flush();
+
+    first.send({ type: "ready", epoch: "epoch-1", seq: 0 });
+    first.send({ type: "run.start", seq: 1, streamId: "run-1" });
+    first.send({
+      type: "extension",
+      seq: 2,
+      pluginId: RUN_PROGRESS_PLUGIN_ID,
+      kind: RUN_PROGRESS_SIGNAL_KIND,
+      payload: {
+        phase: "active",
+        summary: "Running tests",
+        completed: 2,
+        total: 4,
+        source: "rules",
+        revision: 2,
+        updatedAt: 2000,
+        items: [
+          { id: "1", label: "Read", status: "done" },
+          { id: "2", label: "Running tests", status: "in_progress" },
+        ],
+      },
+    });
+    await vi.waitFor(() =>
+      expect(client.getRunProgress()?.summary).toBe("Running tests")
+    );
+
+    first.close();
+    await vi.waitFor(() => expect(attempts).toBe(2), { timeout: 5000 });
+    second.send({ type: "ready", epoch: "epoch-1", seq: 3 });
+    second.send({ type: "run.start", seq: 4, streamId: "run-1" });
+    await flush();
+    expect(client.getRunProgress()).toMatchObject({
+      summary: "Running tests",
+      revision: 2,
+    });
+
+    second.send({ type: "ready", epoch: "epoch-2", seq: 0 });
+    await flush();
+    expect(client.getRunProgress()).toBeUndefined();
+    expect(client.getStatus()).toBe("ready");
+
+    client.destroy();
+    second.close();
   });
 });

@@ -269,6 +269,7 @@ const seedProvider = async (input: {
   readonly baseURL: string;
   readonly models: readonly string[];
   readonly token: string;
+  readonly memoryModel?: string;
 }): Promise<void> => {
   const response = await fetch(`${input.apiUrl}/api/rpc/setting/update`, {
     method: "POST",
@@ -299,6 +300,14 @@ const seedProvider = async (input: {
             })),
           },
         ],
+        ...(input.memoryModel === undefined
+          ? {}
+          : {
+              memoryModel: {
+                providerId: "fake",
+                modelId: input.memoryModel,
+              },
+            }),
       },
     }),
   });
@@ -381,7 +390,11 @@ export const addDefaultBotMcpServer = async (input: {
  * 「下一个整分」，所以这里也收场次对象本身。
  */
 export async function startStack(
-  input: { readonly scenario?: string | Scenario } = {}
+  input: {
+    readonly scenario?: string | Scenario;
+    /** A scenario model that Run Progress must use as its sidecar model. */
+    readonly memoryModel?: string;
+  } = {}
 ): Promise<Stack> {
   const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
   // Parallel workers can start in the same millisecond; the suffix keeps each
@@ -521,6 +534,9 @@ export async function startStack(
       baseURL: fake.baseURL,
       models: await modelsOf(input.scenario),
       token,
+      ...(input.memoryModel === undefined
+        ? {}
+        : { memoryModel: input.memoryModel }),
     });
 
     return { fake, loginUrl, apiUrl, token, projectDir, dataDir, stop };

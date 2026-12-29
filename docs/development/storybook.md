@@ -29,6 +29,9 @@ view with the Slate theme. The rest of the workbench stays local.
 The same command runs the Filter Bar story checks: keyboard and focus, multi-select,
 narrow-viewport flipping, wrapping, and light, dark, and optical themes.
 
+It also runs every story with a `play` function and fails when Storybook reports a
+console or page error.
+
 ## Screenshot a story
 
 `scripts/shot-story.ts` renders one story to a PNG. It needs a running workbench:

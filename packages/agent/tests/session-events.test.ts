@@ -844,4 +844,210 @@ describe("a live run", () => {
     });
     expect(registry.liveRun("session-empty")).toBeUndefined();
   });
+
+  test("tracks live subscriber presence per session", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    expect(registry.hasSubscribers("session-1")).toBeFalsy();
+
+    const reader = registry.subscribe("session-1").getReader();
+    await reader.read();
+    expect(registry.hasSubscribers("session-1")).toBeTruthy();
+
+    await reader.cancel();
+    expect(registry.hasSubscribers("session-1")).toBeFalsy();
+  });
+
+  test("replays the latest retained extension signal to late and cursor subscribers and clears it on run end", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    const run = registry.registerRun(
+      "run-1",
+      agentOf("session-1"),
+      producer.stream
+    );
+    const finished = run.whenFinished();
+
+    registry.broadcastExtensionSignal("session-1", "ext.one", "ephemeral", {
+      step: 1,
+    });
+    registry.broadcastExtensionSignal(
+      "session-1",
+      "builtin.run-progress",
+      "run-progress",
+      { revision: 1 },
+      { retainForRun: true }
+    );
+    registry.broadcastExtensionSignal(
+      "session-1",
+      "builtin.run-progress",
+      "run-progress",
+      { revision: 2 },
+      { retainForRun: true }
+    );
+
+    const lateEvents = await readEvents(registry.subscribe("session-1"), 3);
+    expect(lateEvents.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "extension",
+    ]);
+    const readyEvent = lateEvents[0] as Extract<
+      SessionStreamEvent<AgentToolSet>,
+      { type: "ready" }
+    >;
+    const replayed = lateEvents[2] as Extract<
+      SessionStreamEvent<AgentToolSet>,
+      { type: "extension" }
+    >;
+    expect({
+      pluginId: replayed.pluginId,
+      kind: replayed.kind,
+      payload: replayed.payload,
+    }).toStrictEqual({
+      pluginId: "builtin.run-progress",
+      kind: "run-progress",
+      payload: { revision: 2 },
+    });
+
+    const catchUp = await readEvents(
+      registry.subscribe("session-1", {
+        epoch: readyEvent.epoch,
+        seq: replayed.seq - 1,
+      }),
+      3
+    );
+    expect(catchUp.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "extension",
+    ]);
+
+    const upToDateReader = registry
+      .subscribe("session-1", { epoch: readyEvent.epoch, seq: replayed.seq })
+      .getReader();
+    const firstUpToDate = await upToDateReader.read();
+    const secondUpToDate = await upToDateReader.read();
+    expect([
+      firstUpToDate.value?.type,
+      secondUpToDate.value?.type,
+    ]).toStrictEqual(["ready", "run.start"]);
+    await expectNoMoreEvents(upToDateReader);
+
+    producer.close();
+    await finished;
+
+    const afterEndReader = registry.subscribe("session-1").getReader();
+    const afterEndReady = await afterEndReader.read();
+    expect(afterEndReady.value?.type).toBe("ready");
+    await expectNoMoreEvents(afterEndReader);
+  });
+
+  test("a non-retained signal for the same key clears its prior retained snapshot immediately during a live run", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    const run = registry.registerRun(
+      "run-1",
+      agentOf("session-1"),
+      producer.stream
+    );
+    const finished = run.whenFinished();
+
+    registry.broadcastExtensionSignal(
+      "session-1",
+      "builtin.run-progress",
+      "run-progress",
+      { phase: "active", revision: 1 },
+      { retainForRun: true }
+    );
+    registry.broadcastExtensionSignal(
+      "session-1",
+      "builtin.run-progress",
+      "run-progress",
+      { phase: "settled", revision: 2 }
+    );
+
+    const lateReader = registry.subscribe("session-1").getReader();
+    const first = await lateReader.read();
+    const second = await lateReader.read();
+    expect([first.value?.type, second.value?.type]).toStrictEqual([
+      "ready",
+      "run.start",
+    ]);
+    await expectNoMoreEvents(lateReader);
+
+    producer.close();
+    await finished;
+  });
+
+  test("retains different extension keys independently and clears only the matching key", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    const run = registry.registerRun(
+      "run-1",
+      agentOf("session-1"),
+      producer.stream
+    );
+    const finished = run.whenFinished();
+
+    registry.broadcastExtensionSignal(
+      "session-1",
+      "ext.one",
+      "active",
+      { value: 1 },
+      { retainForRun: true }
+    );
+    registry.broadcastExtensionSignal(
+      "session-1",
+      "ext.two",
+      "active",
+      { value: 2 },
+      { retainForRun: true }
+    );
+    registry.broadcastExtensionSignal("session-1", "ext.other", "active", {
+      value: 3,
+    });
+
+    const firstLate = await readEvents(registry.subscribe("session-1"), 4);
+    expect(
+      firstLate
+        .filter(
+          (
+            event
+          ): event is Extract<
+            SessionStreamEvent<AgentToolSet>,
+            { type: "extension" }
+          > => event.type === "extension"
+        )
+        .map(({ pluginId, kind, payload }) => ({ pluginId, kind, payload }))
+    ).toStrictEqual([
+      { pluginId: "ext.one", kind: "active", payload: { value: 1 } },
+      { pluginId: "ext.two", kind: "active", payload: { value: 2 } },
+    ]);
+
+    registry.broadcastExtensionSignal(
+      "session-1",
+      "ext.one",
+      "active",
+      { value: 4 },
+      { retainForRun: false }
+    );
+    const remaining = await readEvents(registry.subscribe("session-1"), 3);
+    expect(
+      remaining
+        .filter(
+          (
+            event
+          ): event is Extract<
+            SessionStreamEvent<AgentToolSet>,
+            { type: "extension" }
+          > => event.type === "extension"
+        )
+        .map(({ pluginId, kind, payload }) => ({ pluginId, kind, payload }))
+    ).toStrictEqual([
+      { pluginId: "ext.two", kind: "active", payload: { value: 2 } },
+    ]);
+
+    producer.close();
+    await finished;
+  });
 });

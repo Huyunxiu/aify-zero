@@ -370,6 +370,9 @@ async function assembleHost(
     ? await deps.settings.findConfiguredModel(settings.approvalJudgeModel)
     : undefined;
   const approvalJudgeModel = configuredJudge?.ref ?? configured.ref;
+  const configuredRunProgress = settings.memoryModel
+    ? await deps.settings.findConfiguredModel(settings.memoryModel)
+    : undefined;
   const timeZone = timeZoneOrHost(settings.timeZone);
   const skipPluginsForPurpose =
     input.purpose === "compaction" || input.purpose === "memory-dreaming";
@@ -593,6 +596,9 @@ async function assembleHost(
     allowRules: input.allowRules,
     persistentRuleScope: persistentAllowRuleScope(input.project.ruleScopeId),
     approvalJudgeModel,
+    ...(configuredRunProgress === undefined
+      ? {}
+      : { runProgressModel: configuredRunProgress.ref }),
     ...(deps.onJudgeEvent
       ? {
           onJudgeEvent: (event: ApprovalJudgeEventPayload) =>

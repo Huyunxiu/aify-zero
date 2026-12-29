@@ -34,6 +34,7 @@ import {
   FileToolsExtension,
   JobsToolsExtension,
   QuestionnaireExtension,
+  RunProgressExtension,
   ShellToolsExtension,
   SubagentExtension,
   TimersToolsExtension,
@@ -170,6 +171,8 @@ export interface SessionHostConfig {
   persistentRuleScope?: PersistentAllowRuleScope;
   /** Optional model used by the Approval Judge under `auto`; defaults to the session model. */
   approvalJudgeModel?: ModelRef;
+  /** Optional lightweight model for Run Progress sidecar summaries; omitted uses 0-token local rules. */
+  runProgressModel?: ModelRef;
   /** Audit sink for Approval Judge decisions and token usage. */
   onJudgeEvent?: (event: ApprovalJudgeEventPayload) => Promise<void> | void;
   /** Host extensions registered after the built-in extensions. */
@@ -404,6 +407,13 @@ export async function createSessionAgent(
       );
       if (!isSubagent) {
         await agent.registerExtension(new TitleExtension());
+        await agent.registerExtension(
+          new RunProgressExtension(
+            options.runProgressModel === undefined
+              ? undefined
+              : { model: options.runProgressModel }
+          )
+        );
       }
       if (toolGroups.files) {
         await agent.registerExtension(new FileToolsExtension());

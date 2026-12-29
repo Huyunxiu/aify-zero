@@ -9,6 +9,7 @@ export * from "./jobs-tools";
 export * from "./plugin-hook";
 export * from "./plugin-view-context";
 export * from "./questionnaire";
+export * from "./run-progress";
 export * from "./shell-tools";
 export * from "./subagent";
 export * from "./timers-tools";

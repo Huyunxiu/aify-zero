@@ -14,6 +14,7 @@ import {
   models,
   pendingQuestionnaire,
   projects,
+  sampleRunProgress,
   selectedModel,
   skills,
 } from "../../.storybook/fixtures/session";
@@ -29,6 +30,8 @@ type SessionComposerStoryArgs = {
   attachments: number;
   /** Whether background work runs above the Composer. */
   hasBackgroundUnits: boolean;
+  /** Whether an active Run Progress bar is shown in the Background Dock. */
+  hasRunProgress: boolean;
   /** Whether the Bot's Model no longer resolves. */
   hasMissingModel: boolean;
   /** Whether the server holds items for the next run. */
@@ -87,6 +90,7 @@ const SessionComposerStory = ({
   hasMissingModel,
   hasPendingMessages,
   hasQuestionnaire,
+  hasRunProgress,
   isNarrow,
   projectLocked,
   status,
@@ -95,6 +99,14 @@ const SessionComposerStory = ({
 }: SessionComposerStoryArgs) => {
   const draft = useSeededDraft({ attachments, text });
   const generating = status === "submitted" || status === "streaming";
+  const activityValue = hasBackgroundUnits
+    ? backgroundActivity(
+        undefined,
+        hasRunProgress ? sampleRunProgress() : undefined
+      )
+    : hasRunProgress
+      ? { ...idleActivity(), runProgress: sampleRunProgress() }
+      : idleActivity();
 
   return (
     <div className="flex min-h-screen w-full flex-col justify-end">
@@ -105,9 +117,7 @@ const SessionComposerStory = ({
         )}
       >
         <div className="sticky bottom-0 z-1 w-full">
-          <BackgroundActivityProvider
-            value={hasBackgroundUnits ? backgroundActivity() : idleActivity()}
-          >
+          <BackgroundActivityProvider value={activityValue}>
             <SessionComposer
               {...actions}
               approvalPolicy="edit"
@@ -168,6 +178,7 @@ const meta = {
     hasMissingModel: false,
     hasPendingMessages: false,
     hasQuestionnaire: false,
+    hasRunProgress: false,
     isNarrow: false,
     projectLocked: false,
     status: "ready",
@@ -206,8 +217,18 @@ export const QueuedAndBackgroundWork: Story = {
   args: {
     hasBackgroundUnits: true,
     hasPendingMessages: true,
+    hasRunProgress: true,
     status: "streaming",
     text: "Steer the reply while the queue waits.",
+  },
+};
+
+/** Run Progress alone in the Background Dock above the Composer. */
+export const RunProgressOnly: Story = {
+  args: {
+    hasRunProgress: true,
+    status: "streaming",
+    text: "",
   },
 };
 

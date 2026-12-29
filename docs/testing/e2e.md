@@ -27,14 +27,15 @@ so these cases use no network, spend no money, and give the same result each tim
 vp run e2e
 ```
 
-The desktop update Storybook smoke test has its own command because it starts
-Storybook:
+The Storybook smoke tests have their own command because they start Storybook:
 
 ```bash
 vp run e2e:storybook
 ```
 
 It runs in CI after the other end-to-end cases. `vp run e2e` does not run it.
+It checks the desktop update states, the filter-bar interactions, and every
+story with a `play` function. A console or page error fails the run.
 
 The first run installs the browser. macOS and Windows ship the library set with it. Linux
 needs that set as separate packages, and installing them needs root:
@@ -187,9 +188,11 @@ Use these cases as a starting point for a change to one surface:
 | Wave 2 Artifacts: pins, context, AI, offline, fileViewers | `artifacts-wave2.e2e.ts`                                                             |
 | Session list and sidebar                                  | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`                                    |
 | Run Guard budgets, Continue, and subagent stop            | `run-guard.e2e.ts`                                                                   |
+| Run Progress bar in Background Dock (short/long/model)    | `run-progress.e2e.ts`                                                                |
 | Outbox notifications and hidden-page Read Mark            | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`                                              |
 | Bot delete (settings, sidebar, hidden Session)            | `bot-delete.e2e.ts`                                                                  |
 | Plugin detail and plugin pages                            | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
+| Storybook stories with a `play` function                  | `storybook-play-stories.e2e.ts`                                                      |
 
 ## What the cases do
 

@@ -9,11 +9,15 @@ the kernel ships no manual checklist tool in this phase.
 ## Rules
 
 - **Skip short runs**: the sidecar does not invoke a model for short turns (fewer than 4 steps).
-- **Throttled skeleton input**: on longer runs, the sidecar updates every 4 to 5 steps (or every
-  15 seconds) and once at turn settlement. It reads only the prior progress snapshot, the user
-  goal, and compact tool-action skeletons, never full conversation text or raw tool outputs.
-- **Zero-token fallback**: when no lightweight model is configured or the sidecar call fails,
-  the extension falls back to deterministic local rule extraction from tool names and targets.
+- **Throttled skeleton input**: on longer runs, the sidecar updates on new step or tool activity
+  using adaptive backoff (every 4 steps or 15 seconds through step 20, every 8 steps or 30 seconds
+  through step 60, and every 20 steps or 60 seconds after step 60, with a 10-second minimum model
+  cooldown) and settles once when the turn ends. It reads only the prior progress snapshot, the
+  user goal, and compact tool-action skeletons, never full conversation text or raw tool outputs.
+- **Zero-token fallback**: the extension reuses the configured **Memory Model**
+  (`settings.memoryModel`) as its optional lightweight sidecar model. When unset, when no client
+  subscribes to the session stream, or when the sidecar call fails, the extension falls back to
+  deterministic local rule extraction from tool names and targets.
 - **Extension lifecycle**: runs inside the process using `Capabilities.tasks`,
   `Capabilities.model`, and `api.stream.signal` to drive a collapsible progress bar in the
   **Background Dock**. It never edits the **System Prompt** (preserving ADR-0029 prefix cache)

@@ -15,7 +15,11 @@ import type {
 import type { HookEventName, HookOptions, HooksMap } from "../hooks-manager";
 import type { CallTargetResolver } from "../tools/execution";
 import type { ToolExposure } from "../types";
-import type { CapabilityToken, ToolEnvironment } from "./capabilities";
+import type {
+  CapabilityToken,
+  ExtensionSignalOptions,
+  ToolEnvironment,
+} from "./capabilities";
 
 export interface ExtensionAgentInfo {
   name: string;
@@ -97,7 +101,13 @@ export interface ExtensionStepHandle {
 
 /** Controlled stream facade bound to the registering extension's `pluginId`. */
 export interface ExtensionStreamAPI {
-  signal(kind: string, payload: JSONValue): void;
+  signal(
+    kind: string,
+    payload: JSONValue,
+    options?: ExtensionSignalOptions
+  ): void;
+  /** Whether at least one live stream subscriber currently watches this session. */
+  hasSubscribers?(): boolean;
   openPart(input: {
     turnId: string;
     stepId: string;
