@@ -9,7 +9,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 
-import { SessionStatisticsPanel } from "../src/blocks/session-statistics";
+import { SessionStatisticsPanel } from "../src/blocks/session/session-statistics";
 import { i18n } from "../src/i18n";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

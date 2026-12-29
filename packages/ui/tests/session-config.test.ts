@@ -7,13 +7,13 @@ import type { ModelOption } from "../src/lib/models";
 import {
   initialSessionConfig,
   reduceSessionConfig,
-} from "../src/lib/session-config";
+} from "../src/lib/session/session-config";
 import type {
   SessionConfigBot,
   SessionConfigObservation,
   SessionConfigSession,
   SessionConfigState,
-} from "../src/lib/session-config";
+} from "../src/lib/session/session-config";
 
 const ref = (modelId: string, providerId = "provider"): ModelRef => ({
   modelId,

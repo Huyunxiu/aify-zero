@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { validateSessionSearch } from "@workspace/ui/lib/session-search";
+import { validateSessionSearch } from "@workspace/ui/lib/session/session-search";
 
 /**
  * The address of one session. The session itself is rendered by the shell, so

@@ -25,9 +25,9 @@ import { Terminal, useTerminal } from "@wterm/react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { readAccessToken } from "../../lib/access-token";
-import { resolveTerminalUrl } from "../../lib/terminal-socket";
-import { TerminalTransport } from "../../lib/terminal-transport";
+import { readAccessToken } from "../../lib/transport/access-token";
+import { resolveTerminalUrl } from "./terminal-socket";
+import { TerminalTransport } from "./terminal-transport";
 
 import "@wterm/dom/css";
 

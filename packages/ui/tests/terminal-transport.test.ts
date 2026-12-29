@@ -9,7 +9,7 @@
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { TerminalTransport } from "../src/lib/terminal-transport";
+import { TerminalTransport } from "../src/blocks/session-panel/terminal-transport";
 
 type Listener = (event: unknown) => void;
 

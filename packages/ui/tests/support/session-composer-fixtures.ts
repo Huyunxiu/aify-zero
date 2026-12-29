@@ -6,14 +6,14 @@ import type {
 } from "@workspace/agent-client";
 import { ModelEffort } from "@workspace/shared/constants";
 
+import type { QuestionnairePart } from "../../src/blocks/approval/questionnaire";
 import type { BackgroundActivityValue } from "../../src/blocks/background-activity/context";
 import type { AgentCommand, AgentSkill } from "../../src/blocks/composer";
-import type { QuestionnairePart } from "../../src/blocks/questionnaire";
+import type { ModelOption } from "../../src/lib/models";
 import {
   backgroundActivityCounts,
   groupBackgroundActivitiesByKind,
-} from "../../src/lib/background-activity";
-import type { ModelOption } from "../../src/lib/models";
+} from "../../src/lib/session/background-activity";
 
 export const noop = (): void => {
   // A fixture reports no action.

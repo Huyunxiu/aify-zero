@@ -3,8 +3,8 @@ import { describe, expect, test, vi } from "vitest";
 import type {
   ComposerDraftPorts,
   ComposerQuestion,
-} from "../src/lib/composer-draft";
-import { createComposerDraft } from "../src/lib/composer-draft";
+} from "../src/blocks/composer/composer-draft";
+import { createComposerDraft } from "../src/blocks/composer/composer-draft";
 
 const png = (name = "shot.png", bytes = [1, 2, 3]) =>
   new File([new Uint8Array(bytes)], name, { type: "image/png" });

@@ -5,9 +5,12 @@ import type {
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
-import { formatTokens } from "../src/blocks/compaction-message";
 import { compactionSummary } from "../src/blocks/steps/compaction";
-import { getPartDurationMs, getPartStatus } from "../src/blocks/tool-step";
+import { formatTokens } from "../src/blocks/transcript/compaction-message";
+import {
+  getPartDurationMs,
+  getPartStatus,
+} from "../src/blocks/transcript/tool-step";
 
 const part: AgentCompactionPart = {
   type: "compaction",

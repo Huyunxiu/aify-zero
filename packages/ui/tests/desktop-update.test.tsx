@@ -8,8 +8,8 @@ import type {
 import { changeLanguage } from "i18next";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { SidebarUpdateItem } from "../src/blocks/nav-bottom";
 import { UpdateSettings } from "../src/blocks/settings/update-settings";
+import { SidebarUpdateItem } from "../src/blocks/sidebar/nav-bottom";
 import { SidebarProvider } from "../src/components/sidebar";
 import {
   formatBytes,

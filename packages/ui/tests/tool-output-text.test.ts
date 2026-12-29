@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { toolOutputText } from "../src/lib/tool-output-text.js";
+import { toolOutputText } from "../src/blocks/transcript/tool-output-text.js";
 
 describe(toolOutputText, () => {
   test("shows a text result as it is", () => {

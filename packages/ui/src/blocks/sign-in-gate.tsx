@@ -9,7 +9,7 @@ import {
   stripAccessTokenFromUrl,
   stripSignInTicketFromUrl,
   storeAccessToken,
-} from "@workspace/ui/lib/access-token";
+} from "@workspace/ui/lib/transport/access-token";
 import type { ReactNode, SyntheticEvent } from "react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

@@ -22,7 +22,7 @@ import { fileNameOf } from "@workspace/ui/lib/workspace-path";
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 
-import type { SubagentIdentity } from "../../lib/subagent-call";
+import type { SubagentIdentity } from "../../lib/session/subagent-call";
 import { DeliverableKindIcon } from "../preview/deliverable-kind-icon";
 import type { OpenablePanelView, PanelTab, SessionPanelView } from "./tabs";
 

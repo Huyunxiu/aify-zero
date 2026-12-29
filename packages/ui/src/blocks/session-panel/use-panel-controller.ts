@@ -14,7 +14,7 @@ import {
   useSideAddress,
   useSubagentAddress,
 } from "../../hooks/use-selection-address";
-import type { FileOpenTarget } from "../markdown-link";
+import type { FileOpenTarget } from "../transcript/markdown-link";
 import type {
   DeliverableRequest,
   DeliverableTabState,

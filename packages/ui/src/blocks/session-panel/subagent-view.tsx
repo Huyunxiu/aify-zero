@@ -17,9 +17,9 @@ import { useTranslation } from "react-i18next";
 
 import { toast } from "../../components/toast";
 import { useAgentSession } from "../../hooks/use-agent-session";
-import { orpcReadOnlySessionTransport } from "../../lib/session-orpc-transport";
+import { orpcReadOnlySessionTransport } from "../../lib/transport/session-orpc-transport";
 import { useOptionalBackgroundActivity } from "../background-activity/context";
-import type { ToolApprovalAnswer } from "../chain-of-turn";
+import type { ToolApprovalAnswer } from "../transcript/chain-of-turn";
 import { Transcript } from "../transcript/transcript";
 import type { TranscriptEmpty } from "../transcript/transcript";
 

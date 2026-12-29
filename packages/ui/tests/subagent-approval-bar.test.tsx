@@ -5,7 +5,7 @@ import type {
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import { formatApprovalToolName } from "../src/blocks/approval-card";
+import { formatApprovalToolName } from "../src/blocks/approval/approval-card";
 import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
 import type { BackgroundActivityValue } from "../src/blocks/background-activity/context";
 import { SubagentApprovalBar } from "../src/blocks/background-activity/subagent-approval-bar";

@@ -3,12 +3,12 @@ import type { AllowRule } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-import { AllowRulesList } from "../src/blocks/allow-rules-list";
-import { ApprovalPolicySelect } from "../src/blocks/approval-policy-select";
+import { AllowRulesList } from "../src/blocks/approval/allow-rules-list";
+import { ApprovalPolicySelect } from "../src/blocks/approval/approval-policy-select";
 import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
-import { SessionComposer } from "../src/blocks/session-composer";
+import { createComposerDraft } from "../src/blocks/composer/composer-draft";
 import "../src/i18n";
-import { createComposerDraft } from "../src/lib/composer-draft";
+import { SessionComposer } from "../src/blocks/composer/session-composer";
 import {
   commands,
   emptyActivity,

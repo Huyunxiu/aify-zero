@@ -13,21 +13,21 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { useConversationSession } from "../src/hooks/use-agent-session";
 import { useReadMark } from "../src/hooks/use-read-mark";
-import type * as OrpcModule from "../src/lib/orpc";
-import { createSessionClient } from "../src/lib/session-client";
+import { createSessionClient } from "../src/lib/session/session-client";
 import type {
   InboxTransport,
   SessionClient,
   SessionTransport,
   SessionWriteTransport,
-} from "../src/lib/session-client";
+} from "../src/lib/session/session-client";
+import type * as OrpcModule from "../src/lib/transport/orpc";
 
 const mocks = vi.hoisted(() => ({
   markSessionRead: vi.fn<(input: { sessionId: string }) => Promise<unknown>>(),
 }));
 
 vi.mock(
-  import("../src/lib/orpc"),
+  import("../src/lib/transport/orpc"),
   () =>
     ({
       client: {

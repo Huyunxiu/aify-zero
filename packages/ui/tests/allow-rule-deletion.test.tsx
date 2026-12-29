@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
 import { BotAllowRulesSection } from "../src/blocks/bots/bot-runtime-section";
-import { ProjectAllowRulesField } from "../src/blocks/project-dialog";
+import { ProjectAllowRulesField } from "../src/blocks/projects/project-dialog";
 import "../src/i18n";
 
 const savedRules: AllowRule[] = [

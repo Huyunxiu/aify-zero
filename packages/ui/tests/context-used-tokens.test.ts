@@ -11,7 +11,7 @@ import { unrecordedRequestOf } from "@workspace/agent-client";
 import type { LanguageModelUsage } from "ai";
 import { describe, expect, test } from "vitest";
 
-import { contextUsedTokens } from "../src/lib/context-used-tokens";
+import { contextUsedTokens } from "../src/blocks/metrics/context-used-tokens";
 
 const usage = (totalTokens: number): LanguageModelUsage => ({
   inputTokenDetails: {

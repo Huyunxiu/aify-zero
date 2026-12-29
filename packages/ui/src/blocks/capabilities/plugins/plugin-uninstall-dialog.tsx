@@ -13,7 +13,7 @@ import {
 } from "@workspace/ui/components/dialog";
 import { toast } from "@workspace/ui/components/toast";
 import { Trash2Icon, TriangleAlertIcon } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 

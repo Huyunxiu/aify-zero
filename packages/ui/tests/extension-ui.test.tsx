@@ -7,17 +7,17 @@ import { unrecordedRequestOf } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { ApprovalCard } from "../src/blocks/approval-card";
-import { AssistantMessage } from "../src/blocks/assistant-message";
+import { ApprovalCard } from "../src/blocks/approval/approval-card";
 import { registerExtensionPartView } from "../src/blocks/steps/extension";
 import { StepView } from "../src/blocks/steps/registry";
 import type { StepPart } from "../src/blocks/steps/types";
-import { UserMessage } from "../src/blocks/user-message";
+import { AssistantMessage } from "../src/blocks/transcript/assistant-message";
+import { UserMessage } from "../src/blocks/transcript/user-message";
 import { useAgentSession } from "../src/hooks/use-agent-session";
 import type { UseAgentSessionResponse } from "../src/hooks/use-agent-session";
 import { i18n } from "../src/i18n";
-import { createSessionClient } from "../src/lib/session-client";
-import type { SessionTransport } from "../src/lib/session-client";
+import { createSessionClient } from "../src/lib/session/session-client";
+import type { SessionTransport } from "../src/lib/session/session-client";
 
 const flush = () =>
   new Promise<void>((resolve) => {

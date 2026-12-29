@@ -9,7 +9,10 @@ import type { LanguageModelUsage } from "ai";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { TurnUsagePanel, TurnUsagePopover } from "../src/blocks/turn-usage";
+import {
+  TurnUsagePanel,
+  TurnUsagePopover,
+} from "../src/blocks/metrics/turn-usage";
 import { i18n } from "../src/i18n";
 
 const usage = (input: number, output: number): LanguageModelUsage => ({

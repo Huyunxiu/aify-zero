@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   SessionStatistics,
   SessionStatisticsPanel,
-} from "../src/blocks/session-statistics";
+} from "../src/blocks/session/session-statistics";
 import { i18n } from "../src/i18n";
 
 const usage = {

@@ -15,7 +15,7 @@ import {
   isActiveJobStatus,
   isActiveSubagentStatus,
   listActiveActivities,
-} from "../src/lib/background-activity";
+} from "../src/lib/session/background-activity";
 
 const job = (
   overrides: Partial<BackgroundJobItem> = {}

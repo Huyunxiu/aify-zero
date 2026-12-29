@@ -35,7 +35,7 @@ import type {
   PluginViewTrust,
 } from "@workspace/shared/plugin";
 import { Button } from "@workspace/ui/components/button";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";

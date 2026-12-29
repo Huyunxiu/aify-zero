@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import type { DeliverableRevision } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { toast } from "@workspace/ui/components/toast";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

@@ -2,15 +2,15 @@ import { describe, expect, test, vi } from "vitest";
 
 import { everyStepParts, stepChainTurn } from "../.storybook/fixtures/turn";
 import type { ApprovalCase } from "../.storybook/fixtures/turn";
-import { AssistantMessage } from "../src/blocks/assistant-message";
-import type { ToolApprovalAnswer } from "../src/blocks/chain-of-turn";
-import "../src/i18n";
 import {
   silentStepTypes,
   stepViews,
   StepView,
 } from "../src/blocks/steps/registry";
-import { getPartStatus } from "../src/blocks/tool-step";
+import { AssistantMessage } from "../src/blocks/transcript/assistant-message";
+import "../src/i18n";
+import type { ToolApprovalAnswer } from "../src/blocks/transcript/chain-of-turn";
+import { getPartStatus } from "../src/blocks/transcript/tool-step";
 import { renderWithOpener } from "./support/subagent-opener";
 
 /** A step draws its approval strip only when someone can answer it. */

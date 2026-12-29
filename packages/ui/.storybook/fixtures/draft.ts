@@ -1,8 +1,8 @@
 import { useEffect, useMemo } from "react";
 
+import type { ComposerDraft } from "../../src/blocks/composer/composer-draft";
+import { createComposerDraft } from "../../src/blocks/composer/composer-draft";
 import { browserDraftPorts } from "../../src/blocks/composer/ports";
-import type { ComposerDraft } from "../../src/lib/composer-draft";
-import { createComposerDraft } from "../../src/lib/composer-draft";
 
 /** What a story seeds into the Draft before the reader touches it. */
 export type DraftSeed = {

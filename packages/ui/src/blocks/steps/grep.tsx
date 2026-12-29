@@ -1,7 +1,7 @@
 import { SearchIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
-import { ToolPanels } from "../tool-panels";
+import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";

@@ -10,7 +10,7 @@
 import type { DeliverableKind } from "@workspace/agent-client";
 import type { PluginViewCsp, PluginViewTrust } from "@workspace/shared/plugin";
 
-import type { FileOpenTarget } from "../markdown-link";
+import type { FileOpenTarget } from "../transcript/markdown-link";
 
 /** The views the panel can show. */
 export type SessionPanelView =

@@ -6,7 +6,7 @@ import {
   ContextBreakdownBody,
   ContextOccupancy,
   ContextOccupancyPanel,
-} from "../src/blocks/token-context";
+} from "../src/blocks/metrics/token-context";
 import { i18n } from "../src/i18n";
 
 const text = (html: string): string => html.replaceAll(/<[^>]*>/gu, "");

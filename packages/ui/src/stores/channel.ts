@@ -2,8 +2,8 @@ import { logger } from "@workspace/shared/logger";
 import type { ChannelMessage } from "@workspace/shared/ws-protocol";
 import { create } from "zustand";
 
-import { openChannel } from "../lib/channel";
-import type { Channel } from "../lib/channel";
+import { openChannel } from "../lib/transport/channel";
+import type { Channel } from "../lib/transport/channel";
 
 /** 通道当前是否连得上。partysocket 会在断开后自己重连，所以这是瞬时状态。 */
 export type ChannelStatus = "open" | "closed";

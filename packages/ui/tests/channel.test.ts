@@ -2,10 +2,10 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { storeAccessToken } from "../src/lib/access-token";
 import { invalidateBots, subscribeBotsChanged } from "../src/lib/bots-changed";
-import { openChannel } from "../src/lib/channel";
-import type { Channel } from "../src/lib/channel";
+import { storeAccessToken } from "../src/lib/transport/access-token";
+import { openChannel } from "../src/lib/transport/channel";
+import type { Channel } from "../src/lib/transport/channel";
 import { useChannelStore } from "../src/stores/channel";
 import { installStorage, memoryStorage } from "./support/memory-storage";
 

@@ -1,5 +1,5 @@
 import type { BotDetail } from "@workspace/agent-client";
-import type { client } from "@workspace/ui/lib/orpc";
+import type { client } from "@workspace/ui/lib/transport/orpc";
 
 export type BotUpdateInput = Omit<
   Parameters<typeof client.bot.update>[0],

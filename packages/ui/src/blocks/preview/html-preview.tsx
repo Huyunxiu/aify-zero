@@ -1,5 +1,5 @@
 import { isAppUrl, sandboxOriginFor } from "@workspace/shared/app-url";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

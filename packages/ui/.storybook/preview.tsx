@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useLayoutEffect } from "react";
 
 import { LangProvider, useLang } from "../src/blocks/lang-provider";
-import { SubagentOpenerProvider } from "../src/blocks/subagent-open";
+import { SubagentOpenerProvider } from "../src/blocks/session/subagent-open";
 import { ThemeProvider, useTheme } from "../src/blocks/theme-provider";
 import { Toaster } from "../src/components/toast";
 import type { Lang } from "../src/i18n";

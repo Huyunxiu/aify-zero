@@ -16,11 +16,11 @@ import {
 import { toast } from "@workspace/ui/components/toast";
 import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
-import { client } from "@workspace/ui/lib/orpc";
 import {
   formatBudgetK,
   parseBudgetK,
 } from "@workspace/ui/lib/run-guard-budget";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 

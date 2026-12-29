@@ -10,14 +10,14 @@ import type { ChatStatus } from "ai";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 
-import type { ComposerDraftFile } from "../../lib/composer-draft";
 import {
   Attachment,
   AttachmentPreview,
   AttachmentRemove,
   Attachments,
-} from "../attachments";
+} from "./attachments";
 import { useComposerRuntime, useComposerState } from "./composer";
+import type { ComposerDraftFile } from "./composer-draft";
 
 type ComposerAttachmentItemProps = {
   attachment: ComposerDraftFile;

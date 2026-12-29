@@ -12,8 +12,8 @@ import {
   extractSurfacedSubagents,
   shouldLoadStepsOnExpand,
   splitAssistantSteps,
-} from "../src/blocks/assistant-entries";
-import type { TurnStepsState } from "../src/lib/session-client";
+} from "../src/blocks/transcript/assistant-entries";
+import type { TurnStepsState } from "../src/lib/session/session-client";
 
 const textPart = (text: string, createdAt = 1) => ({
   type: "text" as const,

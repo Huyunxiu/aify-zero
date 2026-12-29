@@ -18,8 +18,8 @@ import { PlusIcon, Trash2Icon } from "@workspace/ui/icons";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AllowRulesList } from "../allow-rules-list";
-import { ApprovalPolicySelect } from "../approval-policy-select";
+import { AllowRulesList } from "../approval/allow-rules-list";
+import { ApprovalPolicySelect } from "../approval/approval-policy-select";
 import {
   SettingGroup,
   SettingGroupHeader,

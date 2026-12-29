@@ -1,9 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-import { BotAvatar, GeneratedBotAvatar } from "../src/blocks/bot-avatar";
-import { AssistantAvatar, UserAvatar } from "../src/blocks/message-avatar";
-import { botFaceFor } from "../src/lib/bot-avatar-face";
+import { BotAvatar, GeneratedBotAvatar } from "../src/blocks/bots/bot-avatar";
+import { botFaceFor } from "../src/blocks/bots/bot-avatar-face";
+import {
+  AssistantAvatar,
+  UserAvatar,
+} from "../src/blocks/transcript/message-avatar";
 
 const { assetUrl } = vi.hoisted(() => ({
   assetUrl: vi.fn<

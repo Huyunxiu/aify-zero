@@ -17,9 +17,9 @@ import { createRoot } from "react-dom/client";
 import "@workspace/ui/styles/globals.css";
 import { subscribeWorkspaceTrustNotices } from "./blocks/capabilities/plugins/workspace-trust-dialog";
 import { subscribeBotsChanged } from "./lib/bots-changed";
-import { subscribeDeliverablesChanged } from "./lib/deliverables-changed";
 import { isDesktopShell } from "./lib/desktop";
-import { queryClient } from "./lib/orpc";
+import { subscribeDeliverablesChanged } from "./lib/session/deliverables-changed";
+import { queryClient } from "./lib/transport/orpc";
 import { routeTree } from "./routeTree.gen";
 import { useChannelStore } from "./stores/channel";
 

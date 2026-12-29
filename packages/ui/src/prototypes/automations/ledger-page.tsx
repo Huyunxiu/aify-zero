@@ -1,5 +1,5 @@
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
+import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
 import { RelativeTime } from "@workspace/ui/blocks/relative-time";
 import { Button } from "@workspace/ui/components/button";
 import {

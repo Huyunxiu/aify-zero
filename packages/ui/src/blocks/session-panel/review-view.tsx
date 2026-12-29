@@ -20,6 +20,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
+import { useContentVersion } from "@workspace/ui/blocks/session-panel/use-content-version";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
 import { HoverScrollText } from "@workspace/ui/components/hover-scroll-text";
@@ -38,8 +39,7 @@ import {
   RefreshCwIcon,
   Settings2Icon,
 } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
-import { useContentVersion } from "@workspace/ui/lib/use-content-version";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { isDirectoryPath } from "@workspace/ui/lib/workspace-path";
 import * as React from "react";
 import { useTranslation } from "react-i18next";

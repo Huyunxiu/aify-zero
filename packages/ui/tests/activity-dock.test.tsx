@@ -14,7 +14,7 @@ import {
 import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
 import type { BackgroundActivityValue } from "../src/blocks/background-activity/context";
 import "../src/i18n";
-import { groupBackgroundActivitiesByKind } from "../src/lib/background-activity";
+import { groupBackgroundActivitiesByKind } from "../src/lib/session/background-activity";
 import { rowControls, subagentItem } from "./support/activity-row";
 import { delegatedBot } from "./support/delegated-bot";
 import { emptyJobOutput } from "./support/session-composer-fixtures";

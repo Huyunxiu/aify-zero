@@ -4,7 +4,7 @@ import {
   readSideSessionId,
   readSubagentId,
   validateSessionSearch,
-} from "../src/lib/session-search";
+} from "../src/lib/session/session-search";
 
 describe("session search", () => {
   test("reads the subagent the panel is showing", () => {

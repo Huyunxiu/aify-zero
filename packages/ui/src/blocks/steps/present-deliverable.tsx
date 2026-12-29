@@ -2,7 +2,7 @@ import { LayersIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../i18n";
-import { ToolPanels } from "../tool-panels";
+import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { finishedOutput, pendingSummary } from "./summary";
 import type { StepPartOf } from "./types";

@@ -19,7 +19,7 @@ import { describe, expect, test } from "vitest";
 import {
   buildSessionOutline,
   formatOutlineTime,
-} from "../src/lib/session-outline.js";
+} from "../src/lib/session/session-outline.js";
 
 const textPart = (text: string): AgentUserPart => ({
   type: "text",

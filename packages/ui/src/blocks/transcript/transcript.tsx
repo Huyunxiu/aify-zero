@@ -37,17 +37,17 @@ import {
 } from "../../components/message-scroller";
 import { Spinner } from "../../components/spinner";
 import ProximitySidebar from "../../components/ui/proximity-sidebar";
-import type { TurnStepsState } from "../../lib/session-client";
-import type { SessionOutlineSection } from "../../lib/session-outline";
+import type { TurnStepsState } from "../../lib/session/session-client";
+import type { SessionOutlineSection } from "../../lib/session/session-outline";
 import { cn } from "../../lib/utils";
-import { AssistantMessage } from "../assistant-message";
-import type { ToolApprovalAnswer } from "../chain-of-turn";
-import { CompactionMessage } from "../compaction-message";
-import { Message, MessageContent, MessageResponse } from "../message";
-import type { BotIdentity } from "../message-avatar";
-import type { QuestionnairePlacement } from "../questionnaire";
-import { SESSION_COLUMN } from "../session-column";
-import { UserMessage } from "../user-message";
+import type { QuestionnairePlacement } from "../approval/questionnaire";
+import { SESSION_COLUMN } from "../session/session-column";
+import { AssistantMessage } from "./assistant-message";
+import type { ToolApprovalAnswer } from "./chain-of-turn";
+import { CompactionMessage } from "./compaction-message";
+import { Message, MessageContent, MessageResponse } from "./message";
+import type { BotIdentity } from "./message-avatar";
+import { UserMessage } from "./user-message";
 
 /** The outline beside the record: the anchors, and the sections between them. */
 export type TranscriptOutline = {

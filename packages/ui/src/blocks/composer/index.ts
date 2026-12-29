@@ -1,4 +1,4 @@
-export type { ComposerQuestion } from "../../lib/composer-draft";
+export type { ComposerQuestion } from "./composer-draft";
 export { ComposerButton } from "./button";
 export {
   Composer,

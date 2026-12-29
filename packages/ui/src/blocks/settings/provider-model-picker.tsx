@@ -1,11 +1,11 @@
 import { ModelLogo } from "@workspace/ui/blocks/model-logo";
+import { formatContext } from "@workspace/ui/blocks/settings/context-window";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import { Input } from "@workspace/ui/components/input";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { PlusIcon, RefreshCw, X } from "@workspace/ui/icons";
-import { formatContext } from "@workspace/ui/lib/context-window";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";

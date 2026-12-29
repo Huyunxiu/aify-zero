@@ -9,7 +9,7 @@ import {
   approvalReply,
   approvalRows,
   rowForDigit,
-} from "../src/blocks/approval-card";
+} from "../src/blocks/approval/approval-card";
 import { i18n } from "../src/i18n";
 
 const commandDescriptor = (

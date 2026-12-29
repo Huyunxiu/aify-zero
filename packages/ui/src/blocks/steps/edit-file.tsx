@@ -2,7 +2,7 @@ import { FilePenIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { fileNameOfInput } from "../../lib/workspace-path";
-import { ToolPanels, RenderedSection } from "../tool-panels";
+import { ToolPanels, RenderedSection } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";

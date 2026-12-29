@@ -3,13 +3,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WORKSPACE_TRUST_NOTICE_MESSAGE_TYPE } from "@workspace/shared/ws-protocol";
 import type * as ToastModule from "@workspace/ui/components/toast";
-import type * as OrpcModule from "@workspace/ui/lib/orpc";
+import type * as OrpcModule from "@workspace/ui/lib/transport/orpc";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { extractPendingApprovals } from "../src/blocks/assistant-entries";
-import { AssistantMessage } from "../src/blocks/assistant-message";
 import {
   extractPluginHookGuardFailure,
   PluginGuardEscapeBanner,
@@ -20,6 +18,8 @@ import {
   WorkspaceTrustBanner,
   WorkspaceTrustDialog,
 } from "../src/blocks/capabilities/plugins/workspace-trust-dialog";
+import { extractPendingApprovals } from "../src/blocks/transcript/assistant-entries";
+import { AssistantMessage } from "../src/blocks/transcript/assistant-message";
 import { useChannelStore } from "../src/stores/channel";
 import "../src/i18n";
 
@@ -43,7 +43,7 @@ vi.mock(
 );
 
 vi.mock(
-  import("@workspace/ui/lib/orpc"),
+  import("@workspace/ui/lib/transport/orpc"),
   () =>
     ({
       client: {

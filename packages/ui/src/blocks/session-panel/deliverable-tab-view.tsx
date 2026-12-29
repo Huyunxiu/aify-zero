@@ -9,8 +9,8 @@ import {
   RotateCcwIcon,
   Trash2Icon,
 } from "@workspace/ui/icons";
-import { invalidateDeliverables } from "@workspace/ui/lib/deliverables-changed";
-import { client } from "@workspace/ui/lib/orpc";
+import { invalidateDeliverables } from "@workspace/ui/lib/session/deliverables-changed";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useTranslation } from "react-i18next";
 
 import { DeliverableDetailTab } from "../preview/deliverable-detail";

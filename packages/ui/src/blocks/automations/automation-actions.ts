@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { AUTOMATION_QUERY_KEYS } from "../../lib/automation-queries";
+import { AUTOMATION_QUERY_KEYS } from "./automation-queries";
 
 /**
  * What `Run now` says, keyed by the answer it brings back.

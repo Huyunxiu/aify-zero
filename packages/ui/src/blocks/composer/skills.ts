@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { client } from "../../lib/orpc";
+import { client } from "../../lib/transport/orpc";
 import type { AgentSkill } from "./editor";
 
 /**

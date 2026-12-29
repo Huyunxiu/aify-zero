@@ -5,20 +5,20 @@ import type {
 import { ArrowUpRightIcon, BotIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
+import { subagentSessionIdOf } from "../../lib/session/subagent-call";
+import { cn } from "../../lib/utils";
+import { BotAvatar } from "../bots/bot-avatar";
+import { SessionStatus } from "../session/session-status";
+import { useSubagentOpener } from "../session/subagent-open";
 import {
   AgentStepButton,
   AgentStepDescription,
   AgentStepIcon,
   AgentStepRow,
   AgentStepTitle,
-} from "../../blocks/chain-of-turn";
-import type { AgentStepStatus } from "../../blocks/chain-of-turn";
-import { subagentSessionIdOf } from "../../lib/subagent-call";
-import { cn } from "../../lib/utils";
-import { BotAvatar } from "../bot-avatar";
-import { SessionStatus } from "../session-status";
-import { useSubagentOpener } from "../subagent-open";
-import { ToolPanels } from "../tool-panels";
+} from "../transcript/chain-of-turn";
+import type { AgentStepStatus } from "../transcript/chain-of-turn";
+import { ToolPanels } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";

@@ -10,7 +10,7 @@ import {
   ShieldOffIcon,
   TriangleAlertIcon,
 } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useTranslation } from "react-i18next";
 
 import { invalidatePluginQueries } from "./plugin-queries";

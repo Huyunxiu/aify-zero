@@ -1,8 +1,11 @@
 import { ListChecksIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
-import { QuestionnaireCard, QuestionnaireSummary } from "../questionnaire";
-import { ToolPartError } from "../tool-panels";
+import {
+  QuestionnaireCard,
+  QuestionnaireSummary,
+} from "../approval/questionnaire";
+import { ToolPartError } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { finishedOutput } from "./summary";
 import type { StepPartOf } from "./types";

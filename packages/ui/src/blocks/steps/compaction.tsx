@@ -1,7 +1,7 @@
 import { Minimize2Icon } from "@workspace/ui/icons";
 
-import { formatTokens } from "../compaction-message";
-import { RenderedSection } from "../tool-panels";
+import { formatTokens } from "../transcript/compaction-message";
+import { RenderedSection } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import type { StepPartOf } from "./types";

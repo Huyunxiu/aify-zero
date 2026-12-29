@@ -1,6 +1,6 @@
 import { AUTOMATION_PROMPT_MAX_LENGTH } from "@workspace/agent-client";
 
-import { unavailablePromptSkills } from "../prompt-tag";
+import { unavailablePromptSkills } from "../composer/prompt-tag";
 
 export type AutomationPromptIssue =
   | { readonly length: number; readonly max: number; readonly type: "tooLong" }

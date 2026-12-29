@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { PluginDiagnosticItem } from "@workspace/shared/plugin";
 import { pluginMcpServerId } from "@workspace/shared/plugin";
-import type { client } from "@workspace/ui/lib/orpc";
+import type { client } from "@workspace/ui/lib/transport/orpc";
 
 import type { PluginHealthState } from "./plugin-badges";
 

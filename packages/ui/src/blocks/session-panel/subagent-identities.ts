@@ -11,9 +11,9 @@
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import * as React from "react";
 
-import type { SessionClient } from "../../lib/session-client";
-import { findSubagentIdentity } from "../../lib/subagent-call";
-import type { SubagentIdentity } from "../../lib/subagent-call";
+import type { SessionClient } from "../../lib/session/session-client";
+import { findSubagentIdentity } from "../../lib/session/subagent-call";
+import type { SubagentIdentity } from "../../lib/session/subagent-call";
 import type { PanelTab } from "./tabs";
 
 const NO_IDENTITIES: ReadonlyMap<string, SubagentIdentity> = new Map();

@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   contextBreakdownQueryKey,
   contextBreakdownQueryOptions,
-} from "../src/lib/context-breakdown-query";
+} from "../src/blocks/metrics/context-breakdown-query";
 
 const recordingFetch = (fetches: string[], revisionKey: string) => () => {
   fetches.push(revisionKey);

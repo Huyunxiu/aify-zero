@@ -1,4 +1,4 @@
-import { MessageResponse } from "../message";
+import { MessageResponse } from "../transcript/message";
 
 /**
  * The copy controls every Markdown body inside a step shares.

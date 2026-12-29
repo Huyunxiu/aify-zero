@@ -7,11 +7,10 @@ import * as React from "react";
 import { assertNever } from "../lib/assert-never";
 import type { ModelOption } from "../lib/models";
 import { parseModelRef } from "../lib/models";
-import { client, queryClient } from "../lib/orpc";
 import {
   initialSessionConfig,
   reduceSessionConfig,
-} from "../lib/session-config";
+} from "../lib/session/session-config";
 import type {
   SessionConfigBot,
   SessionConfigEffect,
@@ -19,7 +18,8 @@ import type {
   SessionConfigObservation,
   SessionConfigSession,
   SessionConfigState,
-} from "../lib/session-config";
+} from "../lib/session/session-config";
+import { client, queryClient } from "../lib/transport/orpc";
 
 export type UseSessionConfigOptions = {
   bot: SessionConfigBot | null | undefined;

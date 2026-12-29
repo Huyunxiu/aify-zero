@@ -13,7 +13,7 @@ import {
 import { Input } from "@workspace/ui/components/input";
 import { toast } from "@workspace/ui/components/toast";
 import { ArrowUpRightIcon, TriangleAlertIcon } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 

@@ -21,15 +21,15 @@ import {
   TabsContent,
 } from "@workspace/ui/components/tabs";
 import { PanelRightIcon, PlusIcon } from "@workspace/ui/icons";
-import { client as orpcClient } from "@workspace/ui/lib/orpc";
+import { client as orpcClient } from "@workspace/ui/lib/transport/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import type { SessionClient } from "../../lib/session-client";
-import type { SubagentIdentity } from "../../lib/subagent-call";
+import type { SessionClient } from "../../lib/session/session-client";
+import type { SubagentIdentity } from "../../lib/session/subagent-call";
 import { ActivityView } from "../background-activity/activity-view";
 import { PluginViewFrame } from "../plugin-view/plugin-view-frame";
-import { SubagentOpenerProvider } from "../subagent-open";
+import { SubagentOpenerProvider } from "../session/subagent-open";
 import { DeliverableTabView } from "./deliverable-tab-view";
 import { FilesView } from "./files-view";
 import { NewTabView } from "./new-tab-view";

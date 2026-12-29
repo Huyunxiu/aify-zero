@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ASSET_IMAGE_TYPES } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
-import { BotDeleteDialog } from "@workspace/ui/blocks/bot-delete-dialog";
-import type { DeletableBot } from "@workspace/ui/blocks/bot-delete-dialog";
+import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
+import { BotDeleteDialog } from "@workspace/ui/blocks/bots/bot-delete-dialog";
+import type { DeletableBot } from "@workspace/ui/blocks/bots/bot-delete-dialog";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { CopyButton } from "@workspace/ui/components/copy-button";
@@ -17,10 +17,10 @@ import {
 } from "@workspace/ui/components/select";
 import { toast } from "@workspace/ui/components/toast";
 import { FolderOpenIcon, Trash2Icon } from "@workspace/ui/icons";
-import { accessTokenHeaders } from "@workspace/ui/lib/access-token";
 import { assetEndpoint, assetUrl } from "@workspace/ui/lib/asset-url";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
+import { accessTokenHeaders } from "@workspace/ui/lib/transport/access-token";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 

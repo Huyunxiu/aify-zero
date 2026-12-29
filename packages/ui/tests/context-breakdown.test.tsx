@@ -8,7 +8,7 @@ import {
   ContextCompositionGrid,
   itemLabel,
   presentCategories,
-} from "../src/blocks/context-breakdown";
+} from "../src/blocks/metrics/context-breakdown";
 import { i18n } from "../src/i18n";
 
 /** A breakdown with every category and the row kinds a real request makes. */

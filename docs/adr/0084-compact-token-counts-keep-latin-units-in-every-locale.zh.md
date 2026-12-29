@@ -5,7 +5,7 @@
 
 ## 所有语言共用一个格式化函数
 
-`formatCompactTokenCount`（`packages/ui/src/blocks/metrics-breakdown.tsx`）对所有语言都用
+`formatCompactTokenCount`（`packages/ui/src/blocks/metrics/metrics-breakdown.tsx`）对所有语言都用
 `en-US` 与紧凑计数法。精确计数与百分比仍用当前语言。上下文窗口浮层、性能浮层与轮次用量
 浮层都读这一个函数，所以同一个 token 数在每个界面上写法一致。
 

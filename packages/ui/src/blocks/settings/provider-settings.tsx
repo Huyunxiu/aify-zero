@@ -14,6 +14,11 @@ import type { ModelProtocol } from "@workspace/shared/model";
 import { providerKeyReference } from "@workspace/shared/provider-key";
 import { ModelLogo } from "@workspace/ui/blocks/model-logo";
 import { ProviderLogo } from "@workspace/ui/blocks/provider-logo";
+import {
+  formatContext,
+  fromKilotokens,
+  toKilotokens,
+} from "@workspace/ui/blocks/settings/context-window";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
@@ -46,13 +51,8 @@ import {
   RefreshCw,
   Trash,
 } from "@workspace/ui/icons";
-import {
-  formatContext,
-  fromKilotokens,
-  toKilotokens,
-} from "@workspace/ui/lib/context-window";
-import { client } from "@workspace/ui/lib/orpc";
 import { providerIconKey } from "@workspace/ui/lib/provider-icon";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
