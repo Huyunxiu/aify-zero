@@ -299,9 +299,20 @@ export function viewDescriptorsFromManifest(input: {
   return out;
 }
 
+const BUILTIN_INSTALL_ID_PREFIX = "builtin:";
+
+/** Return the Canonical Id of a Built-in Plugin `installId`, or `undefined` for another id. */
+export function parseBuiltInPluginInstallId(
+  installId: string
+): string | undefined {
+  return installId.startsWith(BUILTIN_INSTALL_ID_PREFIX)
+    ? installId.slice(BUILTIN_INSTALL_ID_PREFIX.length)
+    : undefined;
+}
+
 /** Check whether an `installId` belongs to a bundled Built-in Plugin. */
 export function isBuiltInPluginInstallId(installId: string): boolean {
-  return installId.startsWith("builtin:");
+  return parseBuiltInPluginInstallId(installId) !== undefined;
 }
 
 /**

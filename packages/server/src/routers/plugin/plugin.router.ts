@@ -1,6 +1,9 @@
 import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
-import { isBuiltInPluginInstallId } from "../../plugin/builtin-plugins";
+import {
+  isBuiltInPluginInstallId,
+  parseBuiltInPluginInstallId,
+} from "../../plugin/builtin-plugins";
 import {
   reconcileScopedPluginTransports,
   snapshotScopedPluginTransports,
@@ -64,6 +67,20 @@ export function createPluginRouter(runtime: ServerRuntime) {
     workspaceTrustService,
   } = runtime;
 
+  const resolveBuiltInPlugin = (installId: string) => {
+    const canonicalId = parseBuiltInPluginInstallId(installId);
+    if (canonicalId === undefined) {
+      return;
+    }
+    const definition = runtime.builtInPlugins.get(canonicalId);
+    if (definition === undefined) {
+      throw new ApiError("PLUGIN_NOT_FOUND", {
+        data: { installId },
+      });
+    }
+    return definition;
+  };
+
   const buildBuiltInOverview = (
     def: ReturnType<typeof runtime.builtInPlugins.list>[number]
   ) => {
@@ -120,15 +137,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
     .input(pluginInstallIdInputSchema)
     .handler(async ({ input }) => {
-      if (isBuiltInPluginInstallId(input.installId)) {
-        const canonicalId = input.installId.slice("builtin:".length);
-        const def = runtime.builtInPlugins.get(canonicalId);
-        if (!def) {
-          throw new ApiError("PLUGIN_NOT_FOUND", {
-            data: { installId: input.installId },
-          });
-        }
-        return buildBuiltInOverview(def);
+      const builtIn = resolveBuiltInPlugin(input.installId);
+      if (builtIn !== undefined) {
+        return buildBuiltInOverview(builtIn);
       }
       return await pluginService.get(input.installId);
     });
@@ -174,15 +185,10 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
     .input(setPluginEnabledInputSchema)
     .handler(async ({ input }) => {
-      if (isBuiltInPluginInstallId(input.installId)) {
-        const canonicalId = input.installId.slice("builtin:".length);
-        if (!runtime.builtInPlugins.setEnabled(canonicalId, input.enabled)) {
-          throw new ApiError("PLUGIN_NOT_FOUND", {
-            data: { installId: input.installId },
-          });
-        }
-        const def = runtime.builtInPlugins.get(canonicalId)!;
-        return buildBuiltInOverview(def);
+      const builtIn = resolveBuiltInPlugin(input.installId);
+      if (builtIn !== undefined) {
+        runtime.builtInPlugins.setEnabled(builtIn.canonicalId, input.enabled);
+        return buildBuiltInOverview(builtIn);
       }
       return await pluginService.setEnabled(input.installId, input.enabled);
     });
@@ -268,6 +274,22 @@ export function createPluginRouter(runtime: ServerRuntime) {
       input.projectId ?? (input.scope === "project" ? scopeId : undefined);
 
     if (input.installId !== undefined) {
+      const builtIn = resolveBuiltInPlugin(input.installId);
+      if (builtIn !== undefined) {
+        const record = runtime.builtInPlugins.toInstallRecord(builtIn);
+        return {
+          scopeId,
+          effectiveProjectId,
+          installId: input.installId,
+          kind: record.kind,
+          isRepoLocal: false,
+          canonicalId: record.canonicalId,
+          rootPath: builtIn.rootPath,
+          schema: builtIn.manifest.config,
+          mcpServers: undefined,
+          hooks: undefined,
+        };
+      }
       const overview = await pluginService.get(input.installId);
       const snapshot = pluginService.getLoadedSnapshot(input.installId);
       return {
@@ -571,20 +593,14 @@ export function createPluginRouter(runtime: ServerRuntime) {
     })
     .input(setPluginComponentEnabledInputSchema)
     .handler(async ({ input }) => {
-      if (isBuiltInPluginInstallId(input.installId)) {
-        const canonicalId = input.installId.slice("builtin:".length);
-        if (
-          !runtime.builtInPlugins.setComponentDisabled(
-            canonicalId,
-            input.componentKey,
-            !input.enabled
-          )
-        ) {
-          throw new ApiError("PLUGIN_NOT_FOUND", {
-            data: { installId: input.installId },
-          });
-        }
-        return buildBuiltInOverview(runtime.builtInPlugins.get(canonicalId)!);
+      const builtIn = resolveBuiltInPlugin(input.installId);
+      if (builtIn !== undefined) {
+        runtime.builtInPlugins.setComponentDisabled(
+          builtIn.canonicalId,
+          input.componentKey,
+          !input.enabled
+        );
+        return buildBuiltInOverview(builtIn);
       }
       return await pluginService.setComponentEnabled(
         input.installId,
