@@ -35,6 +35,7 @@ import {
 import type { ToolActionSkeleton } from "./run-progress-rules";
 
 const DEFAULT_MODEL_TIMEOUT_MS = 8000;
+const SIDECAR_MAX_OUTPUT_TOKENS = 2048;
 const MAX_GOAL_LENGTH = 240;
 
 const RUN_PROGRESS_SYSTEM_PROMPT = `You derive a compact live progress summary for an ongoing assistant run.
@@ -375,7 +376,8 @@ export class RunProgressExtension extends Extension {
         system: RUN_PROGRESS_SYSTEM_PROMPT,
         prompt,
         temperature: 0,
-        maxOutputTokens: 320,
+        // Reasoning models spend output tokens before they return the JSON answer.
+        maxOutputTokens: SIDECAR_MAX_OUTPUT_TOKENS,
         output: Output.object({ schema: SIDECAR_PROGRESS_SCHEMA }),
         abortSignal: callController.signal,
       });
