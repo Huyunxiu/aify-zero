@@ -690,11 +690,10 @@ test("switches Open with to a fixture ui.fileViewers plugin that reads /__file i
     await page.getByRole("button", { name: "Local link" }).click();
     await page.getByLabel("Directory path").fill(FILE_VIEWER_FIXTURE);
     await page.getByRole("button", { name: "Link directory" }).click();
-    const linkedDialog = page.getByRole("dialog", {
-      name: "File Viewer Fixture",
-    });
-    await expect(linkedDialog).toBeVisible();
-    await linkedDialog.getByRole("button", { name: "Close" }).click();
+    await expect(page).toHaveURL(/\/capabilities\/plugins\/[^/?#]+/u);
+    await expect(
+      page.getByRole("heading", { name: "File Viewer Fixture", level: 1 })
+    ).toBeVisible();
     const pluginListResponse = await page.request.post(
       `${stack.apiUrl}/api/rpc/plugin/list`,
       {

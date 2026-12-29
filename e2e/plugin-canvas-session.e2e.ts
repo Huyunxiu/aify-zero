@@ -35,11 +35,10 @@ async function setupCanvas(page: Page, stack: Stack, dir: string) {
   await page.getByRole("button", { name: "Local link" }).click();
   await page.getByLabel("Directory path").fill(dir);
   await page.getByRole("button", { name: "Link directory" }).click();
-  await expect(page.getByRole("dialog", { name: "Canvas E2E" })).toBeVisible();
-  await page
-    .getByRole("dialog", { name: "Canvas E2E" })
-    .getByRole("button", { name: "Close" })
-    .click();
+  await expect(page).toHaveURL(/\/capabilities\/plugins\/[^/?#]+/u);
+  await expect(
+    page.getByRole("heading", { name: "Canvas E2E", level: 1 })
+  ).toBeVisible();
   const project = page.getByRole("button", { name: PROJECT_NAME, exact: true });
   if (!(await project.isVisible())) {
     await page.getByRole("button", { name: "Projects", exact: true }).click();
