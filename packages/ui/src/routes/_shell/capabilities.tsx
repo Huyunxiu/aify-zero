@@ -1,23 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { CapabilitiesLayout } from "@workspace/ui/blocks/capabilities/capabilities-layout";
-import { Island, IslandGroup } from "@workspace/ui/blocks/island";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { HIDES_SESSION } from "@workspace/ui/lib/route-static-data";
 
 /**
- * The Capabilities Page in the main pane.
+ * The Capabilities address space.
  *
- * Keeps the sidebar visible and hides the active Session Host without
- * unmounting it, matching the Automations screen.
+ * Each section page owns its chrome, and the section tools open their own
+ * top-level pages below this route. All of them keep the Session Host mounted
+ * but out of view.
  */
-const CapabilitiesRoute = () => (
-  <IslandGroup orientation="horizontal">
-    <Island defaultSize="100%">
-      <CapabilitiesLayout />
-    </Island>
-  </IslandGroup>
-);
+const CapabilitiesRoute = () => <Outlet />;
 
 export const Route = createFileRoute("/_shell/capabilities")({
-  staticData: HIDES_SESSION,
   component: CapabilitiesRoute,
+  staticData: HIDES_SESSION,
 });

@@ -1,7 +1,7 @@
 /**
  * End-to-end proof for Phase 1 Plugin Capabilities Page UI (AIFY0-313):
  * - Configure a static JSON Registry store and install a Plugin with `registryDependencies`.
- * - Edit flat config and Managed Secret in the right-hand Drawer (asserting zero plaintext echo).
+ * - Edit flat config and Managed Secret on the plugin detail page (asserting zero plaintext echo).
  * - Confirm fail-closed guard hook toggle dialog in the Components tab.
  * - Preview atomic upgrade security diff and execute two-slot offline rollback.
  * - Verify Skills & MCP Servers four-origin attribution and managed MCP `direct` exposure toggle.
@@ -212,7 +212,7 @@ async function startStaticRegistryFixture(): Promise<RegistryFixtureServer> {
   };
 }
 
-test("Capabilities Page plugin store install, Drawer config/secrets, upgrade/rollback, local-link, trust, and uninstall", async ({
+test("Capabilities Page plugin store install, detail config/secrets, upgrade/rollback, local-link, trust, and uninstall", async ({
   page,
 }) => {
   let stack: Stack | undefined;
@@ -379,22 +379,24 @@ test("Capabilities Page plugin store install, Drawer config/secrets, upgrade/rol
     await expect(page.getByText("API_SECRET")).toBeVisible();
     await page.getByRole("button", { name: "Confirm install" }).click();
 
-    // 2. Drawer opens automatically: save encrypted Managed Secret and verify no plaintext echo.
+    // 2. The detail page opens automatically: save encrypted Managed Secret and verify no plaintext echo.
+    await expect(page).toHaveURL(/\/capabilities\/plugins\/[^/?#]+/u);
     const secretPlaintext = "e2e-top-secret-token-987654";
-    const drawer = page.getByRole("dialog", { name: "Demo Suite" });
-    await expect(drawer.getByText("Managed Secrets")).toBeVisible();
-    await drawer
-      .getByRole("button", { name: "Configure", exact: true })
-      .click();
-    await drawer.getByLabel("API Secret").fill(secretPlaintext);
-    await expect(drawer).not.toContainText(secretPlaintext);
-    await drawer.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(drawer.getByText("Encrypted")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Demo Suite", level: 1 })
+    ).toBeVisible();
+    await expect(
+      page.getByText("Managed Secrets", { exact: true })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Configure", exact: true }).click();
+    await page.getByLabel("API Secret").fill(secretPlaintext);
+    await expect(page.locator("body")).not.toContainText(secretPlaintext);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Encrypted", { exact: true })).toBeVisible();
     await expect(page.locator("body")).not.toContainText(secretPlaintext);
 
-    // 3. Components tab: disabling fail-closed guard hook triggers AlertDialog confirmation.
-    await drawer.getByRole("tab", { name: /Components/u }).click();
-    await drawer.getByRole("switch", { name: /demo-guard/u }).click();
+    // 3. Disabling a fail-closed guard hook triggers AlertDialog confirmation.
+    await page.getByRole("switch", { name: /demo-guard/u }).click();
     await expect(
       page.getByText("Disable fail-closed guard hook?").first()
     ).toBeVisible();
@@ -403,11 +405,10 @@ test("Capabilities Page plugin store install, Drawer config/secrets, upgrade/rol
       .getByRole("button", { name: "Cancel" })
       .click();
 
-    // 4. Diagnostics & Rollback tab: upgrade to v1.1.0 with security diff preview, then roll back offline.
+    // 4. Diagnostics: upgrade to v1.1.0 with security diff preview, then roll back offline.
     registry.setLatestVersion("1.1.0");
-    await drawer.getByRole("tab", { name: /Diagnostics/u }).click();
-    await drawer
-      .getByRole("tabpanel", { name: "Diagnostics & Rollback" })
+    await page
+      .locator("#plugin-diagnostics")
       .getByRole("button", { name: "Upgrade", exact: true })
       .click();
     const upgradeDialog = page.getByRole("dialog", {
@@ -425,26 +426,33 @@ test("Capabilities Page plugin store install, Drawer config/secrets, upgrade/rol
     await expect(upgradeDialog).toHaveCount(0);
     await expect(page.getByText("v1.1.0").first()).toBeVisible();
 
-    await drawer.getByRole("button", { name: "Roll back to v1.0.0" }).click();
+    await page
+      .locator("#plugin-diagnostics")
+      .getByRole("button", { name: "Roll back to v1.0.0" })
+      .click();
     await expect(page.getByText("v1.0.0").first()).toBeVisible();
 
-    // Close Drawer before checking Skills, MCP Servers, local-link, and Workspace Trust.
-    await drawer.getByRole("button", { name: "Close" }).click();
-    await expect(drawer).toHaveCount(0);
+    // Return to the list before checking Skills, MCP Servers, local-link, and Workspace Trust.
+    await page.getByRole("button", { name: "Capabilities" }).click();
+    await expect(page).toHaveURL(/\/capabilities\/plugins$/u);
 
     // 5. Link local directory and trigger manual reload.
     await page.getByRole("button", { name: "Local link" }).click();
     await page.getByLabel("Directory path").fill(localPluginDir);
     await page.getByRole("button", { name: "Link directory" }).click();
-    // Link opens the new plugin's Drawer automatically.
-    const localDrawer = page.getByRole("dialog", { name: "Dev Local" });
-    await expect(localDrawer).toBeVisible();
-    await expect(localDrawer.getByText("Local / Dev")).toBeVisible();
-    // Trigger the manual reload from inside the Drawer before closing it.
-    await localDrawer.getByRole("button", { name: "Reload now" }).click();
-    await expect(localDrawer.getByText("Active")).toBeVisible();
-    await localDrawer.getByRole("button", { name: "Close" }).click();
-    await expect(localDrawer).toHaveCount(0);
+    // Linking opens the new plugin's detail page automatically.
+    await expect(page).toHaveURL(/\/capabilities\/plugins\/[^/?#]+/u);
+    await expect(
+      page.getByRole("heading", { name: "Dev Local", level: 1 })
+    ).toBeVisible();
+    await expect(page.getByText("Local link").first()).toBeVisible();
+    // Trigger the manual reload before returning to the list.
+    await page.getByRole("button", { name: "Reload now" }).click();
+    await expect(
+      page.getByText("Active", { exact: true }).first()
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Capabilities" }).click();
+    await expect(page).toHaveURL(/\/capabilities\/plugins$/u);
 
     // Origin filter: Registry shows helper-skill only, Plugin shows Demo Suite.
     const originFilters = page.getByRole("radiogroup").nth(1);
@@ -490,10 +498,8 @@ test("Capabilities Page plugin store install, Drawer config/secrets, upgrade/rol
     await page
       .getByRole("button", { name: /Demo Suite Plugin v1\.0\.0/u })
       .click();
-    await page
-      .getByRole("dialog", { name: "Demo Suite" })
-      .getByRole("button", { name: "Uninstall", exact: true })
-      .click();
+    await expect(page).toHaveURL(/\/capabilities\/plugins\/[^/?#]+/u);
+    await page.getByRole("button", { name: "Uninstall", exact: true }).click();
     const uninstallDialog = page.getByRole("dialog", {
       name: /Uninstall Demo Suite/u,
     });
@@ -506,6 +512,7 @@ test("Capabilities Page plugin store install, Drawer config/secrets, upgrade/rol
     await uninstallDialog
       .getByRole("button", { name: "Uninstall", exact: true })
       .click();
+    await expect(page).toHaveURL(/\/capabilities\/plugins$/u);
     await expect(uninstallDialog).toHaveCount(0);
     await expect(page.getByText("Demo Suite")).toHaveCount(0);
     await expect(page.getByText("Dep Pack")).toHaveCount(0);

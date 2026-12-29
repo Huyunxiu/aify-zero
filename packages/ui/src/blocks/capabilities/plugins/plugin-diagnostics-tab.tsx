@@ -42,7 +42,7 @@ export type PluginDiagnosticsTabProps = {
   readonly onOpenUpgrade: () => void;
 };
 
-/** Shared diagnostic action runner used in both Drawer and contextual views. */
+/** Shared diagnostic action runner used in the plugin detail page and contextual views. */
 export function usePluginDiagnosticActions(options: {
   readonly onOpenConfig?: (
     installId: string | undefined,
@@ -181,7 +181,7 @@ export function usePluginDiagnosticActions(options: {
   return runActionMutation;
 }
 
-/** Diagnostic item list card shared between Capabilities Drawer and Bot/Project/Session views. */
+/** Diagnostic item list card shared between plugin detail and Bot/Project/Session views. */
 export function PluginDiagnosticCard({
   item,
   busy,

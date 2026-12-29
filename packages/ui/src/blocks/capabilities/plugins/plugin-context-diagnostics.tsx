@@ -52,17 +52,26 @@ export function PluginContextDiagnostics({
       scopeId?: string,
       canonicalId?: string
     ) => {
-      void navigate({
-        to: "/capabilities/plugins",
-        search: {
-          ...(installId ? { plugin: installId } : {}),
-          ...(!installId && canonicalId ? { canonicalId } : {}),
-          tab: "config",
-          ...(scope ? { scope } : {}),
-          ...(scope === "bot" && scopeId ? { botId: scopeId } : {}),
-          ...(scope === "project" && scopeId ? { projectId: scopeId } : {}),
-        },
-      });
+      const scopeSearch = {
+        ...(scope ? { scope } : {}),
+        ...(scope === "bot" && scopeId ? { botId: scopeId } : {}),
+        ...(scope === "project" && scopeId ? { projectId: scopeId } : {}),
+      };
+
+      if (installId) {
+        void navigate({
+          params: { installId },
+          search: { tab: "config", ...scopeSearch },
+          to: "/capabilities/plugins/$installId",
+        });
+        return;
+      }
+      if (canonicalId) {
+        void navigate({
+          search: { canonicalId, tab: "config", ...scopeSearch },
+          to: "/capabilities/plugins/repo-local",
+        });
+      }
     },
   });
 

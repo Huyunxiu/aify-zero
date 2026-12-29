@@ -1342,6 +1342,35 @@
         "mcp": "{{count}} MCP",
         "hooks": "{{count}} hooks"
       },
+      "detail": {
+        "details": "Details",
+        "source": "Source",
+        "sourceKinds": {
+          "local": "Local",
+          "registry": "Registry",
+          "git": "Git",
+          "builtin": "Built-in"
+        },
+        "version": "Version",
+        "installMode": "Install mode",
+        "installModes": {
+          "managed-copy": "Managed copy",
+          "local-link": "Local link",
+          "builtin": "Built-in"
+        },
+        "canonicalId": "Canonical ID",
+        "dataDir": "Data directory",
+        "localPath": "Local path",
+        "skills": "Skills",
+        "mcpServers": "MCP Servers",
+        "hooks": "Plugin Hooks",
+        "extensions": "Additional declarations",
+        "config": "Configuration",
+        "diagnostics": "Diagnostics",
+        "disabled": "Disabled",
+        "notFound": "Plugin not found",
+        "notFoundHint": "This plugin may have been uninstalled or is not available."
+      },
       "enableLabel": "Enable {{name}}",
       "pinLocal": "local",
       "pinNew": "new",

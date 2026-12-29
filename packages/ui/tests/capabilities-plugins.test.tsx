@@ -573,7 +573,7 @@ describe("Capabilities Plugins interactive UI", () => {
     });
   });
 
-  test("opens the repository-local config drawer by canonicalId and saves a secret without echoing plaintext", async () => {
+  test("saves a repository-local secret by canonicalId without echoing plaintext", async () => {
     mocks.getConfigMock.mockResolvedValue({
       scope: "project",
       scopeId: "proj-1",
@@ -614,11 +614,17 @@ describe("Capabilities Plugins interactive UI", () => {
     act(() => {
       root?.render(
         <QueryClientProvider client={queryClient!}>
-          <CapabilitiesPluginsSection
-            initialCanonicalId="repo/local-guard"
-            initialProjectId="proj-1"
-            initialScope="project"
-            initialTab="config"
+          <PluginConfigTab
+            botId={undefined}
+            bots={[]}
+            canonicalId="repo/local-guard"
+            onBotIdChange={vi.fn<() => void>()}
+            onProjectIdChange={vi.fn<() => void>()}
+            onScopeChange={vi.fn<() => void>()}
+            plugin={samplePlugin}
+            projectId="proj-1"
+            projects={[{ id: "proj-1", name: "aify-zero" }]}
+            scope="project"
           />
         </QueryClientProvider>
       );
@@ -632,14 +638,13 @@ describe("Capabilities Plugins interactive UI", () => {
       });
       if (!document.body.textContent?.includes("API Secret")) {
         throw new Error(
-          "Repository-local config drawer did not render: " +
+          "Repository-local config did not render: " +
             JSON.stringify(document.body.textContent?.slice(-600))
         );
       }
     });
 
-    const drawer = document.querySelector('[role="dialog"]') ?? document.body;
-    const configureBtn = [...drawer.querySelectorAll("button")].find(
+    const configureBtn = [...document.body.querySelectorAll("button")].find(
       (btn) => btn.textContent?.trim() === "Configure"
     );
     expect(configureBtn).toBeDefined();
@@ -661,7 +666,7 @@ describe("Capabilities Plugins interactive UI", () => {
     });
     await settleUi();
 
-    const saveBtn = [...drawer.querySelectorAll("button")].find(
+    const saveBtn = [...document.body.querySelectorAll("button")].find(
       (btn) => btn.textContent?.trim() === "Save"
     );
     expect(saveBtn).toBeDefined();
