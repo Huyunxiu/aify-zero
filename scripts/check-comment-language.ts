@@ -41,12 +41,19 @@ function untrackedPaths(): Set<string> {
 
 function changedPaths(base: string | undefined): string[] {
   if (base === undefined) {
-    return lines(git(["diff", "--cached", "--name-only", "--diff-filter=ACM"]));
+    return lines(
+      git(["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
+    );
   }
   const tracked = lines(
-    git(["diff", base, "--name-only", "--diff-filter=ACM"])
+    git(["diff", base, "--name-only", "--diff-filter=ACMR"])
   );
   return [...new Set([...tracked, ...untrackedPaths()])];
+}
+
+/** Normalize a CLI path argument to a repo-relative POSIX path matching `git diff`. */
+function normalizeRepoPath(file: string): string {
+  return path.relative(ROOT, path.resolve(ROOT, file)).replaceAll("\\", "/");
 }
 
 /** The content a change adds: the index entry in staged mode, or the file on disk. */
@@ -67,18 +74,20 @@ const named = process.argv.slice(2).filter((argument, index, all) => {
   return argument !== "--base" && before !== "--base";
 });
 
-const candidates = (named.length > 0 ? named : changedPaths(base)).filter(
-  (file) => SOURCE_FILE.test(file)
-);
+const candidates = (
+  named.length > 0 ? named.map(normalizeRepoPath) : changedPaths(base)
+).filter((file) => SOURCE_FILE.test(file));
+const candidateSet = new Set(candidates);
 
 if (candidates.length > 0) {
+  // Run `git diff -M` without a pathspec filter so Git keeps the deleted source
+  // paths in view for rename detection; filter to `candidateSet` afterwards.
   const diff = git([
     "diff",
     ...(base === undefined ? ["--cached"] : [base]),
+    "-M",
     "-U0",
     "--no-color",
-    "--",
-    ...candidates,
   ]);
   const touched = addedLines(diff);
 
@@ -99,6 +108,9 @@ if (candidates.length > 0) {
 
   let failures = 0;
   for (const [file, added] of touched) {
+    if (!candidateSet.has(file)) {
+      continue;
+    }
     for (const violation of commentViolations(contentFor(file, base), added)) {
       console.error(
         `${file}:${violation.line} ${violation.text}\n` +
