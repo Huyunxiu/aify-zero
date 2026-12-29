@@ -88,9 +88,10 @@ test("canvas page uses the public API, sandbox frame, strict egress CSP and visi
     await page.getByRole("button", { name: "Local link" }).click();
     await page.getByLabel("Directory path").fill(dir);
     await page.getByRole("button", { name: "Link directory" }).click();
-    const drawer = page.getByRole("dialog", { name: "Canvas E2E" });
-    await expect(drawer).toBeVisible();
-    await drawer.getByRole("button", { name: "Close" }).click();
+    await expect(page).toHaveURL(/\/capabilities\/plugins\/[^/?#]+/u);
+    await expect(
+      page.getByRole("heading", { name: "Canvas E2E", level: 1 })
+    ).toBeVisible();
     const response = await page.request.post(
       `${stack.apiUrl}/api/rpc/plugin/list`,
       {

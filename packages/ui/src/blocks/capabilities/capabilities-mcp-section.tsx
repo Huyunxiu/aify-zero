@@ -63,7 +63,6 @@ import {
   useCapabilityBotToggle,
 } from "./bot-assignment-popover";
 import { CapabilityOriginBadge } from "./plugins/plugin-badges";
-import { PluginDrawer } from "./plugins/plugin-drawer";
 import {
   invalidatePluginQueries,
   pluginDisplayName,
@@ -144,7 +143,6 @@ export function CapabilitiesMcpSection() {
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [originFilter, setOriginFilter] = useState<McpOriginFilter>("all");
-  const [drawerPluginId, setDrawerPluginId] = useState<string | null>(null);
   const [upgradeTarget, setUpgradeTarget] = useState<PluginOverviewItem | null>(
     null
   );
@@ -167,11 +165,6 @@ export function CapabilitiesMcpSection() {
     queryFn: async () => await client.plugin.list(),
   });
 
-  const diagnosticsQuery = useQuery({
-    queryKey: ["plugin-diagnostics-global"],
-    queryFn: async () => await client.plugin.diagnosticsGlobal(),
-  });
-
   const statusQuery = useQuery({
     queryKey: ["mcp-status"],
     queryFn: async () => await client.mcp.statuses(),
@@ -181,11 +174,6 @@ export function CapabilitiesMcpSection() {
   const assignmentsQuery = useQuery({
     queryKey: ["capability-assignments"],
     queryFn: async () => await client.bot.listCapabilityAssignments(),
-  });
-
-  const projectsQuery = useQuery({
-    queryKey: ["list_projects"],
-    queryFn: async () => await client.project.list(),
   });
 
   const saveMutation = useMutation({
@@ -221,17 +209,6 @@ export function CapabilitiesMcpSection() {
   const togglePluginMutation = useMutation({
     mutationFn: async (input: { installId: string; enabled: boolean }) =>
       await client.plugin.setEnabled(input),
-    onSuccess: async () => {
-      await invalidatePluginQueries(queryClient);
-    },
-    onError: (error: unknown) => {
-      toast({ description: getErrorMessage(error), type: "error" });
-    },
-  });
-
-  const reloadPluginMutation = useMutation({
-    mutationFn: async (installId: string) =>
-      await client.plugin.reload({ installId }),
     onSuccess: async () => {
       await invalidatePluginQueries(queryClient);
     },
@@ -302,10 +279,8 @@ export function CapabilitiesMcpSection() {
     () => pluginsQuery.data?.items ?? [],
     [pluginsQuery.data?.items]
   );
-  const globalDiagnostics = diagnosticsQuery.data?.items ?? [];
   const statuses = statusQuery.data ?? [];
   const bots = assignmentsQuery.data?.bots ?? [];
-  const projects = projectsQuery.data?.projects ?? [];
   const allServerIds = servers.map((server) => server.id);
 
   const managedRows = useMemo(() => buildManagedMcpRows(plugins), [plugins]);
@@ -358,11 +333,6 @@ export function CapabilitiesMcpSection() {
 
   const showHost = originFilter === "all" || originFilter === "host";
   const showManaged = originFilter !== "host";
-
-  const drawerPlugin =
-    drawerPluginId === null
-      ? null
-      : (plugins.find((p) => p.record.installId === drawerPluginId) ?? null);
 
   return (
     <div className="flex flex-col gap-5">
@@ -621,11 +591,11 @@ export function CapabilitiesMcpSection() {
                           <Button
                             onClick={() => {
                               void navigate({
-                                to: "/capabilities/plugins",
-                                search: {
-                                  plugin: row.plugin.record.installId,
-                                  tab: "components",
+                                params: {
+                                  installId: row.plugin.record.installId,
                                 },
+                                search: { tab: "components" },
+                                to: "/capabilities/plugins/$installId",
                               });
                             }}
                             size="sm"
@@ -674,7 +644,13 @@ export function CapabilitiesMcpSection() {
                             ) : null}
                             <Button
                               onClick={() => {
-                                setDrawerPluginId(row.plugin.record.installId);
+                                void navigate({
+                                  params: {
+                                    installId: row.plugin.record.installId,
+                                  },
+                                  search: { tab: "config" },
+                                  to: "/capabilities/plugins/$installId",
+                                });
                               }}
                               size="sm"
                               type="button"
@@ -796,30 +772,6 @@ export function CapabilitiesMcpSection() {
         </DialogContent>
       </Dialog>
 
-      <PluginDrawer
-        bots={bots}
-        globalDiagnostics={globalDiagnostics}
-        isMutating={
-          togglePluginMutation.isPending || reloadPluginMutation.isPending
-        }
-        onOpenChange={(open) => {
-          if (!open) {
-            setDrawerPluginId(null);
-          }
-        }}
-        onReload={(installId) => {
-          reloadPluginMutation.mutate(installId);
-        }}
-        onRequestUninstall={setUninstallTarget}
-        onRequestUpgrade={setUpgradeTarget}
-        onToggleEnabled={(installId, enabled) => {
-          togglePluginMutation.mutate({ installId, enabled });
-        }}
-        open={drawerPlugin !== null}
-        plugin={drawerPlugin}
-        projects={projects}
-      />
-
       <PluginUpgradeDialog
         onOpenChange={(open) => {
           if (!open) {
@@ -834,11 +786,6 @@ export function CapabilitiesMcpSection() {
         onOpenChange={(open) => {
           if (!open) {
             setUninstallTarget(null);
-          }
-        }}
-        onUninstalled={(removedId) => {
-          if (drawerPluginId === removedId) {
-            setDrawerPluginId(null);
           }
         }}
         open={uninstallTarget !== null}

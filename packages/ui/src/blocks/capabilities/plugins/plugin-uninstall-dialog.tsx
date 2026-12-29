@@ -222,7 +222,7 @@ export function PluginUninstallDialog({
               uninstallMutation.mutate();
             }}
             type="button"
-            variant="destructive"
+            variant="destructive-fill"
           >
             {t("capabilities.plugins.uninstall.confirm")}
           </Button>

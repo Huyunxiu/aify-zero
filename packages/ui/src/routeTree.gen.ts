@@ -20,7 +20,6 @@ import { Route as ShellAutomationsNewRouteImport } from "./routes/_shell/automat
 import { Route as ShellBotsBotIdRouteImport } from "./routes/_shell/bots/$botId"
 import { Route as ShellCapabilitiesIndexRouteImport } from "./routes/_shell/capabilities/index"
 import { Route as ShellCapabilitiesMcpRouteImport } from "./routes/_shell/capabilities/mcp"
-import { Route as ShellCapabilitiesPluginsRouteImport } from "./routes/_shell/capabilities/plugins"
 import { Route as ShellCapabilitiesSkillsRouteImport } from "./routes/_shell/capabilities/skills"
 import { Route as ShellSessionsIndexRouteImport } from "./routes/_shell/sessions/index"
 import { Route as ShellSessionsSessionIdRouteImport } from "./routes/_shell/sessions/$sessionId"
@@ -33,6 +32,9 @@ import { Route as ShellSettingsProviderRouteImport } from "./routes/_shell/setti
 import { Route as ShellSettingsShortcutsRouteImport } from "./routes/_shell/settings/shortcuts"
 import { Route as OutputsSessionIdDeliverableIdRouteImport } from "./routes/outputs/$sessionId/$deliverableId"
 import { Route as ShellBotsBotIdIndexRouteImport } from "./routes/_shell/bots/$botId/index"
+import { Route as ShellCapabilitiesPluginsIndexRouteImport } from "./routes/_shell/capabilities/plugins/index"
+import { Route as ShellCapabilitiesPluginsInstallIdRouteImport } from "./routes/_shell/capabilities/plugins/$installId"
+import { Route as ShellCapabilitiesPluginsRepoLocalRouteImport } from "./routes/_shell/capabilities/plugins/repo-local"
 import { Route as ShellPluginPagesInstallIdPageIdRouteImport } from "./routes/_shell/plugin-pages/$installId/$pageId"
 import { Route as ShellBotsBotIdSettingsIndexRouteImport } from "./routes/_shell/bots/$botId/settings/index"
 import { Route as ShellBotsBotIdSettingsDelegationRouteImport } from "./routes/_shell/bots/$botId/settings/delegation"
@@ -98,12 +100,6 @@ const ShellCapabilitiesMcpRoute = ShellCapabilitiesMcpRouteImport.update({
   path: "/mcp",
   getParentRoute: () => ShellCapabilitiesRoute,
 } as any)
-const ShellCapabilitiesPluginsRoute =
-  ShellCapabilitiesPluginsRouteImport.update({
-    id: "/plugins",
-    path: "/plugins",
-    getParentRoute: () => ShellCapabilitiesRoute,
-  } as any)
 const ShellCapabilitiesSkillsRoute = ShellCapabilitiesSkillsRouteImport.update({
   id: "/skills",
   path: "/skills",
@@ -165,6 +161,24 @@ const ShellBotsBotIdIndexRoute = ShellBotsBotIdIndexRouteImport.update({
   path: "/",
   getParentRoute: () => ShellBotsBotIdRoute,
 } as any)
+const ShellCapabilitiesPluginsIndexRoute =
+  ShellCapabilitiesPluginsIndexRouteImport.update({
+    id: "/plugins/",
+    path: "/plugins/",
+    getParentRoute: () => ShellCapabilitiesRoute,
+  } as any)
+const ShellCapabilitiesPluginsInstallIdRoute =
+  ShellCapabilitiesPluginsInstallIdRouteImport.update({
+    id: "/plugins/$installId",
+    path: "/plugins/$installId",
+    getParentRoute: () => ShellCapabilitiesRoute,
+  } as any)
+const ShellCapabilitiesPluginsRepoLocalRoute =
+  ShellCapabilitiesPluginsRepoLocalRouteImport.update({
+    id: "/plugins/repo-local",
+    path: "/plugins/repo-local",
+    getParentRoute: () => ShellCapabilitiesRoute,
+  } as any)
 const ShellPluginPagesInstallIdPageIdRoute =
   ShellPluginPagesInstallIdPageIdRouteImport.update({
     id: "/plugin-pages/$installId/$pageId",
@@ -229,7 +243,6 @@ export interface FileRoutesByFullPath {
   "/automations/new": typeof ShellAutomationsNewRoute
   "/bots/$botId": typeof ShellBotsBotIdRouteWithChildren
   "/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
-  "/capabilities/plugins": typeof ShellCapabilitiesPluginsRoute
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
@@ -243,8 +256,11 @@ export interface FileRoutesByFullPath {
   "/capabilities/": typeof ShellCapabilitiesIndexRoute
   "/sessions/": typeof ShellSessionsIndexRoute
   "/settings/": typeof ShellSettingsIndexRoute
+  "/capabilities/plugins/$installId": typeof ShellCapabilitiesPluginsInstallIdRoute
+  "/capabilities/plugins/repo-local": typeof ShellCapabilitiesPluginsRepoLocalRoute
   "/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/bots/$botId/": typeof ShellBotsBotIdIndexRoute
+  "/capabilities/plugins/": typeof ShellCapabilitiesPluginsIndexRoute
   "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
@@ -259,7 +275,6 @@ export interface FileRoutesByTo {
   "/automations/$automationId": typeof ShellAutomationsAutomationIdRoute
   "/automations/new": typeof ShellAutomationsNewRoute
   "/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
-  "/capabilities/plugins": typeof ShellCapabilitiesPluginsRoute
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
@@ -273,8 +288,11 @@ export interface FileRoutesByTo {
   "/capabilities": typeof ShellCapabilitiesIndexRoute
   "/sessions": typeof ShellSessionsIndexRoute
   "/settings": typeof ShellSettingsIndexRoute
+  "/capabilities/plugins/$installId": typeof ShellCapabilitiesPluginsInstallIdRoute
+  "/capabilities/plugins/repo-local": typeof ShellCapabilitiesPluginsRepoLocalRoute
   "/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/bots/$botId": typeof ShellBotsBotIdIndexRoute
+  "/capabilities/plugins": typeof ShellCapabilitiesPluginsIndexRoute
   "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
@@ -295,7 +313,6 @@ export interface FileRoutesById {
   "/_shell/automations/new": typeof ShellAutomationsNewRoute
   "/_shell/bots/$botId": typeof ShellBotsBotIdRouteWithChildren
   "/_shell/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
-  "/_shell/capabilities/plugins": typeof ShellCapabilitiesPluginsRoute
   "/_shell/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/_shell/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/_shell/settings/appearance": typeof ShellSettingsAppearanceRoute
@@ -309,8 +326,11 @@ export interface FileRoutesById {
   "/_shell/capabilities/": typeof ShellCapabilitiesIndexRoute
   "/_shell/sessions/": typeof ShellSessionsIndexRoute
   "/_shell/settings/": typeof ShellSettingsIndexRoute
+  "/_shell/capabilities/plugins/$installId": typeof ShellCapabilitiesPluginsInstallIdRoute
+  "/_shell/capabilities/plugins/repo-local": typeof ShellCapabilitiesPluginsRepoLocalRoute
   "/_shell/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/_shell/bots/$botId/": typeof ShellBotsBotIdIndexRoute
+  "/_shell/capabilities/plugins/": typeof ShellCapabilitiesPluginsIndexRoute
   "/_shell/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/_shell/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/_shell/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
@@ -331,7 +351,6 @@ export interface FileRouteTypes {
     | "/automations/new"
     | "/bots/$botId"
     | "/capabilities/mcp"
-    | "/capabilities/plugins"
     | "/capabilities/skills"
     | "/sessions/$sessionId"
     | "/settings/appearance"
@@ -345,8 +364,11 @@ export interface FileRouteTypes {
     | "/capabilities/"
     | "/sessions/"
     | "/settings/"
+    | "/capabilities/plugins/$installId"
+    | "/capabilities/plugins/repo-local"
     | "/plugin-pages/$installId/$pageId"
     | "/bots/$botId/"
+    | "/capabilities/plugins/"
     | "/bots/$botId/settings/delegation"
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
@@ -361,7 +383,6 @@ export interface FileRouteTypes {
     | "/automations/$automationId"
     | "/automations/new"
     | "/capabilities/mcp"
-    | "/capabilities/plugins"
     | "/capabilities/skills"
     | "/sessions/$sessionId"
     | "/settings/appearance"
@@ -375,8 +396,11 @@ export interface FileRouteTypes {
     | "/capabilities"
     | "/sessions"
     | "/settings"
+    | "/capabilities/plugins/$installId"
+    | "/capabilities/plugins/repo-local"
     | "/plugin-pages/$installId/$pageId"
     | "/bots/$botId"
+    | "/capabilities/plugins"
     | "/bots/$botId/settings/delegation"
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
@@ -396,7 +420,6 @@ export interface FileRouteTypes {
     | "/_shell/automations/new"
     | "/_shell/bots/$botId"
     | "/_shell/capabilities/mcp"
-    | "/_shell/capabilities/plugins"
     | "/_shell/capabilities/skills"
     | "/_shell/sessions/$sessionId"
     | "/_shell/settings/appearance"
@@ -410,8 +433,11 @@ export interface FileRouteTypes {
     | "/_shell/capabilities/"
     | "/_shell/sessions/"
     | "/_shell/settings/"
+    | "/_shell/capabilities/plugins/$installId"
+    | "/_shell/capabilities/plugins/repo-local"
     | "/_shell/plugin-pages/$installId/$pageId"
     | "/_shell/bots/$botId/"
+    | "/_shell/capabilities/plugins/"
     | "/_shell/bots/$botId/settings/delegation"
     | "/_shell/bots/$botId/settings/general"
     | "/_shell/bots/$botId/settings/mcp"
@@ -507,13 +533,6 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellCapabilitiesMcpRouteImport
       parentRoute: typeof ShellCapabilitiesRoute
     }
-    "/_shell/capabilities/plugins": {
-      id: "/_shell/capabilities/plugins"
-      path: "/plugins"
-      fullPath: "/capabilities/plugins"
-      preLoaderRoute: typeof ShellCapabilitiesPluginsRouteImport
-      parentRoute: typeof ShellCapabilitiesRoute
-    }
     "/_shell/capabilities/skills": {
       id: "/_shell/capabilities/skills"
       path: "/skills"
@@ -598,6 +617,27 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellBotsBotIdIndexRouteImport
       parentRoute: typeof ShellBotsBotIdRoute
     }
+    "/_shell/capabilities/plugins/": {
+      id: "/_shell/capabilities/plugins/"
+      path: "/plugins"
+      fullPath: "/capabilities/plugins/"
+      preLoaderRoute: typeof ShellCapabilitiesPluginsIndexRouteImport
+      parentRoute: typeof ShellCapabilitiesRoute
+    }
+    "/_shell/capabilities/plugins/$installId": {
+      id: "/_shell/capabilities/plugins/$installId"
+      path: "/plugins/$installId"
+      fullPath: "/capabilities/plugins/$installId"
+      preLoaderRoute: typeof ShellCapabilitiesPluginsInstallIdRouteImport
+      parentRoute: typeof ShellCapabilitiesRoute
+    }
+    "/_shell/capabilities/plugins/repo-local": {
+      id: "/_shell/capabilities/plugins/repo-local"
+      path: "/plugins/repo-local"
+      fullPath: "/capabilities/plugins/repo-local"
+      preLoaderRoute: typeof ShellCapabilitiesPluginsRepoLocalRouteImport
+      parentRoute: typeof ShellCapabilitiesRoute
+    }
     "/_shell/plugin-pages/$installId/$pageId": {
       id: "/_shell/plugin-pages/$installId/$pageId"
       path: "/plugin-pages/$installId/$pageId"
@@ -681,16 +721,22 @@ const ShellAutomationsRouteWithChildren =
 
 interface ShellCapabilitiesRouteChildren {
   ShellCapabilitiesMcpRoute: typeof ShellCapabilitiesMcpRoute
-  ShellCapabilitiesPluginsRoute: typeof ShellCapabilitiesPluginsRoute
   ShellCapabilitiesSkillsRoute: typeof ShellCapabilitiesSkillsRoute
   ShellCapabilitiesIndexRoute: typeof ShellCapabilitiesIndexRoute
+  ShellCapabilitiesPluginsInstallIdRoute: typeof ShellCapabilitiesPluginsInstallIdRoute
+  ShellCapabilitiesPluginsRepoLocalRoute: typeof ShellCapabilitiesPluginsRepoLocalRoute
+  ShellCapabilitiesPluginsIndexRoute: typeof ShellCapabilitiesPluginsIndexRoute
 }
 
 const ShellCapabilitiesRouteChildren: ShellCapabilitiesRouteChildren = {
   ShellCapabilitiesMcpRoute: ShellCapabilitiesMcpRoute,
-  ShellCapabilitiesPluginsRoute: ShellCapabilitiesPluginsRoute,
   ShellCapabilitiesSkillsRoute: ShellCapabilitiesSkillsRoute,
   ShellCapabilitiesIndexRoute: ShellCapabilitiesIndexRoute,
+  ShellCapabilitiesPluginsInstallIdRoute:
+    ShellCapabilitiesPluginsInstallIdRoute,
+  ShellCapabilitiesPluginsRepoLocalRoute:
+    ShellCapabilitiesPluginsRepoLocalRoute,
+  ShellCapabilitiesPluginsIndexRoute: ShellCapabilitiesPluginsIndexRoute,
 }
 
 const ShellCapabilitiesRouteWithChildren =

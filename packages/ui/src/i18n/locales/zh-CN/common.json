@@ -1342,6 +1342,35 @@
         "mcp": "{{count}} MCP",
         "hooks": "{{count}} Hook"
       },
+      "detail": {
+        "details": "详情",
+        "source": "来源",
+        "sourceKinds": {
+          "local": "本地",
+          "registry": "注册源",
+          "git": "Git",
+          "builtin": "内置"
+        },
+        "version": "版本",
+        "installMode": "安装方式",
+        "installModes": {
+          "managed-copy": "托管副本",
+          "local-link": "本地链接",
+          "builtin": "内置"
+        },
+        "canonicalId": "规范标识",
+        "dataDir": "数据目录",
+        "localPath": "本地路径",
+        "skills": "技能",
+        "mcpServers": "MCP 服务器",
+        "hooks": "插件钩子",
+        "extensions": "扩展声明",
+        "config": "配置",
+        "diagnostics": "诊断",
+        "disabled": "已停用",
+        "notFound": "未找到插件",
+        "notFoundHint": "该插件可能已卸载，或当前不可用。"
+      },
       "enableLabel": "启用 {{name}}",
       "pinLocal": "本地",
       "pinNew": "新装",

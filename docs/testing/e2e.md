@@ -178,17 +178,18 @@ download; system dependencies still install through `--with-deps`.
 
 Use these cases as a starting point for a change to one surface:
 
-| Surface                                                   | Cases                                              |
-| --------------------------------------------------------- | -------------------------------------------------- |
-| Session panel collapse and layout                         | `session-panel-collapse.e2e.ts`                    |
-| Side Session (open, reload, redirect, promote)            | `side-session.e2e.ts`                              |
-| Subagent view and approvals                               | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts` |
-| Outputs and interactive Artifacts                         | `artifacts-and-deliverables.e2e.ts`                |
-| Wave 2 Artifacts: pins, context, AI, offline, fileViewers | `artifacts-wave2.e2e.ts`                           |
-| Session list and sidebar                                  | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`  |
-| Run Guard budgets, Continue, and subagent stop            | `run-guard.e2e.ts`                                 |
-| Outbox notifications and hidden-page Read Mark            | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`            |
-| Bot delete (settings, sidebar, hidden Session)            | `bot-delete.e2e.ts`                                |
+| Surface                                                   | Cases                                                                                |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Session panel collapse and layout                         | `session-panel-collapse.e2e.ts`                                                      |
+| Side Session (open, reload, redirect, promote)            | `side-session.e2e.ts`                                                                |
+| Subagent view and approvals                               | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts`                                   |
+| Outputs and interactive Artifacts                         | `artifacts-and-deliverables.e2e.ts`                                                  |
+| Wave 2 Artifacts: pins, context, AI, offline, fileViewers | `artifacts-wave2.e2e.ts`                                                             |
+| Session list and sidebar                                  | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`                                    |
+| Run Guard budgets, Continue, and subagent stop            | `run-guard.e2e.ts`                                                                   |
+| Outbox notifications and hidden-page Read Mark            | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`                                              |
+| Bot delete (settings, sidebar, hidden Session)            | `bot-delete.e2e.ts`                                                                  |
+| Plugin detail and plugin pages                            | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
 
 ## What the cases do
 

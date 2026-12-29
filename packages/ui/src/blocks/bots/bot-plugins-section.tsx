@@ -147,13 +147,13 @@ export function BotPluginsSection() {
                       <Button
                         onClick={() => {
                           void navigate({
-                            to: "/capabilities/plugins",
+                            params: { installId: plugin.record.installId },
                             search: {
-                              plugin: plugin.record.installId,
-                              tab: "config",
-                              scope: "bot",
                               botId: bot.id,
+                              scope: "bot",
+                              tab: "config",
                             },
+                            to: "/capabilities/plugins/$installId",
                           });
                         }}
                         size="sm"

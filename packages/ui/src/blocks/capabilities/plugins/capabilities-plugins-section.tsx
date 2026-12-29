@@ -4,12 +4,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { getErrorMessage } from "@workspace/shared/errors";
-import type {
-  CapabilityScope,
-  RegistryItemRef,
-  RequestedPin,
-} from "@workspace/shared/plugin";
+import type { RegistryItemRef, RequestedPin } from "@workspace/shared/plugin";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import {
@@ -29,7 +26,7 @@ import {
   TriangleAlertIcon,
 } from "@workspace/ui/icons";
 import { client } from "@workspace/ui/lib/orpc";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -47,8 +44,6 @@ import {
   useCapabilityBotToggle,
 } from "../bot-assignment-popover";
 import { CapabilityOriginBadge, PluginHealthBadge } from "./plugin-badges";
-import { PluginDrawer, resolvePluginHealthState } from "./plugin-drawer";
-import type { PluginDrawerTab } from "./plugin-drawer";
 import { PluginInstallConfirmDialog } from "./plugin-install-confirm-dialog";
 import { PluginLocalLinkDialog } from "./plugin-local-link-dialog";
 import {
@@ -57,6 +52,7 @@ import {
   matchesPluginDiagnostic,
   pluginCapabilityOrigin,
   pluginDisplayName,
+  resolvePluginHealthState,
 } from "./plugin-queries";
 import type {
   InstallPlanPreview,
@@ -100,44 +96,14 @@ export function filterInstalledPlugins(
   });
 }
 
-export type CapabilitiesPluginsSectionProps = {
-  readonly initialPluginId?: string;
-  /** Canonical id of a repository-local Plugin that has no Install Record. */
-  readonly initialCanonicalId?: string;
-  readonly initialTab?: PluginDrawerTab;
-  readonly initialScope?: CapabilityScope;
-  readonly initialBotId?: string;
-  readonly initialProjectId?: string;
-};
-
-/** Unified `Plugins` section on the Capabilities Page with right-hand `Sheet` Drawer. */
-export function CapabilitiesPluginsSection({
-  initialPluginId,
-  initialCanonicalId,
-  initialTab = "config",
-  initialScope = "operator",
-  initialBotId,
-  initialProjectId,
-}: CapabilitiesPluginsSectionProps) {
+/** Unified `Plugins` section on the Capabilities Page. */
+export function CapabilitiesPluginsSection() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [originFilter, setOriginFilter] = useState<PluginOriginFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [drawerPluginId, setDrawerPluginId] = useState<string | null>(
-    initialPluginId ?? null
-  );
-  const [repoLocalCanonicalId, setRepoLocalCanonicalId] = useState<
-    string | undefined
-  >(initialCanonicalId);
-  const [drawerTab, setDrawerTab] = useState<PluginDrawerTab>(initialTab);
-  const [drawerScope, setDrawerScope] = useState<CapabilityScope>(initialScope);
-  const [drawerBotId, setDrawerBotId] = useState<string | undefined>(
-    initialBotId
-  );
-  const [drawerProjectId, setDrawerProjectId] = useState<string | undefined>(
-    initialProjectId
-  );
   const [storeOpen, setStoreOpen] = useState(false);
   const [localLinkOpen, setLocalLinkOpen] = useState(false);
   const [upgradeTarget, setUpgradeTarget] = useState<PluginOverviewItem | null>(
@@ -156,44 +122,6 @@ export function CapabilitiesPluginsSection({
     readonly projectName: string;
     readonly trust: WorkspaceTrustStatus;
   } | null>(null);
-
-  useEffect(() => {
-    if (initialPluginId) {
-      setRepoLocalCanonicalId(undefined);
-      setDrawerPluginId(initialPluginId);
-      setDrawerTab(initialTab);
-      setDrawerScope(initialScope);
-      if (initialBotId) {
-        setDrawerBotId(initialBotId);
-      }
-      if (initialProjectId) {
-        setDrawerProjectId(initialProjectId);
-      }
-    } else if (initialCanonicalId) {
-      setDrawerPluginId(null);
-      setRepoLocalCanonicalId(initialCanonicalId);
-      setDrawerTab(initialTab);
-      setDrawerScope(initialScope);
-      if (initialBotId) {
-        setDrawerBotId(initialBotId);
-      }
-      if (initialProjectId) {
-        setDrawerProjectId(initialProjectId);
-      }
-    }
-  }, [
-    initialPluginId,
-    initialCanonicalId,
-    initialTab,
-    initialScope,
-    initialBotId,
-    initialProjectId,
-  ]);
-
-  const canonicalIdRefPreview = useMemo(
-    () => (repoLocalCanonicalId === undefined ? null : repoLocalCanonicalId),
-    [repoLocalCanonicalId]
-  );
 
   const pluginsQuery = useQuery({
     queryKey: ["plugins"],
@@ -350,12 +278,6 @@ export function CapabilitiesPluginsSection({
     () => new Set(plugins.map((item) => item.record.canonicalId)),
     [plugins]
   );
-
-  const drawerPlugin =
-    drawerPluginId === null
-      ? null
-      : (plugins.find((item) => item.record.installId === drawerPluginId) ??
-        null);
 
   const isMutating =
     toggleEnabledMutation.isPending ||
@@ -526,8 +448,11 @@ export function CapabilitiesPluginsSection({
                   <button
                     className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left focus-visible:rounded-sm focus-visible:outline-1 focus-visible:outline-ring"
                     onClick={() => {
-                      setDrawerPluginId(plugin.record.installId);
-                      setDrawerTab(alertCount > 0 ? "diagnostics" : "config");
+                      void navigate({
+                        params: { installId: plugin.record.installId },
+                        search: alertCount > 0 ? { tab: "diagnostics" } : {},
+                        to: "/capabilities/plugins/$installId",
+                      });
                     }}
                     type="button"
                   >
@@ -622,8 +547,11 @@ export function CapabilitiesPluginsSection({
 
                     <Button
                       onClick={() => {
-                        setDrawerPluginId(plugin.record.installId);
-                        setDrawerTab("config");
+                        void navigate({
+                          params: { installId: plugin.record.installId },
+                          search: { tab: "config" },
+                          to: "/capabilities/plugins/$installId",
+                        });
                       }}
                       size="sm"
                       type="button"
@@ -654,41 +582,6 @@ export function CapabilitiesPluginsSection({
         )}
       </SettingGroup>
 
-      <PluginDrawer
-        bots={bots}
-        globalDiagnostics={globalDiagnostics}
-        initialBotId={drawerBotId}
-        initialProjectId={drawerProjectId}
-        initialScope={drawerScope}
-        initialTab={drawerTab}
-        isMutating={isMutating}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDrawerPluginId(null);
-            setRepoLocalCanonicalId(undefined);
-          }
-        }}
-        onReload={(installId) => {
-          reloadMutation.mutate(installId);
-        }}
-        onRequestUninstall={(target) => {
-          setUninstallTarget(target);
-        }}
-        onRequestUpgrade={(target) => {
-          setUpgradeTarget(target);
-        }}
-        onToggleEnabled={(installId, enabled) => {
-          toggleEnabledMutation.mutate({ installId, enabled });
-        }}
-        open={
-          drawerPlugin !== null ||
-          (canonicalIdRefPreview !== null && canonicalIdRefPreview.length > 0)
-        }
-        plugin={drawerPlugin}
-        projects={projects}
-        repoLocalCanonicalId={canonicalIdRefPreview ?? undefined}
-      />
-
       <PluginRegistryDialog
         installedCanonicalIds={installedCanonicalIds}
         onOpenChange={setStoreOpen}
@@ -711,8 +604,11 @@ export function CapabilitiesPluginsSection({
         item={pendingInstall?.item ?? null}
         onInstalled={(installId) => {
           setStoreOpen(false);
-          setDrawerPluginId(installId);
-          setDrawerTab("config");
+          void navigate({
+            params: { installId },
+            search: { tab: "config" },
+            to: "/capabilities/plugins/$installId",
+          });
         }}
         onOpenChange={(open) => {
           if (!open) {
@@ -727,8 +623,11 @@ export function CapabilitiesPluginsSection({
 
       <PluginLocalLinkDialog
         onLinked={(linked) => {
-          setDrawerPluginId(linked.record.installId);
-          setDrawerTab("config");
+          void navigate({
+            params: { installId: linked.record.installId },
+            search: { tab: "config" },
+            to: "/capabilities/plugins/$installId",
+          });
         }}
         onOpenChange={setLocalLinkOpen}
         open={localLinkOpen}
@@ -748,11 +647,6 @@ export function CapabilitiesPluginsSection({
         onOpenChange={(open) => {
           if (!open) {
             setUninstallTarget(null);
-          }
-        }}
-        onUninstalled={(removedId) => {
-          if (drawerPluginId === removedId) {
-            setDrawerPluginId(null);
           }
         }}
         open={uninstallTarget !== null}

@@ -3,6 +3,8 @@ import type { PluginDiagnosticItem } from "@workspace/shared/plugin";
 import { pluginMcpServerId } from "@workspace/shared/plugin";
 import type { client } from "@workspace/ui/lib/orpc";
 
+import type { PluginHealthState } from "./plugin-badges";
+
 export { pluginMcpServerId };
 
 export type PluginOverviewItem = Awaited<
@@ -54,6 +56,23 @@ export function matchesPluginDiagnostic(
     item.installId === plugin.record.installId ||
     item.canonicalId === plugin.record.canonicalId
   );
+}
+
+/** Resolve visual health state combining record status and alert diagnostics. */
+export function resolvePluginHealthState(
+  plugin: PluginOverviewItem,
+  diagnostics: readonly PluginDiagnosticItem[]
+): PluginHealthState {
+  if (plugin.record.status === "quarantined") {
+    return "quarantined";
+  }
+  if (plugin.record.status === "broken") {
+    return "broken";
+  }
+  const hasAlert = diagnostics.some(
+    (item) => item.severity === "alert" && matchesPluginDiagnostic(item, plugin)
+  );
+  return hasAlert ? "warning" : "active";
 }
 
 /** Display title for an Install Record, preferring manifest displayName/name over canonicalId. */

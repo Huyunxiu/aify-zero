@@ -52,7 +52,6 @@ import {
   useCapabilityBotToggle,
 } from "./bot-assignment-popover";
 import { CapabilityOriginBadge } from "./plugins/plugin-badges";
-import { PluginDrawer } from "./plugins/plugin-drawer";
 import {
   invalidatePluginQueries,
   pluginDisplayName,
@@ -630,7 +629,6 @@ export function CapabilitiesSkillsSection() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SkillSourceFilter>("all");
   const [selectedSkillKey, setSelectedSkillKey] = useState<string | null>(null);
-  const [drawerPluginId, setDrawerPluginId] = useState<string | null>(null);
   const [upgradeTarget, setUpgradeTarget] = useState<PluginOverviewItem | null>(
     null
   );
@@ -655,11 +653,6 @@ export function CapabilitiesSkillsSection() {
   const assignmentsQuery = useQuery({
     queryKey: ["capability-assignments"],
     queryFn: async () => await client.bot.listCapabilityAssignments(),
-  });
-
-  const projectsQuery = useQuery({
-    queryKey: ["list_projects"],
-    queryFn: async () => await client.project.list(),
   });
 
   const toggleGlobalMutation = useMutation({
@@ -689,17 +682,6 @@ export function CapabilitiesSkillsSection() {
     },
   });
 
-  const reloadPluginMutation = useMutation({
-    mutationFn: async (installId: string) =>
-      await client.plugin.reload({ installId }),
-    onSuccess: async () => {
-      await invalidatePluginQueries(queryClient);
-    },
-    onError: (error: unknown) => {
-      toast({ description: getErrorMessage(error), type: "error" });
-    },
-  });
-
   const hostAndBuiltinSkills = useMemo(
     () => skillsQuery.data?.skills ?? [],
     [skillsQuery.data?.skills]
@@ -715,7 +697,6 @@ export function CapabilitiesSkillsSection() {
   const roots = skillsQuery.data?.roots ?? [];
   const diagnostics = skillsQuery.data?.diagnostics ?? [];
   const bots = assignmentsQuery.data?.bots ?? [];
-  const projects = projectsQuery.data?.projects ?? [];
 
   const unifiedSkills = useMemo(
     () =>
@@ -775,11 +756,6 @@ export function CapabilitiesSkillsSection() {
     [busySkillBotIds, busyPluginBotIds]
   );
 
-  const drawerPlugin =
-    drawerPluginId === null
-      ? null
-      : (plugins.find((p) => p.record.installId === drawerPluginId) ?? null);
-
   return (
     <>
       <CapabilitiesSkillsView
@@ -792,12 +768,17 @@ export function CapabilitiesSkillsSection() {
           toggleGlobalMutation.isPending || togglePluginMutation.isPending
         }
         onManageRegistrySkill={(plugin) => {
-          setDrawerPluginId(plugin.record.installId);
+          void navigate({
+            params: { installId: plugin.record.installId },
+            search: { tab: "config" },
+            to: "/capabilities/plugins/$installId",
+          });
         }}
         onOpenOwningPlugin={(installId) => {
           void navigate({
-            to: "/capabilities/plugins",
-            search: { plugin: installId, tab: "components" },
+            params: { installId },
+            search: { tab: "components" },
+            to: "/capabilities/plugins/$installId",
           });
         }}
         onOpenRoot={(root) => {
@@ -831,30 +812,6 @@ export function CapabilitiesSkillsSection() {
         sourceFilter={sourceFilter}
       />
 
-      <PluginDrawer
-        bots={bots}
-        globalDiagnostics={globalPluginDiagnostics}
-        isMutating={
-          togglePluginMutation.isPending || reloadPluginMutation.isPending
-        }
-        onOpenChange={(open) => {
-          if (!open) {
-            setDrawerPluginId(null);
-          }
-        }}
-        onReload={(installId) => {
-          reloadPluginMutation.mutate(installId);
-        }}
-        onRequestUninstall={setUninstallTarget}
-        onRequestUpgrade={setUpgradeTarget}
-        onToggleEnabled={(installId, enabled) => {
-          togglePluginMutation.mutate({ installId, enabled });
-        }}
-        open={drawerPlugin !== null}
-        plugin={drawerPlugin}
-        projects={projects}
-      />
-
       <PluginUpgradeDialog
         onOpenChange={(open) => {
           if (!open) {
@@ -869,11 +826,6 @@ export function CapabilitiesSkillsSection() {
         onOpenChange={(open) => {
           if (!open) {
             setUninstallTarget(null);
-          }
-        }}
-        onUninstalled={(removedId) => {
-          if (drawerPluginId === removedId) {
-            setDrawerPluginId(null);
           }
         }}
         open={uninstallTarget !== null}
