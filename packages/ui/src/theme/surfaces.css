@@ -10,8 +10,6 @@
  * blurred backdrop and stays translucent, so it needs no second blur of its own.
  * A floating or in-page surface has no backdrop behind it, so it carries the
  * blur itself.
- *
- * Every surface keeps one edge: its shadow ring or its border.
  */
 
 @layer components {

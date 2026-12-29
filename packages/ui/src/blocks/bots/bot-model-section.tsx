@@ -226,7 +226,7 @@ export function BotModelSection() {
               value={instructions}
               aria-label={t("bots.model.instructionsTitle")}
               placeholder={t("bots.model.instructionsPlaceholder")}
-              className="min-h-36 resize-y shadow-xs"
+              className="min-h-36 resize-y shadow-2xs"
               onChange={(event) => {
                 setInstructions(event.target.value);
               }}
@@ -353,7 +353,7 @@ export function BotModelSection() {
                     min={0.5}
                     max={0.95}
                     step={0.05}
-                    className="w-28 shadow-xs"
+                    className="w-28 shadow-2xs"
                     value={compactionDraft.thresholdRatio}
                     onChange={(event) => {
                       const val = Number(event.target.value);
@@ -379,7 +379,7 @@ export function BotModelSection() {
                     type="number"
                     min={0}
                     step={1000}
-                    className="w-32 shadow-xs"
+                    className="w-32 shadow-2xs"
                     value={compactionDraft.keepRecentTokens}
                     onChange={(event) => {
                       const val = Number(event.target.value);

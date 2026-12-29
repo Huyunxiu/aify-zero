@@ -1,5 +1,6 @@
 import { Dialog, DialogContent } from "@workspace/ui/components/dialog";
 import { ROUTE_OVERLAY_PROPS } from "@workspace/ui/lib/modal-layer";
+import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
 type RouteOverlayDialogProps = {
@@ -62,7 +63,7 @@ export function RouteOverlayDialog({
     >
       <DialogContent
         {...ROUTE_OVERLAY_PROPS}
-        className={className}
+        className={cn("border-0 shadow-none", className)}
         finalFocus={finalFocus}
         showCloseButton={false}
       >

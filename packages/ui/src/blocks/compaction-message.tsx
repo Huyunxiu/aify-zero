@@ -62,7 +62,7 @@ export function CompactionMessage({ record }: { record?: CompactionRecord }) {
         <span className="shrink-0 text-xs tabular-nums">{tokens}</span>
       </Marker>
       <DialogContent
-        className="flex h-dvh max-w-none flex-col items-center overflow-y-scroll bg-transparent p-0 py-12 ring-0 sm:max-w-none"
+        className="flex h-dvh max-w-none flex-col items-center overflow-y-scroll py-12 sm:max-w-none"
         onClick={(event) => {
           // 全屏的 popup 盖住了 backdrop，“点外面关闭”落空；点到 popup 自己
           // 的空白处，就当作点了遮罩。

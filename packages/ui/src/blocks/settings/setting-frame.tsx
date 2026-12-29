@@ -63,7 +63,7 @@ function SettingGroup({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="item-group"
       data-part="setting-group"
       className={cn(
-        "group/item-group flex w-full flex-col rounded-lg bg-card shadow-xs",
+        "group/item-group flex w-full flex-col rounded-lg border border-border bg-card shadow-xs",
         className
       )}
       {...props}

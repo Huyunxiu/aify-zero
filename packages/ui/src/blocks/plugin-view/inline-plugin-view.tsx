@@ -417,10 +417,10 @@ export function FramedPluginViewStack({
             views.map((view) => (
               <button
                 className={cn(
-                  "truncate rounded px-2 py-0.5 transition-colors",
+                  "truncate rounded border px-2 py-0.5 transition-colors",
                   view.viewHandle === active.viewHandle
-                    ? "bg-background font-medium text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "border-border bg-background font-medium text-foreground shadow-2xs"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
                 )}
                 key={view.viewHandle}
                 onClick={() => setSelectedHandle(view.viewHandle)}

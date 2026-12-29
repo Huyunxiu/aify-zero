@@ -241,7 +241,7 @@ function UpdateSettingsContent({
               }}
               value={preferences.mode}
             >
-              <SelectTrigger className="w-36 border-none shadow-xs">
+              <SelectTrigger className="w-36 shadow-2xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent alignItemWithTrigger>
@@ -275,7 +275,7 @@ function UpdateSettingsContent({
               }}
               value={preferences.channel}
             >
-              <SelectTrigger className="w-36 border-none shadow-xs">
+              <SelectTrigger className="w-36 shadow-2xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent alignItemWithTrigger>

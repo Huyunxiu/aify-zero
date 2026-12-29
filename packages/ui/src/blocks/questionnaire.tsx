@@ -284,7 +284,7 @@ export const QuestionnaireCard = ({
 
   return (
     <div className="pl-6 pb-0.5 pr-0.5">
-      <div className="relative flex flex-col gap-3 overflow-hidden rounded-[calc(var(--radius-xl)-2px)] bg-background p-3 shadow-2xs">
+      <div className="relative flex flex-col gap-3 overflow-hidden rounded-[calc(var(--radius-xl)-2px)] border border-border bg-background p-3 shadow-2xs">
         <QuestionnaireForm onRespond={onRespond} part={part} />
       </div>
     </div>
@@ -308,7 +308,7 @@ export const QuestionnaireComposer = ({
   }
 
   return (
-    <div className="relative flex max-h-[60vh] w-full min-w-0 flex-col overflow-y-auto rounded-[calc(var(--radius-xl)-2px)] bg-background p-4 shadow-2xs">
+    <div className="relative flex max-h-[60vh] w-full min-w-0 flex-col overflow-y-auto rounded-[calc(var(--radius-xl)-2px)] border border-border bg-background p-4 shadow-2xs">
       <QuestionnaireForm onRespond={onRespond} part={part} />
     </div>
   );

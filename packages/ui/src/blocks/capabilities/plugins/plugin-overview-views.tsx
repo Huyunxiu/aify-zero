@@ -64,7 +64,7 @@ export function PluginCards({
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {items.map((item) => (
         <li className="min-w-0" key={item.plugin.record.installId}>
-          <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
+          <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm">
             <h2 className="min-w-0 break-words">
               <button
                 className={cn(

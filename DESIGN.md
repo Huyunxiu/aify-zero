@@ -30,12 +30,12 @@ This file is for the product interface in `packages/ui`. It is not for marketing
 
 ## How shadcn and ui-sdk components adapt automatically
 
-Each theme CSS file declares the full `--aify-*` **Theme Token** set (40 color tokens, 7
+Each theme CSS file declares the full `--aify-*` **Theme Token** set (41 color tokens, 7
 elevation shadows, geometry, optical blur, typography, density, scrollbars, and 16
 terminal colors). `packages/ui/src/styles/globals.css` bridges those tokens into the
-standard shadcn CSS variables (`--background` through `--sidebar-ring`, `--extreme`, status
-tokens, `--radius`, `--font-sans`, `--font-mono`, and `--shadow-2xs` through `--shadow-2xl`)
-and maps them under `@theme inline`.
+standard shadcn CSS variables (`--background` through `--sidebar-ring`, `--border-strong`,
+`--extreme`, status tokens, `--radius`, `--font-sans`, `--font-mono`, and `--shadow-2xs`
+through `--shadow-2xl`) and maps them under `@theme inline`.
 
 Because every utility compiles to `var(--token)` and `@layer ui-sdk;` sits on line 1 of
 `packages/ui/src/styles/globals.css`, newly installed shadcn / `ui-sdk` components inherit
@@ -83,7 +83,7 @@ Use the named roles. Each one answers a question you should not answer yourself.
 | A quiet opaque surface              | `bg-muted`, `bg-secondary`                                                                                 |
 | Hover and floating highlight (wash) | `bg-accent`, `text-accent-foreground`                                                                      |
 | A filled action                     | `bg-primary`, `text-primary-foreground`, `bg-destructive`, `text-destructive-foreground`                   |
-| A line or a border                  | `border-border`, `border-input`, `ring-ring`                                                               |
+| A line or a border                  | `border-border`, `border-border-strong`, `border-input`, `ring-ring`                                       |
 | Status text or icon                 | `text-warning`, `text-info`, `text-success`, `text-destructive`                                            |
 | Filled status surface               | `bg-warning text-warning-foreground`, `bg-info text-info-foreground`, `bg-success text-success-foreground` |
 | Data series                         | `fill-chart-1` … `fill-chart-6`                                                                            |
@@ -92,14 +92,21 @@ Use the named roles. Each one answers a question you should not answer yourself.
 `muted-foreground` is the one exception to the `*-foreground` rule: it is quiet text on
 the page, not text on a muted fill. Use it for a description, a timestamp, or a label.
 
-### Shadow and elevation pairing
+### Borders, shadows, and elevation
 
-Use `shadow-2xs` to `shadow-2xl`. They map to `--aify-shadow-2xs` through
-`--aify-shadow-2xl`, so each theme defines its own geometry and depth:
+Borders and shadows are orthogonal. `border` draws the edge at `--aify-border-width`
+(`--hairline`), and `shadow-2xs` through `shadow-2xl` draw pure drop shadows from
+`--aify-shadow-2xs` through `--aify-shadow-2xl` with no embedded `0 0 0 1px` rim. Combine
+them without double edges:
 
-- `bg-card`: pair with `shadow-xs` or `border-border`.
-- `bg-popover`: pair with `shadow-md` or `shadow-lg`.
-- Modal dialogs: pair with `shadow-xl` or `shadow-2xl`.
+- Form controls (`Input`, `Textarea`, `SelectTrigger`): `border border-input`, optionally
+  with `shadow-2xs`.
+- Static `bg-card`: `border border-border`, optionally with `shadow-xs`.
+- Interactive `bg-card` (hover lift): `border border-border bg-card
+transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm`.
+- Floating `bg-popover` and menus: `border border-border` with `shadow-sm`, `shadow-md`, or
+  `shadow-lg`.
+- Modal dialogs: `border border-border` with `shadow-xl` or `shadow-2xl`.
 
 An arbitrary shadow is allowed only when it composes existing tokens.
 
@@ -126,7 +133,7 @@ An arbitrary shadow is allowed only when it composes existing tokens.
 text-destructive`); reserve solid `bg-destructive text-destructive-foreground` for
   explicit destructive actions.
 - **Segmented control**: a selected segment is a raised surface: `bg-card` with
-  `shadow-sm`, on a `bg-muted` tray.
+  `border border-border` and `shadow-2xs`, on a `bg-muted` tray.
 - **Hover and floating selection**:
 
 ```tsx
@@ -141,14 +148,17 @@ text-destructive`); reserve solid `bg-destructive text-destructive-foreground` f
 
 Do not re-decide these in a component.
 
-1. **The border is a veil (or theme-defined).** `--border` works across page, card, and
-   popover surfaces; components never hardcode border colors.
-2. **Unknown or floating states use the `--accent` wash; persistent opaque surfaces on a
+1. **The border is a veil (or theme-defined).** `--border` and `--border-strong` work across
+   page, card, and popover surfaces; components never hardcode border colors.
+2. **Borders and shadows are orthogonal.** `--aify-shadow-*` carries only drop shadows and
+   never includes a `0 0 0 1px` faux border. Every surface that needs an edge declares
+   `border` explicitly so all edges honor `--aify-border-width` (`--hairline`).
+3. **Unknown or floating states use the `--accent` wash; persistent opaque surfaces on a
    known background take `bg-muted` or `bg-secondary`.**
-3. **Text on a fill uses that fill's `*-foreground`.** Page prose uses `text-foreground`;
+4. **Text on a fill uses that fill's `*-foreground`.** Page prose uses `text-foreground`;
    quiet prose uses `text-muted-foreground`; status icons and labels on the page use
    `text-warning` / `text-info` / `text-success` / `text-destructive`.
-4. **Keep `@layer ui-sdk;` first and avoid broad child selectors.** Popups in `ui-sdk`
+5. **Keep `@layer ui-sdk;` first and avoid broad child selectors.** Popups in `ui-sdk`
    render in place as `[popover]`, and boolean state attributes are empty strings, so write
    `[data-selected]` instead of `[data-selected="true"]`.
 
@@ -156,6 +166,8 @@ Do not re-decide these in a component.
 
 - **Opaque `hover:bg-muted` inside floating surfaces.** Use `hover:bg-accent`.
 - **Using `*-foreground` tokens on the page without their matching fill.**
+- **Embedding a `0 0 0 1px` rim inside `--aify-shadow-*` or using `ring-1` as a surface
+  border.** Both ignore `--hairline` and create double edges when paired with `border`.
 - **Invented shadows or hardcoded literal colors in component `className`.**
 - **Bypassing `@layer ui-sdk;` or writing `neutral-*` classes.** The neutral ramp was
   retired; use semantic roles (`bg-card`, `bg-muted`, `bg-popover`).
@@ -174,8 +186,9 @@ Do not re-decide these in a component.
 ## Checks that hold the line
 
 - `packages/ui/tests/theme-contract.test.ts` — every shipped theme declares every required
-  `--aify-*` token, `globals.css` bridges every token and keeps `@layer ui-sdk;` first,
-  and basic contrast floors hold.
+  `--aify-*` token (including `--aify-border-strong`), keeps `--aify-shadow-*` free of faux
+  `0 0 0 <width>` border rings, `globals.css` bridges every token and keeps `@layer ui-sdk;`
+  first, and basic contrast floors hold.
 - `packages/ui/tests/theme-registry.test.ts` — the registry, mode locks, syntax mappings,
   and the first-paint script in `apps/web/index.html` agree.
 - `packages/ui/tests/theme-syntax.test.ts` — syntax theme linkage works across themes.

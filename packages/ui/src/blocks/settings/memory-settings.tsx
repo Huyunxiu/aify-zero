@@ -302,7 +302,7 @@ export const MemorySettingsView = ({
                   modelSelectionValid ? currentModelValue : AUTO_MODEL_VALUE
                 }
               >
-                <SelectTrigger className="w-56 border-none shadow-xs">
+                <SelectTrigger className="w-56 shadow-2xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger>

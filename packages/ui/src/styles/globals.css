@@ -70,6 +70,7 @@
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
+  --color-border-strong: var(--border-strong);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
@@ -140,6 +141,7 @@
   --destructive: var(--aify-status-destructive);
   --destructive-foreground: var(--aify-text-on-destructive);
   --border: var(--aify-border);
+  --border-strong: var(--aify-border-strong);
   --input: var(--aify-border-input);
   --ring: var(--aify-focus-ring);
   --chart-1: var(--aify-chart-1);

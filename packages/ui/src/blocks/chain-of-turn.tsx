@@ -412,7 +412,7 @@ export const AgentStepContent = ({
     <DialogContent
       data-step-part="content"
       className={cn(
-        "flex flex-col items-center bg-transparent ring-0 p-0 py-12 sm:max-w-none max-w-none h-dvh overflow-y-scroll",
+        "flex h-dvh max-w-none flex-col items-center overflow-y-scroll py-12 sm:max-w-none",
         className
       )}
       showCloseButton={false}

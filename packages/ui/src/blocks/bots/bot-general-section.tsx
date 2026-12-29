@@ -236,7 +236,7 @@ export function BotGeneralSection() {
               <Input
                 value={name}
                 aria-label={t("bots.fields.name")}
-                className="w-64 shadow-xs"
+                className="w-64 shadow-2xs"
                 onChange={(event) => {
                   setName(event.target.value);
                 }}
@@ -255,7 +255,7 @@ export function BotGeneralSection() {
                 value={description}
                 aria-label={t("bots.fields.description")}
                 placeholder={t("bots.fields.descriptionPlaceholder")}
-                className="w-64 shadow-xs"
+                className="w-64 shadow-2xs"
                 onChange={(event) => {
                   setDescription(event.target.value);
                 }}
@@ -281,7 +281,7 @@ export function BotGeneralSection() {
                   });
                 }}
               >
-                <SelectTrigger className="w-56 border-none shadow-xs">
+                <SelectTrigger className="w-56 shadow-2xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

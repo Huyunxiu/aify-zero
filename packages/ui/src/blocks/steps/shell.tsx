@@ -181,7 +181,7 @@ export const StepFrame = ({
 
   return (
     <div
-      className="flex min-w-0 flex-col rounded-xl bg-card p-5 shadow-lg"
+      className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-5 shadow-lg"
       data-part={dialogSurface ? "dialog" : undefined}
     >
       {hasHead ? (

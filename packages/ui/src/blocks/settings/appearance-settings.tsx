@@ -67,7 +67,7 @@ function SettingSelectRow<Value extends string>({
           }}
           value={value}
         >
-          <SelectTrigger className="w-40 border-none shadow-xs">
+          <SelectTrigger className="w-40 shadow-2xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent alignItemWithTrigger>

@@ -27,10 +27,11 @@ import type { ToolApprovalAnswer } from "./chain-of-turn";
  * key.
  */
 const ROW_BADGE =
-  "flex size-5.5 shrink-0 items-center justify-center rounded-sm bg-muted px-0 font-normal text-muted-foreground text-xs tabular-nums transition-[background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
+  "flex size-5.5 shrink-0 items-center justify-center rounded-sm border border-transparent bg-muted px-0 font-normal text-muted-foreground text-xs tabular-nums transition-[background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
 
 /** The surface paint every mount uses for the card. */
-export const APPROVAL_CARD_SURFACE = "rounded-lg bg-card p-1.5 shadow-xs";
+export const APPROVAL_CARD_SURFACE =
+  "rounded-lg border border-border bg-card p-1.5 shadow-xs";
 
 /**
  * How a Tool reads in the card title: `server · tool` for an MCP Tool, its own
@@ -422,9 +423,9 @@ export function ApprovalCard({
                 <button
                   aria-label={t("approvalCard.denySubmit")}
                   className={cn(
-                    "grid size-5.5 shrink-0 place-items-center rounded-sm bg-muted text-muted-foreground",
-                    "transition-[background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-                    "group-focus-within/field:bg-card group-focus-within/field:shadow-2xs group-hover/field:bg-card group-hover/field:shadow-2xs"
+                    "grid size-5.5 shrink-0 place-items-center rounded-sm border border-transparent bg-muted text-muted-foreground",
+                    "transition-[background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                    "group-focus-within/field:border-border group-focus-within/field:bg-card group-focus-within/field:shadow-2xs group-hover/field:border-border group-hover/field:bg-card group-hover/field:shadow-2xs"
                   )}
                   disabled={disabled}
                   onClick={deny}
@@ -438,7 +439,7 @@ export function ApprovalCard({
                   aria-hidden
                   className={cn(
                     ROW_BADGE,
-                    "group-focus-within/field:bg-card group-focus-within/field:shadow-2xs group-hover/field:bg-card group-hover/field:shadow-2xs"
+                    "group-focus-within/field:border-border group-focus-within/field:bg-card group-focus-within/field:shadow-2xs group-hover/field:border-border group-hover/field:bg-card group-hover/field:shadow-2xs"
                   )}
                 >
                   <span className="font-normal">{index + 1}</span>
@@ -484,7 +485,7 @@ export function ApprovalCard({
                 aria-hidden
                 className={cn(
                   ROW_BADGE,
-                  "group-focus-visible/row:bg-card group-focus-visible/row:shadow-2xs group-hover/row:bg-card group-hover/row:shadow-2xs"
+                  "group-focus-visible/row:border-border group-focus-visible/row:bg-card group-focus-visible/row:shadow-2xs group-hover/row:border-border group-hover/row:bg-card group-hover/row:shadow-2xs"
                 )}
               >
                 <span className="font-normal group-focus-visible/row:hidden group-hover/row:hidden">
