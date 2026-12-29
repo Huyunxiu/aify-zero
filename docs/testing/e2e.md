@@ -173,6 +173,7 @@ Use these cases as a starting point for a change to one surface:
 | Wave 2 Artifacts: pins, context, AI, offline, fileViewers | `artifacts-wave2.e2e.ts`                           |
 | Session list and sidebar                                  | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`  |
 | Run Guard budgets, Continue, and subagent stop            | `run-guard.e2e.ts`                                 |
+| Outbox notifications and hidden-page Read Mark            | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`            |
 | Bot delete (settings, sidebar, hidden Session)            | `bot-delete.e2e.ts`                                |
 
 ## What the cases do
