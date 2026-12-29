@@ -1313,6 +1313,10 @@
         "plugin": "Plugin",
         "registry": "Registry"
       },
+      "views": {
+        "cards": "Card",
+        "list": "List"
+      },
       "actions": {
         "browseStore": "Store",
         "addLocal": "Local link",

@@ -19,6 +19,8 @@ import {
   ArrowUpRightIcon,
   FolderPlusIcon,
   GlobeIcon,
+  LayoutGridIcon,
+  ListIcon,
   RefreshCwIcon,
   SearchIcon,
   Settings2Icon,
@@ -46,6 +48,12 @@ import {
 import { CapabilityOriginBadge, PluginHealthBadge } from "./plugin-badges";
 import { PluginInstallConfirmDialog } from "./plugin-install-confirm-dialog";
 import { PluginLocalLinkDialog } from "./plugin-local-link-dialog";
+import { PluginCards } from "./plugin-overview-views";
+import type {
+  PluginOverviewLayout,
+  PluginOverviewOrigin,
+  PluginOverviewViewItem,
+} from "./plugin-overview-views";
 import {
   formatPinLabel,
   invalidatePluginQueries,
@@ -104,6 +112,7 @@ export function CapabilitiesPluginsSection() {
 
   const [originFilter, setOriginFilter] = useState<PluginOriginFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [layout, setLayout] = useState<PluginOverviewLayout>("list");
   const [storeOpen, setStoreOpen] = useState(false);
   const [localLinkOpen, setLocalLinkOpen] = useState(false);
   const [upgradeTarget, setUpgradeTarget] = useState<PluginOverviewItem | null>(
@@ -274,6 +283,139 @@ export function CapabilitiesPluginsSection() {
   const registryOriginCount = plugins.filter(
     (item) => pluginCapabilityOrigin(item) === "registry"
   ).length;
+
+  const pluginItems: PluginOverviewViewItem[] = visiblePlugins.map((plugin) => {
+    const name = pluginDisplayName(plugin);
+    const health = resolvePluginHealthState(plugin, globalDiagnostics);
+    const alertCount = globalDiagnostics.filter(
+      (item) =>
+        item.severity === "alert" && matchesPluginDiagnostic(item, plugin)
+    ).length;
+    const origin: PluginOverviewOrigin = pluginCapabilityOrigin(plugin);
+
+    return {
+      alertCount,
+      contributionCount:
+        plugin.skills.length + plugin.mcpServers.length + plugin.hooks.length,
+      health,
+      name,
+      onOpen: () => {
+        void navigate({
+          params: { installId: plugin.record.installId },
+          search: alertCount > 0 ? { tab: "diagnostics" } : {},
+          to: "/capabilities/plugins/$installId",
+        });
+      },
+      origin,
+      pinLabel: formatPinLabel(
+        plugin.record.pin,
+        t("capabilities.plugins.pinLocal")
+      ),
+      plugin,
+      summary:
+        plugin.record.errorSummary ??
+        plugin.manifest?.description ??
+        plugin.record.canonicalId,
+    };
+  });
+
+  const renderPluginActions = (
+    plugin: PluginOverviewItem,
+    name: string,
+    compact: boolean
+  ) => {
+    const configureLabel = t("capabilities.plugins.actions.configure");
+    const reloadLabel = t("capabilities.plugins.actions.reload");
+    const upgradeLabel = t("capabilities.plugins.actions.upgrade");
+
+    return (
+      <>
+        {plugin.record.installMode === "builtin" ? null : plugin.record
+            .installMode === "local-link" ? (
+          <Button
+            aria-label={compact ? reloadLabel : undefined}
+            disabled={isMutating}
+            onClick={() => {
+              reloadMutation.mutate(plugin.record.installId);
+            }}
+            size={compact ? "icon-sm" : "sm"}
+            title={compact ? reloadLabel : undefined}
+            type="button"
+            variant={compact ? "ghost" : "outline"}
+          >
+            <RefreshCwIcon aria-hidden className="size-3.5" />
+            {compact ? null : reloadLabel}
+          </Button>
+        ) : (
+          <Button
+            aria-label={compact ? upgradeLabel : undefined}
+            disabled={isMutating}
+            onClick={() => {
+              setUpgradeTarget(plugin);
+            }}
+            size={compact ? "icon-sm" : "sm"}
+            title={compact ? upgradeLabel : undefined}
+            type="button"
+            variant={compact ? "ghost" : "outline"}
+          >
+            <ArrowUpRightIcon aria-hidden className="size-3.5" />
+            {compact ? null : upgradeLabel}
+          </Button>
+        )}
+
+        <BotAssignmentPopover
+          bots={bots}
+          busyBotIds={busyBotIds}
+          isAllMode={(bot) => bot.plugins?.mode === "all"}
+          isUsing={(bot) =>
+            isBotUsingPlugin(
+              bot.plugins,
+              plugin.record.installId,
+              plugin.record.defaultForAllBots,
+              plugin.record.installedBy
+            )
+          }
+          label={`${t("capabilities.bots.assignTitle")} ${name}`}
+          onToggle={(bot, checked) => {
+            void toggleBot(plugin.record.installId, bot, checked);
+          }}
+        />
+
+        <Button
+          aria-label={compact ? configureLabel : undefined}
+          onClick={() => {
+            void navigate({
+              params: { installId: plugin.record.installId },
+              search: { tab: "config" },
+              to: "/capabilities/plugins/$installId",
+            });
+          }}
+          size={compact ? "icon-sm" : "sm"}
+          title={compact ? configureLabel : undefined}
+          type="button"
+          variant="ghost"
+        >
+          <Settings2Icon aria-hidden className="size-3.5" />
+          {compact ? null : configureLabel}
+        </Button>
+
+        <Switch
+          aria-label={t("capabilities.plugins.enableLabel", {
+            name,
+          })}
+          checked={plugin.record.enabled}
+          disabled={isMutating}
+          onCheckedChange={(enabled) => {
+            toggleEnabledMutation.mutate({
+              installId: plugin.record.installId,
+              enabled,
+            });
+          }}
+        />
+      </>
+    );
+  };
+
   const installedCanonicalIds = useMemo(
     () => new Set(plugins.map((item) => item.record.canonicalId)),
     [plugins]
@@ -391,6 +533,32 @@ export function CapabilitiesPluginsSection() {
           <GlobeIcon aria-hidden className="size-3.5" />
           {t("capabilities.plugins.actions.browseStore")}
         </Button>
+
+        <SegmentedControl
+          onValueChange={(next) => {
+            if (next === "cards" || next === "list") {
+              setLayout(next);
+            }
+          }}
+          value={layout}
+        >
+          <SegmentedControlItem
+            aria-label={t("capabilities.plugins.views.cards")}
+            className="h-7 sm:h-7"
+            title={t("capabilities.plugins.views.cards")}
+            value="cards"
+          >
+            <LayoutGridIcon aria-hidden className="size-4" />
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            aria-label={t("capabilities.plugins.views.list")}
+            className="h-7 sm:h-7"
+            title={t("capabilities.plugins.views.list")}
+            value="list"
+          >
+            <ListIcon aria-hidden className="size-4" />
+          </SegmentedControlItem>
+        </SegmentedControl>
       </div>
 
       {!pluginHooksEnabled ? (
@@ -413,174 +581,83 @@ export function CapabilitiesPluginsSection() {
         />
       ))}
 
-      <SettingGroup>
-        {pluginsQuery.isLoading ? (
+      {pluginsQuery.isLoading || visiblePlugins.length === 0 ? (
+        <SettingGroup>
           <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
-            {t("capabilities.loading")}
+            {pluginsQuery.isLoading
+              ? t("capabilities.loading")
+              : plugins.length === 0
+                ? t("capabilities.plugins.empty")
+                : t("capabilities.noMatches")}
           </div>
-        ) : visiblePlugins.length === 0 ? (
-          <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
-            {plugins.length === 0
-              ? t("capabilities.plugins.empty")
-              : t("capabilities.noMatches")}
-          </div>
-        ) : (
-          visiblePlugins.map((plugin, index) => {
-            const name = pluginDisplayName(plugin);
-            const health = resolvePluginHealthState(plugin, globalDiagnostics);
-            const alertCount = globalDiagnostics.filter(
-              (item) =>
-                item.severity === "alert" &&
-                matchesPluginDiagnostic(item, plugin)
-            ).length;
-            const contributionCount =
-              plugin.skills.length +
-              plugin.mcpServers.length +
-              plugin.hooks.length;
-
-            return (
-              <Fragment key={plugin.record.installId}>
-                {index > 0 ? <SettingSeparator /> : null}
-                <SettingItem
-                  className="transition-colors hover:bg-accent/50"
-                  variant="muted"
+        </SettingGroup>
+      ) : layout === "list" ? (
+        <SettingGroup>
+          {pluginItems.map((item, index) => (
+            <Fragment key={item.plugin.record.installId}>
+              {index > 0 ? <SettingSeparator /> : null}
+              <SettingItem
+                className="transition-colors first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-accent/50"
+                variant="muted"
+              >
+                <button
+                  className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left focus-visible:rounded-sm focus-visible:outline-1 focus-visible:outline-ring"
+                  onClick={item.onOpen}
+                  type="button"
                 >
-                  <button
-                    className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left focus-visible:rounded-sm focus-visible:outline-1 focus-visible:outline-ring"
-                    onClick={() => {
-                      void navigate({
-                        params: { installId: plugin.record.installId },
-                        search: alertCount > 0 ? { tab: "diagnostics" } : {},
-                        to: "/capabilities/plugins/$installId",
-                      });
-                    }}
-                    type="button"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={
-                          plugin.record.enabled
-                            ? "font-medium text-sm"
-                            : "font-medium text-muted-foreground text-sm"
-                        }
-                      >
-                        {name}
-                      </span>
-                      <CapabilityOriginBadge
-                        isLocalDev={plugin.record.installMode === "local-link"}
-                        origin={pluginCapabilityOrigin(plugin)}
-                      />
-                      <span className="font-mono text-muted-foreground text-xs">
-                        {formatPinLabel(
-                          plugin.record.pin,
-                          t("capabilities.plugins.pinLocal")
-                        )}
-                      </span>
-                      <PluginHealthBadge health={health} />
-                      {alertCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-warning text-xs tabular-nums">
-                          <TriangleAlertIcon aria-hidden className="size-3.5" />
-                          {t("capabilities.plugins.counts.diagnostics", {
-                            count: alertCount,
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
-                    <span className="line-clamp-1 text-muted-foreground text-xs">
-                      {plugin.record.errorSummary ??
-                        plugin.manifest?.description ??
-                        plugin.record.canonicalId}
-                      {" · "}
-                      {t("capabilities.plugins.counts.contributions", {
-                        count: contributionCount,
-                      })}
-                    </span>
-                  </button>
-
-                  <SettingItemActions className="flex shrink-0 items-center gap-1.5">
-                    {plugin.record.installMode === "builtin" ? null : plugin
-                        .record.installMode === "local-link" ? (
-                      <Button
-                        disabled={isMutating}
-                        onClick={() => {
-                          reloadMutation.mutate(plugin.record.installId);
-                        }}
-                        size="sm"
-                        type="button"
-                        variant="outline"
-                      >
-                        <RefreshCwIcon aria-hidden className="size-3.5" />
-                        {t("capabilities.plugins.actions.reload")}
-                      </Button>
-                    ) : (
-                      <Button
-                        disabled={isMutating}
-                        onClick={() => {
-                          setUpgradeTarget(plugin);
-                        }}
-                        size="sm"
-                        type="button"
-                        variant="outline"
-                      >
-                        <ArrowUpRightIcon aria-hidden className="size-3.5" />
-                        {t("capabilities.plugins.actions.upgrade")}
-                      </Button>
-                    )}
-
-                    <BotAssignmentPopover
-                      bots={bots}
-                      busyBotIds={busyBotIds}
-                      isAllMode={(bot) => bot.plugins?.mode === "all"}
-                      isUsing={(bot) =>
-                        isBotUsingPlugin(
-                          bot.plugins,
-                          plugin.record.installId,
-                          plugin.record.defaultForAllBots,
-                          plugin.record.installedBy
-                        )
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={
+                        item.plugin.record.enabled
+                          ? "font-medium text-sm"
+                          : "font-medium text-muted-foreground text-sm"
                       }
-                      label={`${t("capabilities.bots.assignTitle")} ${name}`}
-                      onToggle={(bot, checked) => {
-                        void toggleBot(plugin.record.installId, bot, checked);
-                      }}
-                    />
-
-                    <Button
-                      onClick={() => {
-                        void navigate({
-                          params: { installId: plugin.record.installId },
-                          search: { tab: "config" },
-                          to: "/capabilities/plugins/$installId",
-                        });
-                      }}
-                      size="sm"
-                      type="button"
-                      variant="ghost"
                     >
-                      <Settings2Icon aria-hidden className="size-3.5" />
-                      {t("capabilities.plugins.actions.configure")}
-                    </Button>
-
-                    <Switch
-                      aria-label={t("capabilities.plugins.enableLabel", {
-                        name,
-                      })}
-                      checked={plugin.record.enabled}
-                      disabled={isMutating}
-                      onCheckedChange={(enabled) => {
-                        toggleEnabledMutation.mutate({
-                          installId: plugin.record.installId,
-                          enabled,
-                        });
-                      }}
+                      {item.name}
+                    </span>
+                    <CapabilityOriginBadge
+                      isLocalDev={
+                        item.plugin.record.installMode === "local-link"
+                      }
+                      origin={item.origin}
                     />
-                  </SettingItemActions>
-                </SettingItem>
-              </Fragment>
-            );
-          })
-        )}
-      </SettingGroup>
+                    <span className="font-mono text-muted-foreground text-xs">
+                      {item.pinLabel}
+                    </span>
+                    <PluginHealthBadge health={item.health} />
+                    {item.alertCount > 0 ? (
+                      <span className="inline-flex items-center gap-1 text-warning text-xs tabular-nums">
+                        <TriangleAlertIcon aria-hidden className="size-3.5" />
+                        {t("capabilities.plugins.counts.diagnostics", {
+                          count: item.alertCount,
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="line-clamp-1 text-muted-foreground text-xs">
+                    {item.summary}
+                    {" · "}
+                    {t("capabilities.plugins.counts.contributions", {
+                      count: item.contributionCount,
+                    })}
+                  </span>
+                </button>
+
+                <SettingItemActions className="flex shrink-0 items-center gap-1.5">
+                  {renderPluginActions(item.plugin, item.name, false)}
+                </SettingItemActions>
+              </SettingItem>
+            </Fragment>
+          ))}
+        </SettingGroup>
+      ) : (
+        <PluginCards
+          items={pluginItems}
+          renderActions={(item) =>
+            renderPluginActions(item.plugin, item.name, true)
+          }
+        />
+      )}
 
       <PluginRegistryDialog
         installedCanonicalIds={installedCanonicalIds}

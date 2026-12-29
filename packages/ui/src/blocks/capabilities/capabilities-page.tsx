@@ -81,7 +81,7 @@ export function CapabilitiesPage({
               </SegmentedControl>
             </header>
 
-            <div className="mx-auto flex w-full max-w-6xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pt-3 pb-10">
+            <div className="mx-auto flex w-full max-w-6xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pt-5 pb-10">
               {children}
             </div>
           </div>

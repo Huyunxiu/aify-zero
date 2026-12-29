@@ -190,7 +190,7 @@ function AutomationCard({ item }: { readonly item: AutomationItem }) {
   const scheduleText = `${item.schedule} → ${item.stateLabel}`;
 
   return (
-    <article className="relative flex h-full cursor-pointer flex-col rounded-xl border border-border bg-card p-4">
+    <article className="relative flex h-full cursor-pointer flex-col rounded-xl bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
       <div className="flex items-center justify-between gap-2">
         <h2 className="min-w-0 flex-1 break-words">
           <button
@@ -759,7 +759,7 @@ export function AutomationsPage() {
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-3 py-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pb-2">
                 <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
                   <SegmentedControl
                     onValueChange={(next) => {
