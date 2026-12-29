@@ -26,6 +26,7 @@ storybook-static
 
 # AI agent worktrees
 .claude/worktrees/
+.agents/worktrees/
 
 local.db
 local.db-shm
