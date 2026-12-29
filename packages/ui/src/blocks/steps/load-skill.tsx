@@ -1,7 +1,7 @@
 import { SparklesIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
-import { ToolPanels } from "../tool-panels";
+import { ToolPanels } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { summarizeFileRead } from "./read-file";
 import { StepFrame, StepLabel, StepShell } from "./shell";

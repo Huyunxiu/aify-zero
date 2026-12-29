@@ -26,9 +26,9 @@ import {
   ApprovalCard,
   approvalPayloadFromText,
   formatApprovalToolName,
-} from "../approval-card";
-import { BotAvatar } from "../bot-avatar";
-import type { ToolApprovalAnswer } from "../chain-of-turn";
+} from "../approval/approval-card";
+import { BotAvatar } from "../bots/bot-avatar";
+import type { ToolApprovalAnswer } from "../transcript/chain-of-turn";
 import { useBackgroundActivity } from "./context";
 
 /** One icon control in the bar: Later in the head, Show in the folded line. */

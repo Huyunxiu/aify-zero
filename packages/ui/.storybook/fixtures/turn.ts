@@ -22,7 +22,7 @@ import { unrecordedRequestOf } from "@workspace/agent-client";
 import type { Tool } from "ai";
 
 import type { StepPart } from "../../src/blocks/steps/types";
-import type { TurnStepsState } from "../../src/lib/session-client";
+import type { TurnStepsState } from "../../src/lib/session/session-client";
 
 /** How a turn ended, as a story exposes it in Controls. */
 export type TurnStatus = AgentAssistantTurn<AgentToolSet>["status"];

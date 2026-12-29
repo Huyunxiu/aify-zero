@@ -13,7 +13,7 @@ import { Field, FieldGroup, FieldLabel } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
 import { toast } from "@workspace/ui/components/toast";
 import { FolderPlusIcon } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 

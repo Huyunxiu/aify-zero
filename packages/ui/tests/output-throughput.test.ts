@@ -10,7 +10,7 @@ import {
   nearestThroughputPoint,
   outputThroughputPoints,
   peakThroughput,
-} from "../src/lib/output-throughput";
+} from "../src/blocks/metrics/output-throughput";
 
 /** A settled Assistant Turn whose header states an output speed. */
 const assistantTurn = (

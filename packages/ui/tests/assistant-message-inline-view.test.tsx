@@ -5,15 +5,15 @@ import type {
   AgentToolSet,
 } from "@workspace/agent-client";
 import type { PluginViewUiRef } from "@workspace/shared/plugin";
-import { link } from "@workspace/ui/lib/orpc";
+import { link } from "@workspace/ui/lib/transport/orpc";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { stepChainTurn } from "../.storybook/fixtures/turn";
-import { AssistantMessage } from "../src/blocks/assistant-message";
 import { InlineViewBudgetProvider } from "../src/blocks/plugin-view/inline-view-budget";
-import { SubagentOpenerProvider } from "../src/blocks/subagent-open";
+import { SubagentOpenerProvider } from "../src/blocks/session/subagent-open";
+import { AssistantMessage } from "../src/blocks/transcript/assistant-message";
 import "../src/i18n";
 
 const HANDLE = "v-1234abcd";

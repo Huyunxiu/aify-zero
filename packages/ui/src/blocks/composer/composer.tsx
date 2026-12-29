@@ -22,8 +22,8 @@ import type {
   ComposerDraftError,
   ComposerDraftState,
   ComposerQuestion,
-} from "../../lib/composer-draft";
-import { createComposerDraft } from "../../lib/composer-draft";
+} from "./composer-draft";
+import { createComposerDraft } from "./composer-draft";
 import { browserDraftPorts } from "./ports";
 
 export type UseComposerDraftOptions = {

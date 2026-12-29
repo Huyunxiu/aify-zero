@@ -24,17 +24,17 @@ import {
 } from "react";
 import type { ComponentRef } from "react";
 
+import { useComposerRuntime } from "./composer";
 import {
   PROMPT_MENTION_SUGGESTION,
   PROMPT_STARTER_KIT,
   PromptMention,
-} from "../prompt-mention";
+} from "./prompt-mention";
 import {
   PromptCommandTag,
   PromptSkillTag,
   textToJSONContent,
-} from "../prompt-tag";
-import { useComposerRuntime } from "./composer";
+} from "./prompt-tag";
 
 import "./editor.css";
 

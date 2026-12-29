@@ -1,12 +1,10 @@
 import * as React from "react";
 
-import { invalidateAllowRuleTargets } from "../../lib/allow-rule-targets";
 import {
   backgroundActivityCounts,
   emptyBackgroundActivities,
   groupBackgroundActivitiesByKind,
-} from "../../lib/background-activity";
-import { queryClient } from "../../lib/orpc";
+} from "../../lib/session/background-activity";
 /**
  * The background activity value of one conversation.
  *
@@ -18,7 +16,9 @@ import { queryClient } from "../../lib/orpc";
 import type {
   SessionClient,
   SubagentApprovalRequest,
-} from "../../lib/session-client";
+} from "../../lib/session/session-client";
+import { queryClient } from "../../lib/transport/orpc";
+import { invalidateAllowRuleTargets } from "../approval/allow-rule-targets";
 import type { BackgroundActivityValue } from "./context";
 import { useBackgroundActivityControls } from "./use-activity-actions";
 

@@ -24,13 +24,13 @@ import type {
 } from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
-import { createSessionClient } from "../src/lib/session-client";
+import { createSessionClient } from "../src/lib/session/session-client";
 import type {
   InboxTransport,
   SendSessionInput,
   SessionTransport,
   SessionWriteTransport,
-} from "../src/lib/session-client";
+} from "../src/lib/session/session-client";
 
 const TEST_MODEL = { providerId: "test", modelId: "test-model" };
 

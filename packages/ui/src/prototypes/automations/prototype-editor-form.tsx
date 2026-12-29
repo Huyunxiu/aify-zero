@@ -58,9 +58,9 @@ import type {
   ComposerQuestion,
 } from "../../blocks/composer";
 import { ModelSelect } from "../../blocks/model-select";
-import { ProjectSelect } from "../../blocks/project-select";
+import { ProjectSelect } from "../../blocks/projects/project-select";
 import { flattenModels } from "../../lib/models";
-import { client } from "../../lib/orpc";
+import { client } from "../../lib/transport/orpc";
 
 /** The value of a select that means "follow the Bot". */
 const INHERIT = "inherit";

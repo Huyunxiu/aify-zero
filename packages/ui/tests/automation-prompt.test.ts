@@ -2,7 +2,7 @@ import { AUTOMATION_PROMPT_MAX_LENGTH } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { automationPromptIssues } from "../src/blocks/automations/automation-prompt";
-import { unavailablePromptSkills } from "../src/blocks/prompt-tag";
+import { unavailablePromptSkills } from "../src/blocks/composer/prompt-tag";
 
 const AVAILABLE = new Set(["/skills/alpha/SKILL.md"]);
 

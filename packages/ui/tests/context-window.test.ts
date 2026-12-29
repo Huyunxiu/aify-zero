@@ -4,7 +4,7 @@ import {
   formatContext,
   fromKilotokens,
   toKilotokens,
-} from "../src/lib/context-window";
+} from "../src/blocks/settings/context-window";
 
 describe("context window", () => {
   test("a million tokens is one thousand kilotokens", () => {

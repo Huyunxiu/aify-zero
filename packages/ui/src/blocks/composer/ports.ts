@@ -1,4 +1,4 @@
-import type { ComposerDraftPorts } from "../../lib/composer-draft";
+import type { ComposerDraftPorts } from "./composer-draft";
 
 const readAsDataUrl = async (blob: Blob): Promise<string | null> =>
   await new Promise((resolve) => {

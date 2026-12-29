@@ -2,7 +2,7 @@ import { getToolName, splitMcpToolName } from "@workspace/agent-client";
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
 import { WrenchIcon } from "@workspace/ui/icons";
 
-import { ToolPanels } from "../tool-panels";
+import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { pendingSummary } from "./summary";
 import type { StepPart } from "./types";

@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { isAutomationWindowEnded } from "@workspace/agent-client";
 import type { Automation } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
+import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,11 +66,7 @@ import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  AUTOMATION_POLL_MS,
-  AUTOMATION_QUERY_KEYS,
-} from "../../lib/automation-queries";
-import { client } from "../../lib/orpc";
+import { client } from "../../lib/transport/orpc";
 import {
   AUTOMATION_RUN_NOW_NOTICES,
   invalidateAutomationReads,
@@ -82,6 +78,10 @@ import {
   weekdayLabel,
 } from "./automation-format";
 import type { RecurrenceWords } from "./automation-format";
+import {
+  AUTOMATION_POLL_MS,
+  AUTOMATION_QUERY_KEYS,
+} from "./automation-queries";
 import { WaitReviewBadge } from "./automation-wait-review";
 
 type OverviewView = "all" | "review" | "paused";

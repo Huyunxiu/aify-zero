@@ -17,11 +17,11 @@ import { useTranslation } from "react-i18next";
 import {
   isActiveJobStatus,
   isActiveSubagentStatus,
-} from "../../lib/background-activity";
+} from "../../lib/session/background-activity";
 import { cn } from "../../lib/utils";
-import { BotAvatar } from "../bot-avatar";
-import { SessionStatus } from "../session-status";
-import { useSubagentOpener } from "../subagent-open";
+import { BotAvatar } from "../bots/bot-avatar";
+import { SessionStatus } from "../session/session-status";
+import { useSubagentOpener } from "../session/subagent-open";
 import {
   DueText,
   ElapsedText,

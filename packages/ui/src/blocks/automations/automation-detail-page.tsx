@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AutomationSessionSummary } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
+import { AUTOMATION_QUERY_KEYS } from "@workspace/ui/blocks/automations/automation-queries";
 import { Island, IslandGroup, IslandHandle } from "@workspace/ui/blocks/island";
-import { Session } from "@workspace/ui/blocks/session";
+import { Session } from "@workspace/ui/blocks/session/session";
 import {
   STATUS_LABEL_KEYS,
   SessionStatus,
-} from "@workspace/ui/blocks/session-status";
+} from "@workspace/ui/blocks/session/session-status";
 import { Button } from "@workspace/ui/components/button";
 import {
   SegmentedControl,
@@ -19,8 +20,7 @@ import {
   CalendarClockIcon,
   PlayIcon,
 } from "@workspace/ui/icons";
-import { AUTOMATION_QUERY_KEYS } from "@workspace/ui/lib/automation-queries";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";

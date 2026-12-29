@@ -18,7 +18,7 @@ import { Button } from "../../components/button";
 import { useElapsedMs } from "../../hooks/use-elapsed-ms";
 import { DEFAULT_LANG, isLang } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { SessionStatus } from "../session-status";
+import { SessionStatus } from "../session/session-status";
 import { formatClock, formatCountdown, formatSettledAt } from "./format";
 
 /** How long an armed stop waits for its second press. */

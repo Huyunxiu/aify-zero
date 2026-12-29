@@ -62,7 +62,7 @@ import {
   PlusIcon,
   Trash,
 } from "@workspace/ui/icons";
-import type { client } from "@workspace/ui/lib/orpc";
+import type { client } from "@workspace/ui/lib/transport/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import { Fragment, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";

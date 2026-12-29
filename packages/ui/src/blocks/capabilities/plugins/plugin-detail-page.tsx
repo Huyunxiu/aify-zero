@@ -47,7 +47,7 @@ import {
   Trash2Icon,
 } from "@workspace/ui/icons";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";

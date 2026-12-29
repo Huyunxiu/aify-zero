@@ -17,7 +17,7 @@ import type {
 import type { ModelEffort } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
-import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
+import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
 import { RelativeTime } from "@workspace/ui/blocks/relative-time";
 import {
   AlertDialog,
@@ -44,15 +44,15 @@ import { toast } from "@workspace/ui/components/toast";
 import { AlertTriangleIcon } from "@workspace/ui/icons";
 import { flattenModels, sameModel } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
-import { client } from "@workspace/ui/lib/orpc";
 import {
   formatBudgetK,
   parseBudgetK,
 } from "@workspace/ui/lib/run-guard-budget";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { BotSelect } from "../bot-select";
+import { BotSelect } from "../bots/bot-select";
 import {
   PromptComposer,
   useComposerDraft,
@@ -60,8 +60,8 @@ import {
   useComposerState,
 } from "../composer";
 import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
-import { ProjectSelect } from "../project-select";
-import { textToJSONContent } from "../prompt-tag";
+import { textToJSONContent } from "../composer/prompt-tag";
+import { ProjectSelect } from "../projects/project-select";
 import { RunGuardBudgetInput } from "../run-guard-budget-input";
 import { invalidateAutomationReads } from "./automation-actions";
 import {

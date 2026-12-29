@@ -2,8 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-import { FileLinkProvider, MarkdownLink } from "../src/blocks/markdown-link";
-import type { FileOpenTarget } from "../src/blocks/markdown-link";
+import {
+  FileLinkProvider,
+  MarkdownLink,
+} from "../src/blocks/transcript/markdown-link";
+import type { FileOpenTarget } from "../src/blocks/transcript/markdown-link";
 
 /** 拆开写，避免 lint 把测试里的字符串当成真的脚本地址。 */
 const SCRIPT_HREF = ["java", "script:alert(1)"].join("");

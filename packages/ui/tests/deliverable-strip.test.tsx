@@ -9,11 +9,11 @@ import { unrecordedRequestOf } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import { AssistantMessage } from "../src/blocks/assistant-message";
 import {
   collectTurnDeliverables,
   DeliverableStrip,
-} from "../src/blocks/deliverable-strip";
+} from "../src/blocks/preview/deliverable-strip";
+import { AssistantMessage } from "../src/blocks/transcript/assistant-message";
 import "../src/i18n";
 import { renderWithOpener } from "./support/subagent-opener";
 

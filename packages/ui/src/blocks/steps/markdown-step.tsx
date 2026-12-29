@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import type { AgentStepStatus } from "../../blocks/chain-of-turn";
-import { RenderedSection } from "../tool-panels";
+import type { AgentStepStatus } from "../transcript/chain-of-turn";
+import { RenderedSection } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 

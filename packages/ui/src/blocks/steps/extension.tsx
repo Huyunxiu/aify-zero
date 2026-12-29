@@ -1,7 +1,7 @@
 import { PuzzleIcon } from "@workspace/ui/icons";
 import type { ComponentType } from "react";
 
-import { RenderedSection } from "../tool-panels";
+import { RenderedSection } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import type { StepViewProps } from "./types";
 import { defineStepView } from "./view";

@@ -9,13 +9,13 @@ import {
 import { PlusIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
-import type { ComposerDraft, ComposerQuestion } from "../../lib/composer-draft";
 import { sameModel } from "../../lib/models";
 import type { ModelOption } from "../../lib/models";
-import { ApprovalPolicySelect } from "../approval-policy-select";
+import { ApprovalPolicySelect } from "../approval/approval-policy-select";
 import { ModelSelect } from "../model-select";
 import { ComposerButton } from "./button";
 import { Composer } from "./composer";
+import type { ComposerDraft, ComposerQuestion } from "./composer-draft";
 import { ComposerEditor } from "./editor";
 import type { AgentCommand, AgentSkill } from "./editor";
 import {

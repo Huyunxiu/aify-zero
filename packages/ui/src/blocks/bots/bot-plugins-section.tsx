@@ -7,7 +7,7 @@ import {
 } from "@workspace/ui/components/segmented-control";
 import { Switch } from "@workspace/ui/components/switch";
 import { ExternalLinkIcon } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 

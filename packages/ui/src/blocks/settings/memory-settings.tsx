@@ -43,7 +43,7 @@ import {
 } from "@workspace/ui/icons";
 import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import type { TFunction } from "i18next";
 import * as React from "react";
 import { useTranslation } from "react-i18next";

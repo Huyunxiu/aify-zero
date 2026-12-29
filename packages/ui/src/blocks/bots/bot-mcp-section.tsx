@@ -7,7 +7,7 @@ import {
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
 import { Switch } from "@workspace/ui/components/switch";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";

@@ -12,7 +12,7 @@ import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
 import { FolderOpenIcon, TriangleAlertIcon } from "@workspace/ui/icons";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
-import type { client } from "@workspace/ui/lib/orpc";
+import type { client } from "@workspace/ui/lib/transport/orpc";
 import { useTranslation } from "react-i18next";
 
 import { isBotUsingGlobalSkill } from "./bot-assignment";

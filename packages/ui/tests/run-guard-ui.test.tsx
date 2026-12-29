@@ -3,15 +3,15 @@ import type { TranscriptPage } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-import { AssistantMessage } from "../src/blocks/assistant-message";
 import { RunGuardBudgetInput } from "../src/blocks/run-guard-budget-input";
-import { SessionStatus } from "../src/blocks/session-status";
+import { SessionStatus } from "../src/blocks/session/session-status";
+import { AssistantMessage } from "../src/blocks/transcript/assistant-message";
 import "../src/i18n";
-import { createSessionClient } from "../src/lib/session-client";
+import { createSessionClient } from "../src/lib/session/session-client";
 import type {
   SessionTransport,
   SessionWriteTransport,
-} from "../src/lib/session-client";
+} from "../src/lib/session/session-client";
 
 describe("Run Guard UI seam", () => {
   test("SessionStatus, AssistantMessage, and RunGuardBudgetInput render localized interrupted and invalid states", () => {

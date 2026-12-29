@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
 import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
-import { SessionComposer } from "../src/blocks/session-composer";
-import type { SessionComposerProps } from "../src/blocks/session-composer";
-import { createComposerDraft } from "../src/lib/composer-draft";
+import { createComposerDraft } from "../src/blocks/composer/composer-draft";
+import { SessionComposer } from "../src/blocks/composer/session-composer";
+import type { SessionComposerProps } from "../src/blocks/composer/session-composer";
 import {
   commands,
   defaultEffort,

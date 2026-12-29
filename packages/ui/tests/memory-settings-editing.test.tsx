@@ -12,7 +12,7 @@ import type {
   MemoryState,
 } from "@workspace/agent-client";
 import type * as ToastModule from "@workspace/ui/components/toast";
-import type * as OrpcModule from "@workspace/ui/lib/orpc";
+import type * as OrpcModule from "@workspace/ui/lib/transport/orpc";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -60,7 +60,7 @@ vi.mock(
 );
 
 vi.mock(
-  import("@workspace/ui/lib/orpc"),
+  import("@workspace/ui/lib/transport/orpc"),
   () =>
     ({
       client: {

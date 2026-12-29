@@ -261,7 +261,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 
 流式请求是 4 次：派活、父会话作答、子代理作答、被唤醒的那个回合作答。用例还断言只有一次请求带着子代理的提示：子代理是自己跑的一轮，不是同一轮里的第二次调用。
 
-`Stop` 的两个答案不在这里。它们由 `packages/agent/tests/runtime`、`packages/agent/tests/subagent-factory` 以及[人工验收](subagent-acceptance.zh.md)覆盖。
+`Stop` 的两个答案不在这里。它们由 `packages/agent/tests/runtime`、`packages/agent/tests/subagent/subagent-factory.test.ts` 以及[人工验收](subagent-acceptance.zh.md)覆盖。
 
 ### 子代理审批（`subagent-approval.e2e.ts`）
 

@@ -2,6 +2,10 @@ import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
 import { extractPluginHookGuardFailure } from "@workspace/shared/plugin";
 import type { ReactNode } from "react";
 
+import { CodeBlockCopyButton } from "../../components/code-block";
+import { useDialogSurface } from "../../components/dialog";
+import { cn } from "../../lib/utils";
+import { PluginGuardEscapeBanner } from "../capabilities/plugins/plugin-guard-escape-banner";
 import {
   AgentActivityApproval,
   AgentStep,
@@ -12,12 +16,8 @@ import {
   AgentStepStatusIcon,
   AgentStepTitle,
   AgentStepTrigger,
-} from "../../blocks/chain-of-turn";
-import type { AgentStepStatus } from "../../blocks/chain-of-turn";
-import { CodeBlockCopyButton } from "../../components/code-block";
-import { useDialogSurface } from "../../components/dialog";
-import { cn } from "../../lib/utils";
-import { PluginGuardEscapeBanner } from "../capabilities/plugins/plugin-guard-escape-banner";
+} from "../transcript/chain-of-turn";
+import type { AgentStepStatus } from "../transcript/chain-of-turn";
 import type { ToolRespond } from "./types";
 
 /**

@@ -3,12 +3,12 @@ import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import type { StepPart } from "../src/blocks/steps/types";
-import type { StepRow } from "../src/blocks/tool-step";
+import type { StepRow } from "../src/blocks/transcript/tool-step";
 import {
   formatDuration,
   getPartDurationMs,
   getPartStatus,
-} from "../src/blocks/tool-step";
+} from "../src/blocks/transcript/tool-step";
 
 /**
  * Builds a part from the fields a case cares about. Cast through the real union

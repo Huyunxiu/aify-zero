@@ -9,8 +9,12 @@ import {
   AgentStepRow,
   AgentStepTitle,
   AgentStepTrigger,
-} from "../chain-of-turn";
-import { RenderedSection, ToolErrorSection, ToolSection } from "../tool-panels";
+} from "../transcript/chain-of-turn";
+import {
+  RenderedSection,
+  ToolErrorSection,
+  ToolSection,
+} from "../transcript/tool-panels";
 import { StepFrame } from "./shell";
 
 /**

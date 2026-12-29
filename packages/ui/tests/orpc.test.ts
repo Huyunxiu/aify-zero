@@ -8,8 +8,8 @@
  */
 import { afterEach, describe, expect, test } from "vitest";
 
-import { storeAccessToken } from "../src/lib/access-token";
-import { client, link, requestHeaders } from "../src/lib/orpc";
+import { storeAccessToken } from "../src/lib/transport/access-token";
+import { client, link, requestHeaders } from "../src/lib/transport/orpc";
 import { installStorage, memoryStorage } from "./support/memory-storage";
 
 const originalLocalStorage = (globalThis as { localStorage?: unknown })

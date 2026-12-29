@@ -7,8 +7,11 @@ import type {
 import { changeLanguage } from "i18next";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { NavBottomContent, SidebarUpdateItem } from "../src/blocks/nav-bottom";
 import { UpdateSettings } from "../src/blocks/settings/update-settings";
+import {
+  NavBottomContent,
+  SidebarUpdateItem,
+} from "../src/blocks/sidebar/nav-bottom";
 import { SidebarProvider } from "../src/components/sidebar";
 import type { UseDesktopUpdateResult } from "../src/hooks/use-desktop-update";
 import "../src/i18n";

@@ -18,7 +18,7 @@ import {
   ShieldQuestionIcon,
   TriangleAlertIcon,
 } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 

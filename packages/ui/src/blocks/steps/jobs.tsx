@@ -1,7 +1,7 @@
 import { SquareActivityIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
-import { ToolPartError, ToolSection } from "../tool-panels";
+import { ToolPartError, ToolSection } from "../transcript/tool-panels";
 import { StepFrame, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";

@@ -1,12 +1,12 @@
 import { generateText } from "@tiptap/core";
 import { describe, expect, test } from "vitest";
 
-import { PROMPT_TEXT_EXTENSIONS } from "../src/blocks/prompt-mention";
+import { PROMPT_TEXT_EXTENSIONS } from "../src/blocks/composer/prompt-mention";
 import {
   parseBtwPrompt,
   parseLeadingCommand,
   textToJSONContent,
-} from "../src/blocks/prompt-tag";
+} from "../src/blocks/composer/prompt-tag";
 
 const textOf = (prompt: string) =>
   generateText(textToJSONContent(prompt), PROMPT_TEXT_EXTENSIONS);

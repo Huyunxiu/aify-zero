@@ -13,8 +13,8 @@ import { describe, expect, test, vi } from "vitest";
 import {
   createOrpcSessionTransport,
   sessionTranscriptQueryKey,
-} from "../src/lib/session-orpc-transport";
-import type { OrpcSessionRpc } from "../src/lib/session-orpc-transport";
+} from "../src/lib/transport/session-orpc-transport";
+import type { OrpcSessionRpc } from "../src/lib/transport/session-orpc-transport";
 
 const TEST_MODEL = { providerId: "test", modelId: "test-model" };
 

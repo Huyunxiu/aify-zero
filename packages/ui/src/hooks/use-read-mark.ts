@@ -1,10 +1,13 @@
 import * as React from "react";
 
-import { AUTOMATION_QUERY_KEYS } from "../lib/automation-queries";
-import { client, queryClient } from "../lib/orpc";
-import { createReadMarkSync, documentVisibility } from "../lib/read-mark";
-import type { ReadMarkSync } from "../lib/read-mark";
-import type { SessionClientStatus } from "../lib/session-client";
+import { AUTOMATION_QUERY_KEYS } from "../blocks/automations/automation-queries";
+import {
+  createReadMarkSync,
+  documentVisibility,
+} from "../lib/session/read-mark";
+import type { ReadMarkSync } from "../lib/session/read-mark";
+import type { SessionClientStatus } from "../lib/session/session-client";
+import { client, queryClient } from "../lib/transport/orpc";
 
 export type UseReadMarkOptions = {
   covered: boolean;

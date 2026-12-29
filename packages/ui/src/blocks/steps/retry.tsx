@@ -1,6 +1,6 @@
 import { RotateCwIcon } from "@workspace/ui/icons";
 
-import { RenderedSection } from "../tool-panels";
+import { RenderedSection } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { defineStepView } from "./view";

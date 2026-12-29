@@ -21,7 +21,7 @@ import {
   storeAccessToken,
   stripAccessTokenFromUrl,
   stripSignInTicketFromUrl,
-} from "../src/lib/access-token";
+} from "../src/lib/transport/access-token";
 import { installStorage, memoryStorage } from "./support/memory-storage";
 import type { MemoryStorage } from "./support/memory-storage";
 

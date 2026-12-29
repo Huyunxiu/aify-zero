@@ -10,11 +10,11 @@ import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { AlertTriangleIcon, XIcon } from "@workspace/ui/icons";
 import { flattenModels, sameModel } from "@workspace/ui/lib/models";
-import { client } from "@workspace/ui/lib/orpc";
 import {
   formatBudgetK,
   parseBudgetK,
 } from "@workspace/ui/lib/run-guard-budget";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 

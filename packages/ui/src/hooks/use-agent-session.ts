@@ -13,7 +13,7 @@ import type {
 import type { ModelRef } from "@workspace/shared/model";
 import * as React from "react";
 
-import { createSessionClient } from "../lib/session-client";
+import { createSessionClient } from "../lib/session/session-client";
 import type {
   AddToolApprovalResponseOptions,
   ApplyToolApprovalAnswerInput,
@@ -26,7 +26,7 @@ import type {
   SubmitOptions,
   SubmitPayload,
   TurnStepsState,
-} from "../lib/session-client";
+} from "../lib/session/session-client";
 
 export type {
   AddToolApprovalResponseOptions,

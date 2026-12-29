@@ -6,7 +6,7 @@ import type {
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
-import { AssistantMessage } from "../src/blocks/assistant-message";
+import { AssistantMessage } from "../src/blocks/transcript/assistant-message";
 import "../src/i18n";
 import { renderWithOpener } from "./support/subagent-opener";
 

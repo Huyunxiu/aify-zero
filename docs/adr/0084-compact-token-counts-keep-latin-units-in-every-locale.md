@@ -7,7 +7,7 @@ interface shows two scales, and a reader must convert between them when a count 
 
 ## One formatter in every locale
 
-`formatCompactTokenCount` (`packages/ui/src/blocks/metrics-breakdown.tsx`) formats with
+`formatCompactTokenCount` (`packages/ui/src/blocks/metrics/metrics-breakdown.tsx`) formats with
 `en-US` and compact notation for every locale. Exact counts and percentages still use the
 active locale. The Context Window Popover, the Performance Popover, and the Turn Usage
 Popover read this one function, so a token count reads the same on every surface.

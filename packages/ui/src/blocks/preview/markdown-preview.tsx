@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { MessageResponse } from "../message";
+import { MessageResponse } from "../transcript/message";
 import { DeliverableSourceView, useDeliverableTextSource } from "./source-view";
 
 export type MarkdownPreviewProps = {

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import ultracite from "ultracite/oxfmt";
 import core from "ultracite/oxlint/core";
 import react from "ultracite/oxlint/react";
@@ -24,8 +26,8 @@ export default defineConfig({
       // The verify-guide MCP server is a standalone script as well.
       "docs/verify-aify-zero/fixtures/**",
       "packages/ui/src/components/**.tsx",
-      "packages/ui/src/blocks/message.tsx",
-      "packages/ui/src/blocks/conversation.tsx",
+      "packages/ui/src/blocks/transcript/message.tsx",
+      "packages/ui/src/blocks/transcript/conversation.tsx",
     ],
   },
   lint: {
@@ -45,8 +47,8 @@ export default defineConfig({
       // The verify-guide MCP server is a script too.
       "docs/verify-aify-zero/fixtures/**",
       "packages/ui/src/components/**.tsx",
-      "packages/ui/src/blocks/message.tsx",
-      "packages/ui/src/blocks/conversation.tsx",
+      "packages/ui/src/blocks/transcript/message.tsx",
+      "packages/ui/src/blocks/transcript/conversation.tsx",
     ],
     options: { typeAware: true, typeCheck: true },
     rules: {
@@ -99,6 +101,13 @@ export default defineConfig({
         "error",
         { checkArguments: false, checkArrowFunctionBody: false },
       ],
+    },
+  },
+  resolve: {
+    // Match `packages/ui/tsconfig.json` and `apps/web/vite.shared.ts` so Vitest
+    // resolves both `.ts` and `.tsx` modules under `@workspace/ui/*`.
+    alias: {
+      "@workspace/ui": path.resolve(import.meta.dirname, "packages/ui/src"),
     },
   },
   test: {

@@ -48,16 +48,16 @@ import {
   DropdownMenuTrigger,
 } from "../../components/dropdown-menu";
 import { toast } from "../../components/toast";
-import { client, queryClient } from "../../lib/orpc";
-import { sessionTranscriptQueryKey } from "../../lib/session-orpc-transport";
+import { client, queryClient } from "../../lib/transport/orpc";
+import { sessionTranscriptQueryKey } from "../../lib/transport/session-orpc-transport";
 import { BackgroundActivityProvider } from "../background-activity/context";
 import { useSessionActivityValue } from "../background-activity/use-session-activity";
-import { Conversation } from "../conversation";
-import { useConversationClient } from "../conversation-stream";
-import type { FileOpenTarget } from "../markdown-link";
-import { SessionStatus } from "../session-status";
-import { useSubagentOpener } from "../subagent-open";
+import { SessionStatus } from "../session/session-status";
+import { useSubagentOpener } from "../session/subagent-open";
 import { TitleBar } from "../title-bar";
+import { Conversation } from "../transcript/conversation";
+import { useConversationClient } from "../transcript/conversation-stream";
+import type { FileOpenTarget } from "../transcript/markdown-link";
 
 /** What a Side Session list row needs: the row itself states the rest. */
 type SideSessionRow = {

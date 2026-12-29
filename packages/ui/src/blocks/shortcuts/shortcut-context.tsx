@@ -17,10 +17,10 @@ import type {
   ShortcutPlatform,
   ShortcutProblem,
 } from "@workspace/shared/shortcut";
+import { requestComposerFocus } from "@workspace/ui/blocks/composer/composer-focus";
 import { toast } from "@workspace/ui/components/toast";
-import { requestComposerFocus } from "@workspace/ui/lib/composer-focus";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

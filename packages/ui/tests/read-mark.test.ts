@@ -1,7 +1,10 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { createReadMarkSync } from "../src/lib/read-mark";
-import type { ReadMarkSyncInput, VisibilityPort } from "../src/lib/read-mark";
+import { createReadMarkSync } from "../src/lib/session/read-mark";
+import type {
+  ReadMarkSyncInput,
+  VisibilityPort,
+} from "../src/lib/session/read-mark";
 
 type FakeVisibility = VisibilityPort & {
   listenerCount: () => number;

@@ -3,8 +3,8 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
-import { AppSidebar } from "@workspace/ui/blocks/app-sidebar";
-import { SessionHost } from "@workspace/ui/blocks/session-host";
+import { SessionHost } from "@workspace/ui/blocks/session/session-host";
+import { AppSidebar } from "@workspace/ui/blocks/sidebar/app-sidebar";
 import {
   SidebarInset,
   SidebarProvider,

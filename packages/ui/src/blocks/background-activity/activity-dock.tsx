@@ -31,9 +31,9 @@ import {
   backgroundActivityCounts,
   isActiveJobStatus,
   listActiveActivities,
-} from "../../lib/background-activity";
-import { BotAvatar } from "../bot-avatar";
-import { SessionStatus } from "../session-status";
+} from "../../lib/session/background-activity";
+import { BotAvatar } from "../bots/bot-avatar";
+import { SessionStatus } from "../session/session-status";
 import {
   DueText,
   ElapsedText,

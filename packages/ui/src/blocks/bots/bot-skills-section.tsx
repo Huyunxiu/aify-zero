@@ -18,7 +18,7 @@ import {
   TriangleAlertIcon,
 } from "@workspace/ui/icons";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 

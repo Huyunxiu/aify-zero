@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { DeliverablePage } from "@workspace/ui/blocks/deliverable-page";
+import { DeliverablePage } from "@workspace/ui/blocks/preview/deliverable-page";
 
 export type OutputRouteSearch = {
   readonly revision?: number;

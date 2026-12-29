@@ -156,18 +156,18 @@ uses them to build the part on this step.
 
 ## Modules
 
-| Path                                                   | Work                                                                          |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `packages/agent/src/kernel/retry-policy.ts`            | New. The test, the backoff, the constants, and the `Retry-After` parse        |
-| `packages/agent/src/kernel/step-runner.ts`             | Calls `gateway.streamStep`; takes the retry input; writes `step.retry`; waits |
-| `packages/agent/src/model/gateway.ts`                  | Turns off the SDK retry for streamed steps                                    |
-| `packages/agent/src/kernel/turn-runner.ts`             | The turn-level budget; on a failure it continues or ends                      |
-| `packages/agent/src/hooks-manager.ts`                  | `StepStartEvent` gains `retryIndex`                                           |
-| `packages/agent-client/src/types.ts`                   | `AgentRetryPart`, `step.retry`, `isAgentRetryPart`                            |
-| `packages/agent-client/src/agent-turn-assembler.ts`    | Handles `step.retry`                                                          |
-| `packages/agent/src/utils/convert-to-model-message.ts` | Skips the retry part                                                          |
-| `packages/ui/src/blocks/assistant-message.tsx`         | One retry record line                                                         |
-| `packages/ui/src/blocks/tool-step.tsx`                 | `getPartStatus` knows `retry`                                                 |
+| Path                                                      | Work                                                                          |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `packages/agent/src/kernel/retry-policy.ts`               | New. The test, the backoff, the constants, and the `Retry-After` parse        |
+| `packages/agent/src/kernel/step-runner.ts`                | Calls `gateway.streamStep`; takes the retry input; writes `step.retry`; waits |
+| `packages/agent/src/model/gateway.ts`                     | Turns off the SDK retry for streamed steps                                    |
+| `packages/agent/src/kernel/turn-runner.ts`                | The turn-level budget; on a failure it continues or ends                      |
+| `packages/agent/src/hooks-manager.ts`                     | `StepStartEvent` gains `retryIndex`                                           |
+| `packages/agent-client/src/types.ts`                      | `AgentRetryPart`, `step.retry`, `isAgentRetryPart`                            |
+| `packages/agent-client/src/agent-turn-assembler.ts`       | Handles `step.retry`                                                          |
+| `packages/agent/src/utils/convert-to-model-message.ts`    | Skips the retry part                                                          |
+| `packages/ui/src/blocks/transcript/assistant-message.tsx` | One retry record line                                                         |
+| `packages/ui/src/blocks/transcript/tool-step.tsx`         | `getPartStatus` knows `retry`                                                 |
 
 ## What this plan does not do
 

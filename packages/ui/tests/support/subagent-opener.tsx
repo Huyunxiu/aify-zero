@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { SubagentOpenerProvider } from "../../src/blocks/subagent-open";
+import { SubagentOpenerProvider } from "../../src/blocks/session/subagent-open";
 
 /** The opener a rendered surface gets: it reports no selection. */
 const NO_SELECTION = {

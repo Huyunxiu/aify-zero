@@ -2,7 +2,7 @@ import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
 import { BookOpenIcon } from "@workspace/ui/icons";
 
 import { fileNameOfInput } from "../../lib/workspace-path";
-import { ToolPanels } from "../tool-panels";
+import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { pendingSummary } from "./summary";
 import type { StepPartOf } from "./types";

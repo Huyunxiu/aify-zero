@@ -17,7 +17,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { toast } from "../../components/toast";
-import type { SubagentApprovalRequest } from "../../lib/session-client";
+import type { SubagentApprovalRequest } from "../../lib/session/session-client";
 
 export type BackgroundActivityControlPorts = {
   readonly stopSubagent: (

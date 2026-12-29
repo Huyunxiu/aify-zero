@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
+import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";

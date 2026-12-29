@@ -1,14 +1,14 @@
 import { extractInlineViewHandles } from "@workspace/shared/plugin";
 import { describe, expect, it } from "vitest";
 
-import { extractTurnPluginViews } from "../src/blocks/assistant-entries";
 import { filterInstalledPlugins } from "../src/blocks/capabilities/plugins/capabilities-plugins-section";
 import { pluginCapabilityOrigin } from "../src/blocks/capabilities/plugins/plugin-queries";
+import { createComposerDraft } from "../src/blocks/composer/composer-draft";
 import {
   initialPanelState,
   panelReducer,
 } from "../src/blocks/session-panel/tabs";
-import { createComposerDraft } from "../src/lib/composer-draft";
+import { extractTurnPluginViews } from "../src/blocks/transcript/assistant-entries";
 
 describe("Inline View handle extraction & deduplication", () => {
   it("extracts valid aify-view fence handles synchronously from prose", () => {

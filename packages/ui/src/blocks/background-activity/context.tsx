@@ -14,7 +14,7 @@ import * as React from "react";
 import type {
   BackgroundActivityCounts,
   BackgroundActivityKindGroups,
-} from "../../lib/background-activity";
+} from "../../lib/session/background-activity";
 import type { BackgroundActivityControls } from "./use-activity-actions";
 import type { OpenJobOutput } from "./use-job-output";
 

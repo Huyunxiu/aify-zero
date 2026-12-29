@@ -9,7 +9,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
+import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
 import { BOT_SECTIONS } from "@workspace/ui/blocks/bots/bot-sections";
 import { BotSettingsProvider } from "@workspace/ui/blocks/bots/bot-settings-context";
 import type { BotUpdateInput } from "@workspace/ui/blocks/bots/types";
@@ -33,7 +33,7 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { toast } from "@workspace/ui/components/toast";
 import { BookOpenIcon, ChevronLeft } from "@workspace/ui/icons";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

@@ -3,8 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Island, IslandGroup } from "@workspace/ui/blocks/island";
 import { PluginViewFrame } from "@workspace/ui/blocks/plugin-view/plugin-view-frame";
 import { TitleBar } from "@workspace/ui/blocks/title-bar";
-import { client } from "@workspace/ui/lib/orpc";
 import { HIDES_SESSION } from "@workspace/ui/lib/route-static-data";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { useTranslation } from "react-i18next";
 
 export const Route = createFileRoute("/_shell/plugin-pages/$installId/$pageId")(

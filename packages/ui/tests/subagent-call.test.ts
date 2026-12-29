@@ -1,7 +1,7 @@
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
-import { findSubagentIdentity } from "../src/lib/subagent-call";
+import { findSubagentIdentity } from "../src/lib/session/subagent-call";
 
 /**
  * A turn shaped the way the server writes one: a turn holds steps, a step holds

@@ -10,8 +10,8 @@
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import * as React from "react";
 
-import { validateSessionSearch } from "../lib/session-search";
-import type { SessionSearch } from "../lib/session-search";
+import { validateSessionSearch } from "../lib/session/session-search";
+import type { SessionSearch } from "../lib/session/session-search";
 
 /** The two ids the panel selection reads from the address. */
 export type SelectionKey = "side" | "subagent";

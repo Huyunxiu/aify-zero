@@ -6,11 +6,11 @@ import type {
 } from "@workspace/agent-client";
 import type { ReactNode } from "react";
 
+import type { QuestionnairePlacement } from "../approval/questionnaire";
 import type {
   AgentStepStatus,
   ToolApprovalAnswer,
-} from "../../blocks/chain-of-turn";
-import type { QuestionnairePlacement } from "../questionnaire";
+} from "../transcript/chain-of-turn";
 
 /**
  * The parts a step view draws.

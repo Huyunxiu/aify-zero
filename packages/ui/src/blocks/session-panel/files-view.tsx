@@ -19,12 +19,12 @@ import {
 import { getErrorMessage } from "@workspace/shared/errors";
 import { FileViewer } from "@workspace/ui/blocks/preview/file-viewer";
 import { PluginFileViewerHost } from "@workspace/ui/blocks/preview/file-viewer-open-with";
+import { useContentVersion } from "@workspace/ui/blocks/session-panel/use-content-version";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
 import { InputCopyButton } from "@workspace/ui/components/input-copy-button";
 import { FolderTreeIcon } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
-import { useContentVersion } from "@workspace/ui/lib/use-content-version";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import {
   ancestorDirectories,
   fileNameOf,
@@ -34,7 +34,7 @@ import {
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import type { FileOpenTarget } from "../markdown-link";
+import type { FileOpenTarget } from "../transcript/markdown-link";
 import { CODE_VIEW_STYLE, codeViewOptions } from "./code-preview";
 import { selectOnlyPath, treeStyle } from "./file-tree";
 import { Hint } from "./hint";
