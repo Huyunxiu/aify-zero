@@ -28,6 +28,8 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
+  // Each case starts its own Vite dev server, API process, and browser. Keep
+  // one worker per runner; the CI matrix supplies the machine-level parallelism.
   workers: 1,
   retries: 0,
   reporter: [["list"]],

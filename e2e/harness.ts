@@ -5,6 +5,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -383,7 +384,10 @@ export async function startStack(
   input: { readonly scenario?: string | Scenario } = {}
 ): Promise<Stack> {
   const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
-  const runDir = join(REPO_ROOT, ".e2e", "runs", stamp);
+  // Parallel workers can start in the same millisecond; the suffix keeps each
+  // run directory and its database, home, and log paths separate.
+  const runId = `${stamp}-${process.pid}-${randomUUID().slice(0, 8)}`;
+  const runDir = join(REPO_ROOT, ".e2e", "runs", runId);
   const projectDir = join(runDir, "project");
   const logsDir = join(runDir, "logs");
   const dataDir = join(runDir, "data");

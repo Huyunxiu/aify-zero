@@ -148,6 +148,18 @@ e2e 配置和验证脚本会调用 `configurePlaywrightEnv()`。当前 checkout 
 浏览器的 locale 固定成 `en-US`；应用自己的语言走 i18n 默认值——每个用例都是新的
 context，`localStorage` 是空的。
 
+### CI 分片与 worker
+
+完整的 Chromium 套件会在四个并行 job 中运行。每个 `End to end` job 是一个**分片**：
+GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` 只运行该分片负责的
+用例。runner 内部的 Playwright **worker** 是同一台机器上的测试进程。CI 每个分片只保留
+一个 worker，因为每条用例都会启动自己的 Vite dev server、API 进程和浏览器；每个分片开
+两个 worker 时，首次页面加载会超时。本地运行也使用一个 worker。
+
+每条用例仍在唯一的 `.e2e/runs/` 目录下启动自己的现场，所以分片和 worker 不共享数据库、
+端口或浏览器 profile。各 job 在安装 Chromium 前恢复 `~/.cache/ms-playwright`；缓存命中时
+跳过浏览器下载，系统依赖仍通过 `--with-deps` 安装。
+
 ## 按界面找用例
 
 改动下面某个界面时，可以先跑这些用例：

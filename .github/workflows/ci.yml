@@ -119,11 +119,15 @@ jobs:
         run: vp run verify:desktop
 
   e2e:
-    # 七条用例跑在真实的 API 进程、真实的浏览器和真实的 ws 连接上。它们不进
-    # `vp run ready`（那是提交前几秒跑完的东西），所以只能在这里跑。
-    name: End to end
+    # Browser cases run against a real API process, browser, and WebSocket
+    # connection. They do not belong to the short `vp run ready` gate.
+    name: End to end (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1.22.0
@@ -135,15 +139,14 @@ jobs:
       - name: Install dependencies
         run: vp install --frozen-lockfile
 
-      # `--with-deps` 要 root，runner 上有 sudo。浏览器缓存由 setup-vp 管不到，
-      # 所以这一步每次都会装；它的耗时是这套用例的固定成本。
       - name: Install the browser
-        run: vp exec playwright install --with-deps chromium
+        uses: ./.github/actions/setup-playwright
 
       - name: End-to-end cases
-        run: vp run e2e
+        run: vp run e2e --shard=${{ matrix.shard }}/4
 
       - name: Storybook update story smoke
+        if: matrix.shard == 1
         run: vp run e2e:storybook
 
       # 用例只在失败时留 trace 与截图（见 `e2e/playwright.config.ts`）。把它们
@@ -152,7 +155,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-results
+          name: e2e-results-${{ matrix.shard }}
           path: |
             .e2e/results
             .e2e/runs/**/logs
