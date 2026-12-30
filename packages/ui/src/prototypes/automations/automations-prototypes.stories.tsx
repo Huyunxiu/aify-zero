@@ -2,6 +2,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AutomationsPrototype } from "./automation-prototypes";
 
+// These four pages are layout references for other pages.
+// Keep this story unless the operator explicitly asks to remove it.
+
 const meta = {
   title: "Prototypes/Automations",
   component: AutomationsPrototype,

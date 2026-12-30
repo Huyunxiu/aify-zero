@@ -14,15 +14,10 @@ import { useTranslation } from "react-i18next";
 
 import { LedgerPage } from "./ledger-page";
 import type { LedgerLayout } from "./ledger-page";
-import { PrototypeAutomationDialog } from "./prototype-automation-dialog";
 import { createPrototypeAutomations, nextDueFor } from "./prototype-data";
 import type { PrototypeAutomation, PrototypeModel } from "./prototype-data";
 import { PrototypeFrame } from "./prototype-frame";
 import { usePrototypeCopy } from "./prototype-shared";
-
-type EditorState = {
-  readonly automation: PrototypeAutomation | null;
-};
 
 function DeleteAutomationDialog({
   automation,
@@ -78,18 +73,9 @@ export function AutomationsPrototype({
   const [runningIds, setRunningIds] = React.useState<Set<string>>(
     () => new Set()
   );
-  const [editor, setEditor] = React.useState<EditorState | null>(null);
   const [deleting, setDeleting] = React.useState<PrototypeAutomation | null>(
     null
   );
-
-  const openCreate = (): void => {
-    setEditor({ automation: null });
-  };
-
-  const openEdit = (automation: PrototypeAutomation): void => {
-    setEditor({ automation });
-  };
 
   const toggle = (automationId: string, enabled: boolean): void => {
     setAutomations((previous) =>
@@ -128,22 +114,6 @@ export function AutomationsPrototype({
     }, 650);
   };
 
-  const save = (next: PrototypeAutomation): void => {
-    const isNew = editor?.automation === null;
-
-    setAutomations((previous) =>
-      previous.some((automation) => automation.id === next.id)
-        ? previous.map((automation) =>
-            automation.id === next.id ? next : automation
-          )
-        : [...previous, next]
-    );
-    toast({
-      description: isNew ? copy.created : copy.saved,
-      type: "success",
-    });
-  };
-
   const confirmDelete = (): void => {
     if (deleting === null) {
       return;
@@ -164,9 +134,10 @@ export function AutomationsPrototype({
   const model: PrototypeModel = {
     automations,
     now,
-    onCreate: openCreate,
+    // The reference story keeps the entry buttons; the editor is a page.
+    onCreate: () => undefined,
     onDelete: setDeleting,
-    onEdit: openEdit,
+    onEdit: () => undefined,
     onRunNow: runNow,
     onToggle: toggle,
     runningIds,
@@ -176,16 +147,6 @@ export function AutomationsPrototype({
       <PrototypeFrame>
         <LedgerPage layout={layout} model={model} />
       </PrototypeFrame>
-
-      {editor === null ? null : (
-        <PrototypeAutomationDialog
-          automation={editor.automation}
-          onClose={() => {
-            setEditor(null);
-          }}
-          onSave={save}
-        />
-      )}
 
       {deleting === null ? null : (
         <DeleteAutomationDialog

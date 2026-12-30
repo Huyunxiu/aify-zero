@@ -1,6 +1,5 @@
 export type PrototypeCopy = {
   readonly clearFilters: string;
-  readonly created: string;
   readonly deleted: string;
   readonly edit: string;
   readonly everyHours: (hours: number) => string;
@@ -10,7 +9,6 @@ export type PrototypeCopy = {
   readonly noMatches: string;
   readonly reviewTab: string;
   readonly running: string;
-  readonly saved: string;
   readonly search: string;
   readonly show: string;
   readonly tableActions: string;
@@ -27,7 +25,6 @@ export type PrototypeCopy = {
 
 const ENGLISH: PrototypeCopy = {
   clearFilters: "Clear filters",
-  created: "Automation created.",
   deleted: "Automation deleted.",
   edit: "Edit",
   everyHours: (hours) => (hours === 1 ? "Every hour" : `Every ${hours} hours`),
@@ -37,7 +34,6 @@ const ENGLISH: PrototypeCopy = {
   noMatches: "No automations match these filters.",
   reviewTab: "Awaiting review",
   running: "Running",
-  saved: "Automation saved.",
   search: "Search automations",
   show: "Show",
   tableActions: "Actions",
@@ -54,7 +50,6 @@ const ENGLISH: PrototypeCopy = {
 
 const CHINESE: PrototypeCopy = {
   clearFilters: "清除筛选",
-  created: "已创建自动化任务。",
   deleted: "已删除自动化任务。",
   edit: "编辑",
   everyHours: (hours) => `每 ${hours} 小时`,
@@ -64,7 +59,6 @@ const CHINESE: PrototypeCopy = {
   noMatches: "没有符合条件的自动化任务。",
   reviewTab: "待审核",
   running: "运行中",
-  saved: "已保存。",
   search: "搜索自动化任务",
   show: "查看",
   tableActions: "操作",
