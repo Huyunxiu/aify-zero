@@ -8,13 +8,10 @@ import { ThemeProvider, useTheme } from "../src/blocks/theme-provider";
 import { Toaster } from "../src/components/toast";
 import type { Lang } from "../src/i18n";
 import enCommon from "../src/i18n/locales/en-US/common.json";
-import { installPrototypeAutomationFetch } from "../src/prototypes/automations/prototype-dialog-fetch";
 import type { Mode, ThemeId } from "../src/theme";
 import { DEFAULT_THEME_ID, themeIds } from "../src/theme";
 
 import "../src/styles/globals.css";
-
-installPrototypeAutomationFetch();
 
 /** The toolbar values. Each one names a choice the shipping apps also offer. */
 type StoryGlobals = {
