@@ -89,7 +89,10 @@ function ProjectItem({ project, onEdit }: ProjectItemProps) {
             {t("projects.newSession")}
           </TooltipContent>
         </Tooltip>
-        <SidebarRowMenu label={t("projects.actions")}>
+        <SidebarRowMenu
+          contentClassName="min-w-48"
+          label={t("projects.actions")}
+        >
           <DropdownMenuItem
             onClick={() => {
               void navigate({

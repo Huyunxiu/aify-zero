@@ -5,6 +5,7 @@ import {
 } from "@workspace/ui/components/dropdown-menu";
 import { SidebarMenuAction } from "@workspace/ui/components/sidebar";
 import { EllipsisIcon } from "@workspace/ui/icons";
+import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -29,6 +30,7 @@ type SidebarRowMenuProps = {
   children: ReactNode;
   /** 子菜单行高度更矮，调用方可以用它调触发按钮的定位。 */
   className?: string;
+  contentClassName?: string;
 };
 
 /**
@@ -45,6 +47,7 @@ export function SidebarRowMenu({
   label,
   children,
   className,
+  contentClassName,
 }: SidebarRowMenuProps) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<PointerAnchor | null>(null);
@@ -110,7 +113,7 @@ export function SidebarRowMenu({
         // 贴着鼠标时向右展开；贴着齿轮时向右收，免得顶出侧边栏。
         align={anchor ? "start" : "end"}
         sideOffset={anchor ? 2 : 4}
-        className="w-auto min-w-64"
+        className={cn("w-auto min-w-64", contentClassName)}
       >
         {children}
       </DropdownMenuContent>

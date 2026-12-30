@@ -30,6 +30,14 @@ export type IconComponent = ForwardRefExoticComponent<
   IconProps & RefAttributes<SVGSVGElement>
 >;
 
+/** Optional defaults that change one icon without changing the shared weight. */
+type IconOptions = {
+  /** A view box that scales the glyph inside its box. */
+  readonly viewBox?: string;
+  /** The line weight when the caller does not set `strokeWidth`. */
+  readonly strokeWidth?: number;
+};
+
 /**
  * Makes a named icon component for one Kubai line icon.
  *
@@ -40,8 +48,10 @@ export type IconComponent = ForwardRefExoticComponent<
  */
 export function createIcon(
   displayName: string,
-  Icon: KubaiIconComponent
+  Icon: KubaiIconComponent,
+  options: IconOptions = {}
 ): IconComponent {
+  const defaultStrokeWidth = options.strokeWidth ?? ICON_STROKE_WIDTH;
   const WrappedIcon = forwardRef<SVGSVGElement, IconProps>(
     function InterfaceIcon(
       { "aria-label": ariaLabel, strokeWidth, title, trigger, ...props },
@@ -55,7 +65,7 @@ export function createIcon(
         title ?? (ariaLabel !== undefined && !hidden ? ariaLabel : undefined);
       const lineWidth =
         strokeWidth === undefined
-          ? ICON_STROKE_WIDTH
+          ? defaultStrokeWidth
           : typeof strokeWidth === "number"
             ? strokeWidth
             : Number(strokeWidth);
@@ -63,10 +73,13 @@ export function createIcon(
       return (
         <Icon
           {...props}
+          {...(options.viewBox === undefined
+            ? {}
+            : { viewBox: options.viewBox })}
           aria-label={ariaLabel}
           ref={ref}
           strokeWidth={
-            Number.isFinite(lineWidth) ? lineWidth : ICON_STROKE_WIDTH
+            Number.isFinite(lineWidth) ? lineWidth : defaultStrokeWidth
           }
           title={accessibleTitle}
           trigger={trigger ?? "auto"}

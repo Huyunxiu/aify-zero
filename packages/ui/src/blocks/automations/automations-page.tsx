@@ -53,7 +53,6 @@ import {
   InfoIcon,
   LayoutGridIcon,
   MessageSquareIcon,
-  PauseIcon,
   PencilIcon,
   PlayIcon,
   PlusIcon,
@@ -71,6 +70,7 @@ import {
   AUTOMATION_RUN_NOW_NOTICES,
   invalidateAutomationReads,
 } from "./automation-actions";
+import { AutomationCard as AutomationCardView } from "./automation-card";
 import {
   automationName,
   describeNextRun,
@@ -124,7 +124,13 @@ function useRecurrenceWords(): RecurrenceWords {
   };
 }
 
-function AutomationMenu({ item }: { readonly item: AutomationItem }) {
+function AutomationMenu({
+  buttonSize = "icon-sm",
+  item,
+}: {
+  readonly buttonSize?: "icon-xs" | "icon-sm";
+  readonly item: AutomationItem;
+}) {
   const { t } = useTranslation();
 
   return (
@@ -133,7 +139,7 @@ function AutomationMenu({ item }: { readonly item: AutomationItem }) {
         render={
           <Button
             aria-label={t("automations.actions")}
-            size="icon-sm"
+            size={buttonSize}
             type="button"
             variant="ghost"
           />
@@ -165,7 +171,13 @@ function AutomationMenu({ item }: { readonly item: AutomationItem }) {
   );
 }
 
-function AutomationControls({ item }: { readonly item: AutomationItem }) {
+function AutomationControls({
+  item,
+  menuButtonSize = "icon-sm",
+}: {
+  readonly item: AutomationItem;
+  readonly menuButtonSize?: "icon-xs" | "icon-sm";
+}) {
   const { t } = useTranslation();
 
   return (
@@ -179,78 +191,31 @@ function AutomationControls({ item }: { readonly item: AutomationItem }) {
         disabled={item.pending}
         onCheckedChange={item.onToggle}
       />
-      <AutomationMenu item={item} />
+      <AutomationMenu buttonSize={menuButtonSize} item={item} />
     </div>
   );
 }
 
 function AutomationCard({ item }: { readonly item: AutomationItem }) {
-  const { t } = useTranslation();
-  const { automation, botName, projectName, waitReview } = item;
-  const scheduleText = `${item.schedule} → ${item.stateLabel}`;
-
   return (
-    <article className="relative flex h-full cursor-pointer flex-col rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="min-w-0 flex-1 break-words">
-          <button
-            className={cn(
-              "text-left font-medium text-sm after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-1 focus-visible:outline-primary",
-              item.focused && "text-primary"
-            )}
-            onClick={item.onOpen}
-            type="button"
-          >
-            {automationName(automation)}
-          </button>
-        </h2>
-        <AutomationControls item={item} />
-      </div>
-
-      {waitReview > 0 ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-          <WaitReviewBadge count={waitReview} />
-        </div>
-      ) : null}
-
-      <p className="mt-1 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
-        {automation.prompt}
-      </p>
-
-      <div className="mt-auto flex flex-col gap-1.5 pt-4 text-xs">
-        <div className="flex items-center gap-1.5 text-muted-foreground">
-          {automation.enabled ? (
-            <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-          ) : (
-            <PauseIcon aria-hidden className="size-3.5 shrink-0" />
-          )}
-          <span className="min-w-0 truncate" title={scheduleText}>
-            {item.schedule}
-            <span aria-hidden className="mx-1 text-muted-foreground/50">
-              →
-            </span>
-            {item.stateLabel}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <BotAvatar
-            avatarPath={item.botAvatarPath}
-            botId={automation.botId}
-            name={botName}
-            size="xs"
-            version={item.botVersion}
-          />
-          <span className="min-w-0 truncate text-muted-foreground">
-            {botName}
-            <span className="text-muted-foreground/60">
-              {" · "}
-              {projectName ?? t("automations.noProject")}
-            </span>
-          </span>
-        </div>
-      </div>
-    </article>
+    <AutomationCardView
+      bot={{
+        avatarPath: item.botAvatarPath,
+        botId: item.automation.botId,
+        name: item.botName,
+        version: item.botVersion,
+      }}
+      controls={<AutomationControls item={item} menuButtonSize="icon-xs" />}
+      enabled={item.automation.enabled}
+      focused={item.focused}
+      name={automationName(item.automation)}
+      onOpen={item.onOpen}
+      projectName={item.projectName}
+      prompt={item.automation.prompt}
+      schedule={item.schedule}
+      scheduleState={item.stateLabel}
+      waitReview={item.waitReview}
+    />
   );
 }
 
@@ -715,9 +680,7 @@ export function AutomationsPage() {
         >
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTriggerSlot shown={showsSidebarTrigger} />
-            <h1 className="font-semibold text-base">
-              {t("automations.title")}
-            </h1>
+            <h1 className="font-normal text-base">{t("automations.title")}</h1>
           </div>
 
           <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:mt-0">

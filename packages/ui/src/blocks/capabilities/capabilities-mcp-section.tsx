@@ -583,7 +583,6 @@ export function CapabilitiesMcpSection() {
                                 direct,
                               });
                             }}
-                            size="sm"
                           />
                         </label>
 

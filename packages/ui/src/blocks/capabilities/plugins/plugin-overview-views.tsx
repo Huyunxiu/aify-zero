@@ -23,7 +23,7 @@ export type PluginOverviewViewItem = {
   readonly onOpen: () => void;
 };
 
-type RenderActions = (item: PluginOverviewViewItem) => ReactNode;
+type RenderItem = (item: PluginOverviewViewItem) => ReactNode;
 
 function PluginBadges({ item }: { readonly item: PluginOverviewViewItem }) {
   const { t } = useTranslation();
@@ -34,7 +34,9 @@ function PluginBadges({ item }: { readonly item: PluginOverviewViewItem }) {
         isLocalDev={item.plugin.record.installMode === "local-link"}
         origin={item.origin}
       />
-      <PluginHealthBadge health={item.health} />
+      {item.health === "active" ? null : (
+        <PluginHealthBadge health={item.health} />
+      )}
       <span className="font-mono text-muted-foreground text-xs">
         {item.pinLabel}
       </span>
@@ -54,12 +56,12 @@ function PluginBadges({ item }: { readonly item: PluginOverviewViewItem }) {
 export function PluginCards({
   items,
   renderActions,
+  renderBotAssignment,
 }: {
   readonly items: readonly PluginOverviewViewItem[];
-  readonly renderActions: RenderActions;
+  readonly renderActions: RenderItem;
+  readonly renderBotAssignment: RenderItem;
 }) {
-  const { t } = useTranslation();
-
   return (
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {items.map((item) => (
@@ -85,12 +87,8 @@ export function PluginCards({
             <p className="mt-2 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
               {item.summary}
             </p>
-            <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
-              <span className="text-muted-foreground text-xs">
-                {t("capabilities.plugins.counts.contributions", {
-                  count: item.contributionCount,
-                })}
-              </span>
+            <div className="mt-auto flex flex-wrap items-end gap-2 pt-4">
+              {renderBotAssignment(item)}
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
                 {renderActions(item)}
               </div>

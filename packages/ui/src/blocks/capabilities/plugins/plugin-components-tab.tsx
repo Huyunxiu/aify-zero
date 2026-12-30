@@ -242,7 +242,6 @@ export function PluginComponentsTab({
                       enabled,
                     });
                   }}
-                  size="sm"
                 />
               </div>
             );
@@ -294,7 +293,6 @@ export function PluginComponentsTab({
                     enabled,
                   });
                 }}
-                size="sm"
               />
             </div>
           ))}
@@ -352,7 +350,6 @@ export function PluginComponentsTab({
                     enabled,
                   });
                 }}
-                size="sm"
               />
             </div>
           ))}
@@ -384,12 +381,7 @@ export function PluginComponentsTab({
                   {t("capabilities.plugins.drawer.components.phase2Notice")}
                 </Badge>
               </div>
-              <Switch
-                aria-label={item.name}
-                checked={false}
-                disabled
-                size="sm"
-              />
+              <Switch aria-label={item.name} checked={false} disabled />
             </div>
           ))}
         </div>

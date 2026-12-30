@@ -1,7 +1,6 @@
 import type { RecurrenceRule } from "@workspace/agent-client";
 import { weekdayLabel } from "@workspace/ui/blocks/automations/automation-format";
 import type { RecurrenceWords } from "@workspace/ui/blocks/automations/automation-format";
-import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import {
   Empty,
@@ -10,11 +9,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@workspace/ui/components/empty";
-import {
-  AlertTriangleIcon,
-  CalendarClockIcon,
-  PlusIcon,
-} from "@workspace/ui/icons";
+import { CalendarClockIcon, PlusIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { prototypeCopy } from "./prototype-copy";
@@ -41,27 +36,6 @@ export const useSchedule = (rule: RecurrenceRule): ScheduleParts => {
 
   return scheduleParts(rule, words, copy);
 };
-
-export function ReviewBadge({ count }: { readonly count: number }) {
-  const { t } = useTranslation();
-
-  if (count <= 0) {
-    return null;
-  }
-
-  const label = t("automations.waitReviewCount", { count });
-
-  return (
-    <Badge
-      aria-label={label}
-      className="border-warning/40 bg-warning/10 text-warning"
-      variant="outline"
-    >
-      <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
-      <span className="tabular-nums">{label}</span>
-    </Badge>
-  );
-}
 
 export function EmptyAutomations({
   onCreate,

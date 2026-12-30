@@ -462,8 +462,8 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       name: "Enabled",
       exact: true,
     });
-    await expect(tableSwitch).toHaveCSS("height", "18px");
-    await expect(tableSwitch).toHaveCSS("width", "32px");
+    await expect(tableSwitch).toHaveCSS("height", "16px");
+    await expect(tableSwitch).toHaveCSS("width", "28px");
     await expect(tableRow.locator("th").first()).toHaveCSS(
       "vertical-align",
       "middle"

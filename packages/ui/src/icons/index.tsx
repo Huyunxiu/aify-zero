@@ -119,6 +119,21 @@ import { createIcon } from "./icon";
 
 export type { IconComponent, IconProps } from "./icon";
 
+/**
+ * Kubai draws the chevron glyphs larger than the other icons. These view boxes
+ * scale the glyphs to the same optical size; the stroke keeps the interface
+ * line weight at the rendered size.
+ */
+const CHEVRON_OPTIONS = {
+  strokeWidth: 2,
+  viewBox: "-4 -4 32 32",
+} as const;
+
+const CHEVRONS_UP_DOWN_OPTIONS = {
+  strokeWidth: 1.75,
+  viewBox: "-2 -2 28 28",
+} as const;
+
 export const ActivityIcon = createIcon("ActivityIcon", KubaiActivity);
 export const AlertTriangleIcon = createIcon(
   "AlertTriangleIcon",
@@ -151,19 +166,45 @@ export const CalendarClockIcon = createIcon(
   KubaiCalendarClock
 );
 export const CheckIcon = createIcon("CheckIcon", KubaiCheck);
-export const ChevronDown = createIcon("ChevronDown", KubaiChevronDown);
-export const ChevronDownIcon = createIcon("ChevronDownIcon", KubaiChevronDown);
-export const ChevronLeft = createIcon("ChevronLeft", KubaiChevronLeft);
-export const ChevronLeftIcon = createIcon("ChevronLeftIcon", KubaiChevronLeft);
-export const ChevronRight = createIcon("ChevronRight", KubaiChevronRight);
+export const ChevronDown = createIcon(
+  "ChevronDown",
+  KubaiChevronDown,
+  CHEVRON_OPTIONS
+);
+export const ChevronDownIcon = createIcon(
+  "ChevronDownIcon",
+  KubaiChevronDown,
+  CHEVRON_OPTIONS
+);
+export const ChevronLeft = createIcon(
+  "ChevronLeft",
+  KubaiChevronLeft,
+  CHEVRON_OPTIONS
+);
+export const ChevronLeftIcon = createIcon(
+  "ChevronLeftIcon",
+  KubaiChevronLeft,
+  CHEVRON_OPTIONS
+);
+export const ChevronRight = createIcon(
+  "ChevronRight",
+  KubaiChevronRight,
+  CHEVRON_OPTIONS
+);
 export const ChevronRightIcon = createIcon(
   "ChevronRightIcon",
-  KubaiChevronRight
+  KubaiChevronRight,
+  CHEVRON_OPTIONS
 );
-export const ChevronUpIcon = createIcon("ChevronUpIcon", KubaiChevronUp);
+export const ChevronUpIcon = createIcon(
+  "ChevronUpIcon",
+  KubaiChevronUp,
+  CHEVRON_OPTIONS
+);
 export const ChevronsUpDownIcon = createIcon(
   "ChevronsUpDownIcon",
-  KubaiChevronsUpDown
+  KubaiChevronsUpDown,
+  CHEVRONS_UP_DOWN_OPTIONS
 );
 export const CircleAlertIcon = createIcon("CircleAlertIcon", KubaiCircleAlert);
 export const CircleCheckIcon = createIcon("CircleCheckIcon", KubaiCircleCheck);
