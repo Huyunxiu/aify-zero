@@ -3,6 +3,8 @@ import { Input } from "@workspace/ui/components/input";
 import {
   ensureAccessToken,
   forgetAccessToken,
+  readAccessToken,
+  readAccessTokenFromUrl,
   readPastedCredential,
   readSignInTicketFromUrl,
   redeemSignInTicket,
@@ -102,54 +104,91 @@ export const SignInGate = ({ children }: SignInGateProps) => {
     // rather than exchange again.
     let exchanged: string | undefined;
 
+    // After a refused token, the address gets one more credential to try.
+    let triedUrlCredential = false;
+
     const run = async (): Promise<void> => {
       // The address carried a ticket, so a dead credential means the link
       // expired rather than that this device never had one.
       const hadTicket = readSignInTicketFromUrl() !== undefined;
 
-      exchanged ??= await ensureAccessToken();
+      for (;;) {
+        exchanged ??= await ensureAccessToken();
 
-      const adopted = exchanged;
+        if (cancelled) {
+          return;
+        }
 
-      if (adopted === undefined) {
-        settle(hadTicket ? "expired" : "anonymous");
+        const adopted = exchanged;
+
+        if (adopted === undefined) {
+          if (triedUrlCredential) {
+            stripAccessTokenFromUrl();
+            stripSignInTicketFromUrl();
+          }
+
+          settle(hadTicket ? "expired" : "anonymous");
+
+          return;
+        }
+
+        const outcome = await probe(adopted);
+
+        if (cancelled) {
+          return;
+        }
+
+        if (outcome === true) {
+          storeAccessToken(adopted);
+          stripAccessTokenFromUrl();
+          stripSignInTicketFromUrl();
+          settle("authenticated");
+
+          return;
+        }
+
+        if (outcome === false) {
+          // Drop only the token the server refused. A concurrent check can
+          // already have stored the token it exchanged.
+          if (readAccessToken() === adopted) {
+            forgetAccessToken();
+          }
+
+          if (readAccessTokenFromUrl() === adopted) {
+            stripAccessTokenFromUrl();
+          }
+
+          const hasUnusedUrlCredential =
+            readSignInTicketFromUrl() !== undefined ||
+            readAccessTokenFromUrl() !== undefined;
+
+          if (!triedUrlCredential && hasUnusedUrlCredential) {
+            triedUrlCredential = true;
+            exchanged = undefined;
+            continue;
+          }
+
+          stripAccessTokenFromUrl();
+          stripSignInTicketFromUrl();
+          settle("expired");
+
+          return;
+        }
+
+        attempts += 1;
+
+        if (attempts >= MAX_ATTEMPTS) {
+          settle("unreachable");
+
+          return;
+        }
+
+        timer = setTimeout(() => {
+          void run();
+        }, CHECK_INTERVAL_MS);
 
         return;
       }
-
-      const outcome = await probe(adopted);
-
-      if (outcome === true) {
-        storeAccessToken(adopted);
-        stripAccessTokenFromUrl();
-        stripSignInTicketFromUrl();
-        settle("authenticated");
-
-        return;
-      }
-
-      if (outcome === false) {
-        // A token the server refuses is worse than none: every request would
-        // present it and read 401. Drop it and ask for a new link.
-        forgetAccessToken();
-        stripAccessTokenFromUrl();
-        stripSignInTicketFromUrl();
-        settle("expired");
-
-        return;
-      }
-
-      attempts += 1;
-
-      if (attempts >= MAX_ATTEMPTS) {
-        settle("unreachable");
-
-        return;
-      }
-
-      timer = setTimeout(() => {
-        void run();
-      }, CHECK_INTERVAL_MS);
     };
 
     void run();

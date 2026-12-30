@@ -139,6 +139,9 @@ export const DEFAULT_WEB_PORT = 3000;
  */
 export const WEB_PORT_ENV = "AIFY_WEB_PORT";
 
+/** The page storage key of this device's Access Token. */
+export const ACCESS_TOKEN_STORAGE_KEY = "aify.access-token";
+
 /**
  * The query parameter an older sign-in link carried.
  *
