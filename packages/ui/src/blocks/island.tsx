@@ -30,7 +30,7 @@ function Island({ className, ...props }: ResizablePrimitive.PanelProps) {
         "island bg-background",
         layout === "default"
           ? "rounded-none"
-          : "-m-px rounded-lg border border-border shadow-md",
+          : "-m-px rounded-lg border border-border shadow-sm",
         className
       )}
     />

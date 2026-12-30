@@ -1290,6 +1290,10 @@
         "registry": "Registry",
         "plugin": "Plugin"
       },
+      "views": {
+        "cards": "Card",
+        "list": "List"
+      },
       "originBuiltin": "Built-in",
       "alwaysOn": "Always on",
       "enabled": "Enable skill",

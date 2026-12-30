@@ -350,7 +350,6 @@ export function ProviderSettings() {
                       // 开关只切换启用状态，不要冒泡成整行的点击
                       event.stopPropagation();
                     }}
-                    size="sm"
                   />
                   <ChevronRight
                     aria-hidden="true"
@@ -704,7 +703,6 @@ function ProviderWorkbench(props: {
                   aria-label={`${t("settings.provider.active")} ${provider.name}`}
                   checked={draft.active}
                   onCheckedChange={(active) => patch({ active })}
-                  size="sm"
                 />
               ) : null}
             </div>
@@ -979,7 +977,6 @@ function ProviderWorkbench(props: {
                               onCheckedChange={(active) =>
                                 patchModel(model.id, { active })
                               }
-                              size="sm"
                             />
                             <Button
                               aria-label={t("settings.provider.editModelTitle")}

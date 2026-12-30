@@ -1,4 +1,9 @@
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import {
+  AutomationCard,
+  AutomationScheduleLine,
+} from "@workspace/ui/blocks/automations/automation-card";
+import { WaitReviewBadge } from "@workspace/ui/blocks/automations/automation-wait-review";
 import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
 import { RelativeTime } from "@workspace/ui/blocks/relative-time";
 import { Button } from "@workspace/ui/components/button";
@@ -16,6 +21,14 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui/components/table";
+import {
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -23,7 +36,6 @@ import {
   InfoIcon,
   LayoutGridIcon,
   ListIcon,
-  PauseIcon,
   PencilIcon,
   PlayIcon,
   PlusIcon,
@@ -42,7 +54,6 @@ import { dayLabel, formatClock } from "./prototype-format";
 import {
   EmptyAutomations,
   EmptyNoMatches,
-  ReviewBadge,
   usePrototypeCopy,
   useSchedule,
 } from "./prototype-shared";
@@ -70,7 +81,7 @@ function LedgerMenu({
         render={
           <Button
             aria-label={t("automations.actions")}
-            size="icon-sm"
+            size="icon-xs"
             type="button"
             variant="ghost"
           />
@@ -133,15 +144,7 @@ function LedgerControls({
   );
 }
 
-function LedgerMeta({
-  automation,
-  now,
-  variant,
-}: {
-  readonly automation: PrototypeAutomation;
-  readonly now: number;
-  readonly variant: "card" | "row";
-}) {
+function useLedgerSchedule(automation: PrototypeAutomation, now: number) {
   const { t, i18n } = useTranslation();
   const copy = usePrototypeCopy();
   const schedule = useSchedule(automation.recurrence);
@@ -151,43 +154,64 @@ function LedgerMeta({
     i18n.language,
     copy
   )} ${formatClock(automation.dueAt, i18n.language)}`;
-  const scheduleText = `${schedule.rule} → ${
-    automation.enabled ? nextRun : t("automations.paused")
-  }`;
+
+  return {
+    enabled: automation.enabled,
+    rule: schedule.rule,
+    state: automation.enabled ? nextRun : t("automations.paused"),
+  };
+}
+
+function LedgerSchedule({
+  automation,
+  now,
+}: {
+  readonly automation: PrototypeAutomation;
+  readonly now: number;
+}) {
+  const schedule = useLedgerSchedule(automation, now);
 
   return (
-    <div
-      className={
-        variant === "card"
-          ? "mt-auto flex flex-col gap-1.5 pt-4 text-xs"
-          : "mt-2 flex flex-col gap-1.5 text-xs"
-      }
-    >
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        {automation.enabled ? (
-          <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-        ) : (
-          <PauseIcon aria-hidden className="size-3.5 shrink-0" />
-        )}
-        <span className="min-w-0 truncate" title={scheduleText}>
-          {schedule.rule}
-          <span aria-hidden className="mx-1 text-muted-foreground/50">
-            →
-          </span>
-          {automation.enabled ? nextRun : t("automations.paused")}
-        </span>
-      </div>
+    <AutomationScheduleLine
+      enabled={schedule.enabled}
+      rule={schedule.rule}
+      state={schedule.state}
+    />
+  );
+}
 
-      <div className="flex items-center gap-1.5">
-        <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
-        <span className="min-w-0 truncate text-muted-foreground">
-          {automation.botName}
-          <span className="text-muted-foreground/60">
-            {" · "}
-            {automation.projectName ?? t("automations.noProject")}
-          </span>
+function LedgerBot({
+  automation,
+}: {
+  readonly automation: PrototypeAutomation;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex items-center gap-1.5 text-xs">
+      <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        {automation.botName}
+        <span className="text-muted-foreground/60">
+          {" · "}
+          {automation.projectName ?? t("automations.noProject")}
         </span>
-      </div>
+      </span>
+    </div>
+  );
+}
+
+function LedgerMeta({
+  automation,
+  now,
+}: {
+  readonly automation: PrototypeAutomation;
+  readonly now: number;
+}) {
+  return (
+    <div className="mt-2 flex flex-col gap-1.5">
+      <LedgerSchedule automation={automation} now={now} />
+      <LedgerBot automation={automation} />
     </div>
   );
 }
@@ -200,35 +224,26 @@ function LedgerCard({
   readonly model: PrototypeModel;
 }) {
   const copy = usePrototypeCopy();
+  const schedule = useLedgerSchedule(automation, model.now);
   const running = model.runningIds.has(automation.id);
 
   return (
-    <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="min-w-0 flex-1 break-words font-medium text-sm">
-          {automation.name}
-        </h2>
-        <LedgerControls automation={automation} model={model} />
-      </div>
-
-      {running || automation.waitReview > 0 ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-          {running ? (
-            <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-              <Spinner aria-hidden className="size-3" />
-              {copy.running}
-            </span>
-          ) : null}
-          <ReviewBadge count={automation.waitReview} />
-        </div>
-      ) : null}
-
-      <p className="mt-1 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
-        {automation.prompt}
-      </p>
-
-      <LedgerMeta automation={automation} now={model.now} variant="card" />
-    </article>
+    <AutomationCard
+      bot={{
+        botId: avatarBotId(automation.botName),
+        name: automation.botName,
+      }}
+      controls={<LedgerControls automation={automation} model={model} />}
+      enabled={automation.enabled}
+      name={automation.name}
+      projectName={automation.projectName}
+      prompt={automation.prompt}
+      running={running}
+      runningLabel={copy.running}
+      schedule={schedule.rule}
+      scheduleState={schedule.state}
+      waitReview={automation.waitReview}
+    />
   );
 }
 
@@ -259,7 +274,7 @@ function LedgerRow({
               {copy.running}
             </span>
           ) : null}
-          <ReviewBadge count={automation.waitReview} />
+          <WaitReviewBadge count={automation.waitReview} />
         </div>
       ) : null}
 
@@ -267,7 +282,7 @@ function LedgerRow({
         {automation.prompt}
       </p>
 
-      <LedgerMeta automation={automation} now={model.now} variant="row" />
+      <LedgerMeta automation={automation} now={model.now} />
     </li>
   );
 }
@@ -296,10 +311,14 @@ function LedgerTableRow({
   }`;
 
   const grouped = variant === "grouped";
+  const cellAlign = grouped ? "align-top" : "align-middle";
   const cellHover = grouped ? "group-hover:bg-muted/30" : undefined;
+  const Row = variant === "flat" ? TableRow : "tr";
+  const HeadCell = variant === "flat" ? TableHead : "th";
+  const Cell = variant === "flat" ? TableCell : "td";
 
   return (
-    <tr
+    <Row
       className={cn(
         "transition-colors",
         grouped
@@ -307,9 +326,10 @@ function LedgerTableRow({
           : "border-b border-border last:border-b-0 hover:bg-muted/30"
       )}
     >
-      <th
+      <HeadCell
         className={cn(
-          "min-w-56 px-3 py-2.5 text-left align-top font-normal",
+          "h-auto min-w-56 whitespace-normal px-3 py-2.5 text-left font-normal",
+          cellAlign,
           grouped && "rounded-l-lg group-hover:bg-muted/30"
         )}
         scope="row"
@@ -333,7 +353,7 @@ function LedgerTableRow({
                   {copy.running}
                 </span>
               ) : null}
-              <ReviewBadge count={automation.waitReview} />
+              <WaitReviewBadge count={automation.waitReview} />
               {automation.enabled ? null : (
                 <span className="text-muted-foreground text-xs">
                   {t("automations.paused")}
@@ -345,59 +365,63 @@ function LedgerTableRow({
             </p>
           </div>
         </div>
-      </th>
-      <td
+      </HeadCell>
+      <Cell
         className={cn(
-          "hidden px-3 py-2.5 align-top text-muted-foreground text-xs md:table-cell",
+          "hidden px-3 py-2.5 text-muted-foreground text-xs md:table-cell",
+          cellAlign,
           cellHover
         )}
         title={scheduleText}
       >
         {schedule.rule}
-      </td>
+      </Cell>
       {variant === "flat" ? (
-        <td className="hidden px-3 py-2.5 align-top sm:table-cell">
+        <Cell className="hidden px-3 py-2.5 align-middle sm:table-cell">
           <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
             <span className="truncate">{automation.botName}</span>
           </span>
-        </td>
+        </Cell>
       ) : null}
-      <td
+      <Cell
         className={cn(
-          "hidden px-3 py-2.5 align-top text-muted-foreground text-xs lg:table-cell",
+          "hidden px-3 py-2.5 text-muted-foreground text-xs lg:table-cell",
+          cellAlign,
           cellHover
         )}
       >
         {automation.projectName ?? t("automations.noProject")}
-      </td>
-      <td
+      </Cell>
+      <Cell
         className={cn(
-          "hidden px-3 py-2.5 text-right align-top text-muted-foreground text-xs tabular-nums sm:table-cell",
+          "hidden px-3 py-2.5 text-right text-muted-foreground text-xs tabular-nums sm:table-cell",
+          cellAlign,
           cellHover
         )}
       >
         {automation.sessionCount}
-      </td>
-      <td
-        className={cn("hidden px-3 py-2.5 align-top lg:table-cell", cellHover)}
+      </Cell>
+      <Cell
+        className={cn("hidden px-3 py-2.5 lg:table-cell", cellAlign, cellHover)}
       >
         <RelativeTime
           at={new Date(automation.lastActivity)}
           className="text-muted-foreground"
         />
-      </td>
-      <td
+      </Cell>
+      <Cell
         className={cn(
-          "px-3 py-2.5 align-top",
+          "px-3 py-2.5",
+          cellAlign,
           grouped && "rounded-r-lg group-hover:bg-muted/30"
         )}
       >
         <div className="flex justify-end">
           <LedgerControls automation={automation} model={model} />
         </div>
-      </td>
-    </tr>
+      </Cell>
+    </Row>
   );
 }
 
@@ -411,62 +435,61 @@ function LedgerFlatTable({
   const copy = usePrototypeCopy();
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-border text-muted-foreground text-xs">
-              <th className="px-3 py-2 font-normal" scope="col">
-                {copy.tableName}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal md:table-cell"
-                scope="col"
-              >
-                {copy.tableSchedule}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal sm:table-cell"
-                scope="col"
-              >
-                {copy.tableBot}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal lg:table-cell"
-                scope="col"
-              >
-                {copy.tableProject}
-              </th>
-              <th
-                className="hidden px-3 py-2 text-right font-normal sm:table-cell"
-                scope="col"
-              >
-                {copy.tableRuns}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal lg:table-cell"
-                scope="col"
-              >
-                {copy.tableLastRun}
-              </th>
-              <th className="px-3 py-2" scope="col">
-                <span className="sr-only">{copy.tableActions}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {automations.map((automation) => (
-              <LedgerTableRow
-                automation={automation}
-                key={automation.id}
-                model={model}
-                variant="flat"
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <Table
+      className="text-left [&_td]:border-r-0 [&_th]:border-r-0"
+      containerClassName="rounded-xl bg-card"
+    >
+      <TableHeader className="[&_tr]:bg-card [&_tr:hover]:bg-card">
+        <TableRow>
+          <TableHead className="h-9 font-normal" scope="col">
+            {copy.tableName}
+          </TableHead>
+          <TableHead
+            className="hidden h-9 font-normal md:table-cell"
+            scope="col"
+          >
+            {copy.tableSchedule}
+          </TableHead>
+          <TableHead
+            className="hidden h-9 font-normal sm:table-cell"
+            scope="col"
+          >
+            {copy.tableBot}
+          </TableHead>
+          <TableHead
+            className="hidden h-9 font-normal lg:table-cell"
+            scope="col"
+          >
+            {copy.tableProject}
+          </TableHead>
+          <TableHead
+            className="hidden h-9 text-right font-normal sm:table-cell"
+            scope="col"
+          >
+            {copy.tableRuns}
+          </TableHead>
+          <TableHead
+            className="hidden h-9 font-normal lg:table-cell"
+            scope="col"
+          >
+            {copy.tableLastRun}
+          </TableHead>
+          <TableHead className="h-9" scope="col">
+            <span className="sr-only">{copy.tableActions}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {automations.map((automation) => (
+          <LedgerTableRow
+            automation={automation}
+            key={automation.id}
+            model={model}
+            variant="flat"
+          />
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -729,7 +752,7 @@ export function LedgerPage({
   return (
     <div className="scroll-fade h-full min-h-0 overflow-y-auto">
       <header className="flex flex-col px-4 pt-4 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        <h1 className="font-semibold text-base">{t("automations.title")}</h1>
+        <h1 className="font-normal text-base">{t("automations.title")}</h1>
 
         <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:mt-0">
           <Button onClick={model.onCreate} size="sm" type="button">

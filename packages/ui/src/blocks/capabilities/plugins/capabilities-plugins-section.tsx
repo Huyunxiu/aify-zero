@@ -23,7 +23,6 @@ import {
   ListIcon,
   RefreshCwIcon,
   SearchIcon,
-  Settings2Icon,
   ShieldOffIcon,
   TriangleAlertIcon,
 } from "@workspace/ui/icons";
@@ -319,12 +318,35 @@ export function CapabilitiesPluginsSection() {
     };
   });
 
+  const renderPluginBotAssignment = (
+    plugin: PluginOverviewItem,
+    name: string
+  ) => (
+    <BotAssignmentPopover
+      bots={bots}
+      busyBotIds={busyBotIds}
+      isAllMode={(bot) => bot.plugins?.mode === "all"}
+      isUsing={(bot) =>
+        isBotUsingPlugin(
+          bot.plugins,
+          plugin.record.installId,
+          plugin.record.defaultForAllBots,
+          plugin.record.installedBy
+        )
+      }
+      label={`${t("capabilities.bots.assignTitle")} ${name}`}
+      onToggle={(bot, checked) => {
+        void toggleBot(plugin.record.installId, bot, checked);
+      }}
+    />
+  );
+
   const renderPluginActions = (
     plugin: PluginOverviewItem,
     name: string,
-    compact: boolean
+    compact: boolean,
+    includeBotAssignment = true
   ) => {
-    const configureLabel = t("capabilities.plugins.actions.configure");
     const reloadLabel = t("capabilities.plugins.actions.reload");
     const upgradeLabel = t("capabilities.plugins.actions.upgrade");
 
@@ -363,41 +385,7 @@ export function CapabilitiesPluginsSection() {
           </Button>
         )}
 
-        <BotAssignmentPopover
-          bots={bots}
-          busyBotIds={busyBotIds}
-          isAllMode={(bot) => bot.plugins?.mode === "all"}
-          isUsing={(bot) =>
-            isBotUsingPlugin(
-              bot.plugins,
-              plugin.record.installId,
-              plugin.record.defaultForAllBots,
-              plugin.record.installedBy
-            )
-          }
-          label={`${t("capabilities.bots.assignTitle")} ${name}`}
-          onToggle={(bot, checked) => {
-            void toggleBot(plugin.record.installId, bot, checked);
-          }}
-        />
-
-        <Button
-          aria-label={compact ? configureLabel : undefined}
-          onClick={() => {
-            void navigate({
-              params: { installId: plugin.record.installId },
-              search: { tab: "config" },
-              to: "/capabilities/plugins/$installId",
-            });
-          }}
-          size={compact ? "icon-sm" : "sm"}
-          title={compact ? configureLabel : undefined}
-          type="button"
-          variant="ghost"
-        >
-          <Settings2Icon aria-hidden className="size-3.5" />
-          {compact ? null : configureLabel}
-        </Button>
+        {includeBotAssignment ? renderPluginBotAssignment(plugin, name) : null}
 
         <Switch
           aria-label={t("capabilities.plugins.enableLabel", {
@@ -494,7 +482,6 @@ export function CapabilitiesPluginsSection() {
             onCheckedChange={(checked) => {
               hooksKillSwitchMutation.mutate(checked);
             }}
-            size="sm"
           />
         </label>
 
@@ -654,7 +641,10 @@ export function CapabilitiesPluginsSection() {
         <PluginCards
           items={pluginItems}
           renderActions={(item) =>
-            renderPluginActions(item.plugin, item.name, true)
+            renderPluginActions(item.plugin, item.name, true, false)
+          }
+          renderBotAssignment={(item) =>
+            renderPluginBotAssignment(item.plugin, item.name)
           }
         />
       )}

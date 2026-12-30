@@ -332,7 +332,6 @@ export function AutomationTriggerEditor({
                     : { endsAt: "", startsAt: "", windowEnabled: false }
                 );
               }}
-              size="sm"
             />
             <span>{t("automations.form.windowTitle")}</span>
           </label>

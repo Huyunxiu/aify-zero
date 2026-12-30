@@ -47,7 +47,7 @@ export function CapabilitiesPage({
             >
               <div className="flex min-w-0 items-center gap-2">
                 <SidebarTriggerSlot shown={showsSidebarTrigger} />
-                <h1 className="font-semibold text-base">
+                <h1 className="font-normal text-base">
                   {t("capabilities.title")}
                 </h1>
               </div>

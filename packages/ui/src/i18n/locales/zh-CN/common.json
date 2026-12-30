@@ -1290,6 +1290,10 @@
         "registry": "注册源",
         "plugin": "插件"
       },
+      "views": {
+        "cards": "卡片",
+        "list": "列表"
+      },
       "originBuiltin": "内置",
       "alwaysOn": "常开",
       "enabled": "启用 Skill",
@@ -1329,7 +1333,7 @@
       "retry": "重试"
     },
     "plugins": {
-      "search": "搜索已安装插件与散件",
+      "search": "搜索插件",
       "empty": "尚未安装任何插件。",
       "filters": {
         "all": "全部",

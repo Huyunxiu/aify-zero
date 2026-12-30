@@ -92,7 +92,10 @@ function BotItem({ bot, onConfigure, onDelete }: BotItemProps) {
           </TooltipTrigger>
           <TooltipContent side="bottom">{t("bots.newSession")}</TooltipContent>
         </Tooltip>
-        <SidebarRowMenu label={t("bots.actions.menu")}>
+        <SidebarRowMenu
+          contentClassName="min-w-48"
+          label={t("bots.actions.menu")}
+        >
           <DropdownMenuItem onClick={onConfigure}>
             <Settings2Icon />
             {t("bots.actions.configure")}

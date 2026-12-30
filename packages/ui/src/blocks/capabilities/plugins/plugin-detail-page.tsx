@@ -276,7 +276,6 @@ function PluginPageHeader({
           checked={enable.checked}
           disabled={enable.disabled}
           onCheckedChange={enable.onCheckedChange}
-          size="sm"
         />
       )}
     </header>

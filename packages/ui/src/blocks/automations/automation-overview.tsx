@@ -688,7 +688,6 @@ export function AutomationOverview({
                 onCheckedChange={(enabled) => {
                   updateDraft({ enabled });
                 }}
-                size="sm"
               />
             </span>
           )}

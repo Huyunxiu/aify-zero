@@ -262,7 +262,6 @@ export const MemorySettingsView = ({
                 checked={memoryEnabled}
                 disabled={updatingSettings}
                 onCheckedChange={onToggleEnabled}
-                size="sm"
               />
             </SettingItemActions>
           </SettingItem>
@@ -279,7 +278,6 @@ export const MemorySettingsView = ({
                 checked={memoryAutoDream}
                 disabled={updatingSettings || !memoryEnabled}
                 onCheckedChange={onToggleAutoDream}
-                size="sm"
               />
             </SettingItemActions>
           </SettingItem>

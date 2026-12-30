@@ -23,6 +23,8 @@ import {
   ChevronDown,
   ExternalLinkIcon,
   FolderOpenIcon,
+  LayoutGridIcon,
+  ListIcon,
   RefreshCwIcon,
   SearchIcon,
   Settings2Icon,
@@ -31,7 +33,9 @@ import {
 } from "@workspace/ui/icons";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/transport/orpc";
+import { cn } from "@workspace/ui/lib/utils";
 import { Fragment, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -214,6 +218,120 @@ export function buildUnifiedCapabilitySkills(
   return [...hostAndBuiltin, ...managedRows];
 }
 
+type SkillOverviewLayout = "cards" | "list";
+
+type SkillCardItem = {
+  readonly key: string;
+  readonly skill: CapabilitySkillRow;
+  readonly onOpen: () => void;
+};
+
+function SkillBadges({ skill }: { readonly skill: CapabilitySkillRow }) {
+  const { t } = useTranslation();
+  const warningLabel = skill.overriddenBy
+    ? t("capabilities.skills.overriddenBy", {
+        dir: skill.overriddenBy.dir,
+      })
+    : skill.shadowedBy
+      ? t("capabilities.skills.shadowedBy", {
+          winner: skill.shadowedBy,
+        })
+      : skill.diagnostics && skill.diagnostics.length > 0
+        ? t("bots.skills.diagnostics.count", {
+            count: skill.diagnostics.length,
+          })
+        : undefined;
+
+  return (
+    <>
+      <CapabilityOriginBadge
+        hostDir={skill.origin.kind === "host" ? skill.origin.dir : undefined}
+        isLocalDev={
+          (skill.origin.kind === "registry" ||
+            skill.origin.kind === "plugin") &&
+          Boolean(skill.origin.localDev)
+        }
+        origin={skill.origin.kind}
+      />
+      {skill.origin.kind === "plugin" ? (
+        <Badge className="font-normal" variant="outline">
+          {t("capabilities.skills.fromPlugin", {
+            plugin: skill.origin.pluginName,
+          })}
+        </Badge>
+      ) : null}
+      {skill.disambiguatedName ? (
+        <Badge
+          className="border-info/30 bg-info/10 font-mono font-normal text-info"
+          variant="outline"
+        >
+          {t("capabilities.skills.disambiguatedAs", {
+            name: skill.disambiguatedName,
+          })}
+        </Badge>
+      ) : null}
+      {warningLabel ? (
+        <span
+          className="inline-flex items-center gap-1 text-warning text-xs"
+          title={warningLabel}
+        >
+          <TriangleAlertIcon aria-hidden className="size-3.5" />
+          <span className="sr-only">{warningLabel}</span>
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function SkillCards({
+  items,
+  renderActions,
+  renderBotAssignment,
+}: {
+  readonly items: readonly SkillCardItem[];
+  readonly renderActions: (skill: CapabilitySkillRow) => ReactNode;
+  readonly renderBotAssignment: (skill: CapabilitySkillRow) => ReactNode;
+}) {
+  return (
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {items.map((item) => (
+        <li className="min-w-0" key={item.key}>
+          <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm">
+            <h2 className="min-w-0 break-words">
+              <button
+                className={cn(
+                  "text-left font-medium text-sm hover:underline focus-visible:outline-1 focus-visible:outline-primary",
+                  item.skill.enabled
+                    ? "text-foreground"
+                    : "text-muted-foreground"
+                )}
+                onClick={item.onOpen}
+                type="button"
+              >
+                {item.skill.name}
+              </button>
+            </h2>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <SkillBadges skill={item.skill} />
+            </div>
+            {item.skill.description ? (
+              <p className="mt-2 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
+                {item.skill.description}
+              </p>
+            ) : null}
+            <div className="mt-auto flex flex-wrap items-end gap-2 pt-4">
+              {renderBotAssignment(item.skill)}
+              <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                {renderActions(item.skill)}
+              </div>
+            </div>
+          </article>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function CapabilitiesSkillsView({
   skills,
   roots,
@@ -241,6 +359,7 @@ export function CapabilitiesSkillsView({
   onOpenOwningPlugin,
 }: CapabilitiesSkillsViewProps) {
   const { t } = useTranslation();
+  const [layout, setLayout] = useState<SkillOverviewLayout>("list");
 
   const visibleSkills = filterCapabilitySkills(
     skills,
@@ -259,6 +378,202 @@ export function CapabilitiesSkillsView({
       ? null
       : (skills.find((skill) => skillRowKey(skill) === selectedSkillKey) ??
         null);
+
+  const openSkill = (skill: CapabilitySkillRow, rowKey: string) => {
+    if (skill.origin.kind === "plugin" && onOpenOwningPlugin) {
+      onOpenOwningPlugin(skill.origin.installId);
+      return;
+    }
+    if (
+      skill.origin.kind === "registry" &&
+      skill.managedPlugin &&
+      onManageRegistrySkill
+    ) {
+      onManageRegistrySkill(skill.managedPlugin);
+      return;
+    }
+    onSelectSkillKey(rowKey);
+  };
+
+  const renderSkillBotAssignment = (
+    skill: CapabilitySkillRow,
+    compact: boolean
+  ) => {
+    if (skill.origin.kind === "builtin") {
+      return (
+        <span
+          className={
+            compact
+              ? "text-muted-foreground text-xs"
+              : "px-2 text-muted-foreground text-xs"
+          }
+        >
+          {t("capabilities.bots.allCount")}
+        </span>
+      );
+    }
+
+    if (skill.origin.kind === "plugin") {
+      return null;
+    }
+
+    const plugin = skill.managedPlugin;
+    if (skill.origin.kind === "registry" && plugin) {
+      if (!onToggleManagedPluginBot) {
+        return null;
+      }
+
+      return (
+        <BotAssignmentPopover
+          bots={bots}
+          busyBotIds={busyBotIds}
+          isAllMode={(bot) => bot.plugins?.mode === "all"}
+          isUsing={(bot) =>
+            isBotUsingPlugin(
+              bot.plugins,
+              plugin.record.installId,
+              plugin.record.defaultForAllBots,
+              plugin.record.installedBy
+            )
+          }
+          label={`${t("capabilities.bots.assignTitle")} ${skill.name}`}
+          onToggle={(bot, checked) => {
+            onToggleManagedPluginBot(plugin.record.installId, bot, checked);
+          }}
+        />
+      );
+    }
+
+    return (
+      <BotAssignmentPopover
+        bots={bots}
+        busyBotIds={busyBotIds}
+        isAllMode={(bot) => bot.skills.globalMode === "all"}
+        isUsing={(bot) => isBotUsingGlobalSkill(bot.skills, skill.name)}
+        label={`${t("capabilities.bots.assignTitle")} ${skill.name}`}
+        onToggle={(bot, checked) => {
+          onToggleBot(skill.name, bot, checked);
+        }}
+      />
+    );
+  };
+
+  const renderSkillActions = (
+    skill: CapabilitySkillRow,
+    compact: boolean,
+    includeBotAssignment = true
+  ) => {
+    if (skill.origin.kind === "builtin") {
+      return (
+        <>
+          {includeBotAssignment
+            ? renderSkillBotAssignment(skill, compact)
+            : null}
+          <Badge className="shrink-0 font-normal" variant="outline">
+            {t("capabilities.skills.alwaysOn")}
+          </Badge>
+        </>
+      );
+    }
+
+    if (skill.origin.kind === "plugin") {
+      const openPluginLabel = t("capabilities.skills.openPlugin");
+      const pluginInstallId = skill.origin.installId;
+
+      return (
+        <Button
+          aria-label={compact ? openPluginLabel : undefined}
+          onClick={() => {
+            onOpenOwningPlugin?.(pluginInstallId);
+          }}
+          size={compact ? "icon-sm" : "sm"}
+          title={compact ? openPluginLabel : undefined}
+          type="button"
+          variant={compact ? "ghost" : "outline"}
+        >
+          <ExternalLinkIcon aria-hidden className="size-3.5" />
+          {compact ? null : openPluginLabel}
+        </Button>
+      );
+    }
+
+    const plugin = skill.managedPlugin;
+    if (skill.origin.kind === "registry" && plugin) {
+      const upgradeLabel = t("capabilities.plugins.actions.upgrade");
+      const manageLabel = t("capabilities.skills.manage");
+      const uninstallLabel = `${t("capabilities.plugins.actions.uninstall")} ${skill.name}`;
+
+      return (
+        <>
+          {plugin.record.installMode === "managed-copy" ? (
+            <Button
+              aria-label={compact ? upgradeLabel : undefined}
+              onClick={() => {
+                onUpgradeRegistrySkill?.(plugin);
+              }}
+              size={compact ? "icon-sm" : "sm"}
+              title={compact ? upgradeLabel : undefined}
+              type="button"
+              variant={compact ? "ghost" : "outline"}
+            >
+              <ArrowUpRightIcon aria-hidden className="size-3.5" />
+              {compact ? null : upgradeLabel}
+            </Button>
+          ) : null}
+          <Button
+            aria-label={compact ? manageLabel : undefined}
+            onClick={() => {
+              onManageRegistrySkill?.(plugin);
+            }}
+            size={compact ? "icon-sm" : "sm"}
+            title={compact ? manageLabel : undefined}
+            type="button"
+            variant="ghost"
+          >
+            <Settings2Icon aria-hidden className="size-3.5" />
+            {compact ? null : manageLabel}
+          </Button>
+          <Button
+            aria-label={uninstallLabel}
+            onClick={() => {
+              onUninstallRegistrySkill?.(plugin);
+            }}
+            size="icon-sm"
+            title={compact ? uninstallLabel : undefined}
+            type="button"
+            variant="ghost"
+          >
+            <Trash2Icon className="size-3.5" />
+          </Button>
+          {includeBotAssignment
+            ? renderSkillBotAssignment(skill, compact)
+            : null}
+          <Switch
+            aria-label={`${t("capabilities.skills.enabled")} ${skill.name}`}
+            checked={plugin.record.enabled}
+            disabled={isToggling}
+            onCheckedChange={(checked) => {
+              onToggleManagedPluginEnabled?.(plugin.record.installId, checked);
+            }}
+          />
+        </>
+      );
+    }
+
+    return (
+      <>
+        {includeBotAssignment ? renderSkillBotAssignment(skill, compact) : null}
+        <Switch
+          aria-label={`${t("capabilities.skills.enabled")} ${skill.name}`}
+          checked={skill.enabled}
+          disabled={isToggling}
+          onCheckedChange={(checked) => {
+            onToggleEnabled(skill.name, checked);
+          }}
+        />
+      </>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -345,265 +660,110 @@ export function CapabilitiesSkillsView({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        <SegmentedControl
+          onValueChange={(next) => {
+            if (next === "cards" || next === "list") {
+              setLayout(next);
+            }
+          }}
+          value={layout}
+        >
+          <SegmentedControlItem
+            aria-label={t("capabilities.skills.views.cards")}
+            className="h-7 sm:h-7"
+            title={t("capabilities.skills.views.cards")}
+            value="cards"
+          >
+            <LayoutGridIcon aria-hidden className="size-4" />
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            aria-label={t("capabilities.skills.views.list")}
+            className="h-7 sm:h-7"
+            title={t("capabilities.skills.views.list")}
+            value="list"
+          >
+            <ListIcon aria-hidden className="size-4" />
+          </SegmentedControlItem>
+        </SegmentedControl>
       </div>
 
       <SkillDiagnosticsBanner diagnostics={diagnostics} rounded="lg" />
 
-      <SettingGroup>
-        {isLoading ? (
-          <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
-            {t("capabilities.loading")}
-          </div>
-        ) : visibleSkills.length === 0 ? (
-          <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
-            {skills.length === 0
-              ? t("bots.skills.noGlobalSkills")
-              : t("capabilities.noMatches")}
-          </div>
-        ) : (
-          visibleSkills.map((skill, index) => {
+      {layout === "cards" && !isLoading && visibleSkills.length > 0 ? (
+        <SkillCards
+          items={visibleSkills.map((skill) => {
             const rowKey = skillRowKey(skill);
-            const warningLabel = skill.overriddenBy
-              ? t("capabilities.skills.overriddenBy", {
-                  dir: skill.overriddenBy.dir,
-                })
-              : skill.shadowedBy
-                ? t("capabilities.skills.shadowedBy", {
-                    winner: skill.shadowedBy,
-                  })
-                : skill.diagnostics && skill.diagnostics.length > 0
-                  ? t("bots.skills.diagnostics.count", {
-                      count: skill.diagnostics.length,
-                    })
-                  : undefined;
+            return {
+              key: rowKey,
+              onOpen: () => {
+                openSkill(skill, rowKey);
+              },
+              skill,
+            };
+          })}
+          renderActions={(skill) => renderSkillActions(skill, true, false)}
+          renderBotAssignment={(skill) => renderSkillBotAssignment(skill, true)}
+        />
+      ) : (
+        <SettingGroup>
+          {isLoading ? (
+            <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
+              {t("capabilities.loading")}
+            </div>
+          ) : visibleSkills.length === 0 ? (
+            <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
+              {skills.length === 0
+                ? t("bots.skills.noGlobalSkills")
+                : t("capabilities.noMatches")}
+            </div>
+          ) : (
+            visibleSkills.map((skill, index) => {
+              const rowKey = skillRowKey(skill);
 
-            return (
-              <Fragment key={rowKey}>
-                {index > 0 ? <SettingSeparator /> : null}
-                <SettingItem
-                  className="transition-colors hover:bg-accent/50"
-                  variant="muted"
-                >
-                  <button
-                    className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left focus-visible:rounded-sm focus-visible:outline-1 focus-visible:outline-ring"
-                    onClick={() => {
-                      if (
-                        skill.origin.kind === "plugin" &&
-                        onOpenOwningPlugin
-                      ) {
-                        onOpenOwningPlugin(skill.origin.installId);
-                        return;
-                      }
-                      if (
-                        skill.origin.kind === "registry" &&
-                        skill.managedPlugin &&
-                        onManageRegistrySkill
-                      ) {
-                        onManageRegistrySkill(skill.managedPlugin);
-                        return;
-                      }
-                      onSelectSkillKey(rowKey);
-                    }}
-                    type="button"
+              return (
+                <Fragment key={rowKey}>
+                  {index > 0 ? <SettingSeparator /> : null}
+                  <SettingItem
+                    className="transition-colors hover:bg-accent/50"
+                    variant="muted"
                   >
-                    <span className="line-clamp-1 flex w-fit flex-wrap items-center gap-2 text-sm leading-snug">
-                      <span
-                        className={
-                          skill.enabled
-                            ? "font-medium"
-                            : "font-medium text-muted-foreground"
-                        }
-                      >
-                        {skill.name}
-                      </span>
-                      <CapabilityOriginBadge
-                        hostDir={
-                          skill.origin.kind === "host"
-                            ? skill.origin.dir
-                            : undefined
-                        }
-                        isLocalDev={
-                          (skill.origin.kind === "registry" ||
-                            skill.origin.kind === "plugin") &&
-                          Boolean(skill.origin.localDev)
-                        }
-                        origin={skill.origin.kind}
-                      />
-                      {skill.origin.kind === "plugin" ? (
-                        <Badge className="font-normal" variant="outline">
-                          {t("capabilities.skills.fromPlugin", {
-                            plugin: skill.origin.pluginName,
-                          })}
-                        </Badge>
-                      ) : null}
-                      {skill.disambiguatedName ? (
-                        <Badge
-                          className="border-info/30 bg-info/10 font-mono font-normal text-info"
-                          variant="outline"
-                        >
-                          {t("capabilities.skills.disambiguatedAs", {
-                            name: skill.disambiguatedName,
-                          })}
-                        </Badge>
-                      ) : null}
-                      {warningLabel ? (
+                    <button
+                      className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left focus-visible:rounded-sm focus-visible:outline-1 focus-visible:outline-ring"
+                      onClick={() => {
+                        openSkill(skill, rowKey);
+                      }}
+                      type="button"
+                    >
+                      <span className="line-clamp-1 flex w-fit flex-wrap items-center gap-2 text-sm leading-snug">
                         <span
-                          className="inline-flex items-center gap-1 text-warning text-xs"
-                          title={warningLabel}
+                          className={
+                            skill.enabled
+                              ? "font-medium"
+                              : "font-medium text-muted-foreground"
+                          }
                         >
-                          <TriangleAlertIcon aria-hidden className="size-3.5" />
-                          <span className="sr-only">{warningLabel}</span>
+                          {skill.name}
+                        </span>
+                        <SkillBadges skill={skill} />
+                      </span>
+                      {skill.description ? (
+                        <span className="line-clamp-2 truncate text-left font-normal text-muted-foreground text-xs leading-normal">
+                          {skill.description}
                         </span>
                       ) : null}
-                    </span>
-                    {skill.description ? (
-                      <span className="line-clamp-2 truncate text-left font-normal text-muted-foreground text-xs leading-normal">
-                        {skill.description}
-                      </span>
-                    ) : null}
-                  </button>
+                    </button>
 
-                  <SettingItemActions className="flex shrink-0 items-center gap-1.5">
-                    {skill.origin.kind === "builtin" ? (
-                      <>
-                        <span className="px-2 text-muted-foreground text-xs">
-                          {t("capabilities.bots.allCount")}
-                        </span>
-                        <Badge
-                          className="shrink-0 font-normal"
-                          variant="outline"
-                        >
-                          {t("capabilities.skills.alwaysOn")}
-                        </Badge>
-                      </>
-                    ) : skill.origin.kind === "plugin" ? (
-                      (() => {
-                        const pluginInstallId = skill.origin.installId;
-                        return (
-                          <Button
-                            onClick={() => {
-                              onOpenOwningPlugin?.(pluginInstallId);
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="outline"
-                          >
-                            <ExternalLinkIcon
-                              aria-hidden
-                              className="size-3.5"
-                            />
-                            {t("capabilities.skills.openPlugin")}
-                          </Button>
-                        );
-                      })()
-                    ) : skill.origin.kind === "registry" &&
-                      skill.managedPlugin ? (
-                      <>
-                        {skill.managedPlugin.record.installMode ===
-                        "managed-copy" ? (
-                          <Button
-                            onClick={() => {
-                              onUpgradeRegistrySkill?.(skill.managedPlugin!);
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="outline"
-                          >
-                            <ArrowUpRightIcon
-                              aria-hidden
-                              className="size-3.5"
-                            />
-                            {t("capabilities.plugins.actions.upgrade")}
-                          </Button>
-                        ) : null}
-                        <Button
-                          onClick={() => {
-                            onManageRegistrySkill?.(skill.managedPlugin!);
-                          }}
-                          size="sm"
-                          type="button"
-                          variant="ghost"
-                        >
-                          <Settings2Icon aria-hidden className="size-3.5" />
-                          {t("capabilities.skills.manage")}
-                        </Button>
-                        <Button
-                          aria-label={`${t("capabilities.plugins.actions.uninstall")} ${skill.name}`}
-                          onClick={() => {
-                            onUninstallRegistrySkill?.(skill.managedPlugin!);
-                          }}
-                          size="icon-sm"
-                          type="button"
-                          variant="ghost"
-                        >
-                          <Trash2Icon className="size-3.5" />
-                        </Button>
-                        {onToggleManagedPluginBot ? (
-                          <BotAssignmentPopover
-                            bots={bots}
-                            busyBotIds={busyBotIds}
-                            isAllMode={(bot) => bot.plugins?.mode === "all"}
-                            isUsing={(bot) =>
-                              isBotUsingPlugin(
-                                bot.plugins,
-                                skill.managedPlugin!.record.installId,
-                                skill.managedPlugin!.record.defaultForAllBots,
-                                skill.managedPlugin!.record.installedBy
-                              )
-                            }
-                            label={`${t("capabilities.bots.assignTitle")} ${skill.name}`}
-                            onToggle={(bot, checked) => {
-                              onToggleManagedPluginBot(
-                                skill.managedPlugin!.record.installId,
-                                bot,
-                                checked
-                              );
-                            }}
-                          />
-                        ) : null}
-                        <Switch
-                          aria-label={`${t("capabilities.skills.enabled")} ${skill.name}`}
-                          checked={skill.managedPlugin.record.enabled}
-                          disabled={isToggling}
-                          onCheckedChange={(checked) => {
-                            onToggleManagedPluginEnabled?.(
-                              skill.managedPlugin!.record.installId,
-                              checked
-                            );
-                          }}
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <BotAssignmentPopover
-                          bots={bots}
-                          busyBotIds={busyBotIds}
-                          isAllMode={(bot) => bot.skills.globalMode === "all"}
-                          isUsing={(bot) =>
-                            isBotUsingGlobalSkill(bot.skills, skill.name)
-                          }
-                          label={`${t("capabilities.bots.assignTitle")} ${skill.name}`}
-                          onToggle={(bot, checked) => {
-                            onToggleBot(skill.name, bot, checked);
-                          }}
-                        />
-                        <Switch
-                          aria-label={`${t("capabilities.skills.enabled")} ${skill.name}`}
-                          checked={skill.enabled}
-                          disabled={isToggling}
-                          onCheckedChange={(checked) => {
-                            onToggleEnabled(skill.name, checked);
-                          }}
-                        />
-                      </>
-                    )}
-                  </SettingItemActions>
-                </SettingItem>
-              </Fragment>
-            );
-          })
-        )}
-      </SettingGroup>
+                    <SettingItemActions className="flex shrink-0 items-center gap-1.5">
+                      {renderSkillActions(skill, false)}
+                    </SettingItemActions>
+                  </SettingItem>
+                </Fragment>
+              );
+            })
+          )}
+        </SettingGroup>
+      )}
 
       <SkillDetailDialog
         bots={bots}
