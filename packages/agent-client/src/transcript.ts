@@ -8,6 +8,7 @@ import type {
 import type { InterruptReason } from "./run-guard";
 import type { TurnSummary } from "./session-event";
 import type { AgentToolSet } from "./tool-contracts";
+import type { ViewProjection } from "./trace";
 import type { BranchMetrics, TurnPerformance } from "./turn-metrics";
 import type { AgentStep, AgentTurn, ExtensionBag } from "./types";
 
@@ -70,6 +71,17 @@ export type TranscriptTurnItem<TOOLS extends ToolSet = AgentToolSet> = {
   detail: TurnDetail;
   summary: TurnSummary;
   surfacedSteps: NumberedStep<TOOLS>[];
+  /** True when `ViewProjection.stepLimitPerTurn` truncated older steps in this turn. */
+  hasEarlierSteps?: boolean;
+};
+
+/** Input parameters for one projected transcript page. */
+export type ListTranscriptPageInput = {
+  sessionId: string;
+  beforeTurnId?: string;
+  limit?: number;
+  activeStreamId?: string;
+  projection?: ViewProjection;
 };
 
 /** One page of an IM-style transcript with live child subagent statuses. */

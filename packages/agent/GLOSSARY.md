@@ -121,10 +121,9 @@ stored once by digest. It is not the message history; the events rebuild that.
 _Avoid_: 请求参数、prompt、入参
 
 **Turn Summary (回合摘要)**:
-The lightweight index of one turn for the first screen of a transcript. It updates
-incrementally as each step settles, holds metadata (step counts and action summary) and
-`stepSeq` pointers into the Session Event Log for the final answer, started subagents, and
-pending approvals or questionnaires, and never copies a step body.
+The lightweight turn-level metadata cache for the first screen of a transcript. It updates
+incrementally as each step settles and holds counts, changed files, and Deliverable or Artifact
+strip entries, while **View Projection** selects which steps to load through the step index.
 _Avoid_: 预览、标题、snippet
 
 **Turn Usage (回合用量)**:
@@ -134,9 +133,9 @@ has none.
 _Avoid_: token 总量、消耗、cost、context
 
 **Turn Performance (回合性能)**:
-The work of one Assistant Turn in time: how long it took, how much of that was the model and
-how much was tools, when the first output came, and how fast the output arrived. A turn
-whose provider reports no timing has none.
+The work of one Assistant Turn in time: total wall duration, active AI duration after human
+approval or questionnaire wait, wait time, model time, serial and wall-clock tool time, first
+output delay, and output rate. A turn whose provider reports no timing has none.
 _Avoid_: 耗时、性能指标、latency、benchmark
 
 **Context Occupancy (上下文占用)**:
@@ -536,3 +535,22 @@ The weighted token count that **Run Guard** sums over one **Run**, discounting c
 relative to uncached input and output so long cache-heavy runs do not trip false budget stops.
 It is a guard meter, distinct from raw **Turn Usage** and **Context Occupancy**.
 _Avoid_: 折算用量、有效 token、费用 token、cost tokens
+
+**Trace (追踪)**:
+The full execution tree of one session, its **Subagent** subtree, its background **Jobs** and
+**Timers**, and its sidecar model calls. It is derived from the **Session Event Log** and
+merged with live in-flight work.
+_Avoid_: 调用链、日志树、telemetry log
+
+**Span (跨度)**:
+One timed execution unit inside a **Trace** — a **Run**, turn, model call, **Retry**, tool
+call, hook, **Approval Judge** evaluation, human wait, compaction, **Subagent**, **Job**,
+**Timer**, or sidecar call. It uses W3C `traceId` and `spanId` identifiers, an open dotted
+`kind`, a universal entity link, timing, tokens, byte sizes, and open attributes.
+_Avoid_: 节点、trace item、log entry
+
+**View Projection (视图投影)**:
+A read-time rule that selects and pages which steps of each turn a transcript query returns,
+evaluated against objective step facts and tags rather than write-time UI flags. Built-in
+presets (`concise`, `standard`, `detailed`) and custom filters share one bounded query path.
+_Avoid_: 展示模式表、UI 过滤缓存、step filter mode

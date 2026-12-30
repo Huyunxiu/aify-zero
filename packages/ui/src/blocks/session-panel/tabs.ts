@@ -22,7 +22,8 @@ export type SessionPanelView =
   | "review"
   | "side"
   | "subagent"
-  | "terminal";
+  | "terminal"
+  | "trace";
 
 /**
  * The views that open from the New Tab page with no other input.
@@ -108,6 +109,14 @@ export type SideTabState = {
   readonly title?: string;
 };
 
+/** The state of one Trace View tab. */
+export type TraceTabState = {
+  /** Optional span id requested from a jump link. */
+  readonly focusSpanId?: string;
+  /** Optional turn id requested from a Turn Usage Popover. */
+  readonly focusTurnId?: string;
+};
+
 /** One tab in the tab strip; `view: null` is a new-tab page. */
 export type PanelTab =
   | { readonly id: string; readonly view: null }
@@ -139,7 +148,12 @@ export type PanelTab =
       readonly subagent: SubagentTabState;
       readonly view: "subagent";
     }
-  | { readonly id: string; readonly view: "terminal" };
+  | { readonly id: string; readonly view: "terminal" }
+  | {
+      readonly id: string;
+      readonly trace: TraceTabState;
+      readonly view: "trace";
+    };
 
 /** The panel state: tabs in open order, and the id of the active tab. */
 export type PanelState = {
@@ -153,6 +167,7 @@ export type PanelAction =
   | { readonly id: string; readonly type: "clearDeliverablePin" }
   | { readonly id: string; readonly type: "clearDeliverableRequest" }
   | { readonly type: "clearDeliverableRequests" }
+  | { readonly id: string; readonly type: "clearTraceFocus" }
   | { readonly id: string; readonly type: "close" }
   | {
       readonly deliverable: DeliverableTabState;
@@ -179,6 +194,11 @@ export type PanelAction =
       readonly id: string;
       readonly side: SideTabState;
       readonly type: "openSide";
+    }
+  | {
+      readonly id: string;
+      readonly trace?: TraceTabState;
+      readonly type: "openTrace";
     }
   | {
       readonly id: string;
@@ -223,6 +243,7 @@ type DeliverablePanelTab = Extract<PanelTab, { readonly view: "deliverable" }>;
 type OutputsPanelTab = Extract<PanelTab, { readonly view: "outputs" }>;
 type SidePanelTab = Extract<PanelTab, { readonly view: "side" }>;
 type SubagentPanelTab = Extract<PanelTab, { readonly view: "subagent" }>;
+type TracePanelTab = Extract<PanelTab, { readonly view: "trace" }>;
 
 /** A new-tab page. */
 function newTab(id: string): PanelTab {
@@ -262,6 +283,9 @@ function tabForView(id: string, view: OpenablePanelView): PanelTab {
     }
     case "terminal": {
       return { id, view };
+    }
+    case "trace": {
+      return { id, trace: {}, view };
     }
     default: {
       const unhandled: never = view;
@@ -479,6 +503,48 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
             ? { ...tab, outputs: {} }
             : tab
         ),
+      };
+    }
+    case "clearTraceFocus": {
+      const tab = state.tabs.find(
+        (item): item is TracePanelTab =>
+          item.id === action.id && item.view === "trace"
+      );
+
+      if (
+        tab === undefined ||
+        (tab.trace.focusSpanId === undefined &&
+          tab.trace.focusTurnId === undefined)
+      ) {
+        return state;
+      }
+
+      return {
+        ...state,
+        tabs: replaceTab(state.tabs, { ...tab, trace: {} }),
+      };
+    }
+    case "openTrace": {
+      const open = state.tabs.find(
+        (tab): tab is TracePanelTab => tab.view === "trace"
+      );
+      const nextTrace: TraceTabState = action.trace ?? {};
+
+      if (open !== undefined) {
+        return {
+          ...state,
+          activeId: open.id,
+          tabs: replaceTab(state.tabs, { ...open, trace: nextTrace }),
+        };
+      }
+
+      return {
+        activeId: action.id,
+        tabs: placeTab(state.tabs, {
+          id: action.id,
+          trace: nextTrace,
+          view: "trace",
+        }),
       };
     }
     case "openView": {

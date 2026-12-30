@@ -19,6 +19,8 @@ import { applyRuntimeSettingsPatches } from "../../hooks-manager";
 import type { ModelGateway } from "../../kernel/model-gateway";
 import { buildStepRequest } from "../../requests/store";
 import type { AgentStore } from "../../storage";
+import { usageFromLanguageModel } from "../../trace";
+import type { TraceRecorder } from "../../trace";
 import type { AgentToolSet } from "../../types";
 import { generateStepId } from "../../utils/id-util";
 import { Capabilities } from "../capabilities";
@@ -76,6 +78,7 @@ interface TitleDeps {
   readonly sessionDir: string;
   /** The Approval Policy the run is acting under, read at the step. */
   readonly approvalPolicy: () => ApprovalPolicy;
+  readonly trace: TraceRecorder | undefined;
 }
 
 /**
@@ -103,6 +106,7 @@ export class TitleExtension extends Extension {
       abortSignal,
       sessionDir: api.agent.sessionDir,
       approvalPolicy: api.use(Capabilities.approvalPolicy),
+      trace: api.optional(Capabilities.trace),
     };
 
     api.on("turn_created", (event) => {
@@ -207,13 +211,33 @@ export class TitleExtension extends Extension {
         return;
       }
 
-      const generated = await deps.model.generateText(stepModel, {
-        system: TITLE_PROMPT,
-        prompt: textOfUserTurn(userTurn),
-        // The title is background work; a stopped run has no reason to finish it.
-        abortSignal: signal,
+      const titleSpan = deps.trace?.startSpan({
+        parentSpanId: deps.trace.runSpanId,
+        turnId,
+        stepId,
+        kind: "sidecar.title",
+        name: stepModel.modelId,
+        providerId: stepModel.providerId,
+        modelId: stepModel.modelId,
+        summary: "Session title generation",
       });
+      let generated: Awaited<ReturnType<typeof deps.model.generateText>>;
+      try {
+        generated = await deps.model.generateText(stepModel, {
+          system: TITLE_PROMPT,
+          prompt: textOfUserTurn(userTurn),
+          // The title is background work; a stopped run has no reason to finish it.
+          abortSignal: signal,
+        });
+      } catch (error) {
+        await titleSpan?.end({
+          status: signal.aborted ? "canceled" : "error",
+          errorText: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
       if (signal.aborted) {
+        await titleSpan?.end({ status: "canceled" });
         return;
       }
 
@@ -223,6 +247,12 @@ export class TitleExtension extends Extension {
             sessionTitle(generated.text)
           )
         : sessionTitle(generated.text);
+
+      await titleSpan?.end({
+        status: "done",
+        usage: usageFromLanguageModel(generated.usage),
+        summary: title,
+      });
 
       await deps.store.updateSessionById(sessionId, title);
 

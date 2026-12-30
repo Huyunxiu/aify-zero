@@ -450,7 +450,8 @@
     "turn": {
       "label": "Token usage of this turn",
       "steps_one": "{{count}} step",
-      "steps_other": "{{count}} steps"
+      "steps_other": "{{count}} steps",
+      "viewInTrace": "View in Trace"
     },
     "context": {
       "label": "Context window usage",
@@ -518,7 +519,9 @@
       "output": "Output",
       "modelTime": "Model time",
       "toolTime": "Tool time",
+      "waitTime": "Approval wait",
       "averageTtft": "Avg first token",
+      "openTrace": "Open Trace",
       "chart": "Output speed and cache hit rate of the recent turns",
       "legendSpeed": "Speed (t/s)",
       "legendCache": "Cache hit (%)"
@@ -535,6 +538,8 @@
     },
     "performance": {
       "duration": "Duration",
+      "activeDuration": "AI active",
+      "waitTime": "Approval wait",
       "model": "Model",
       "tools": "Tools",
       "firstOutput": "First output",
@@ -691,7 +696,8 @@
       "review": "Changes",
       "subagent": "Subagent",
       "activity": "Activity",
-      "side": "Side session"
+      "side": "Side session",
+      "trace": "Trace"
     }
   },
   "files": {
@@ -1680,5 +1686,155 @@
     "aiConsentAllow": "Allow AI",
     "aiGrantStatus": "AI enabled ({{used}}/{{max}} calls)",
     "revokeAi": "Revoke"
+  },
+  "trace": {
+    "loading": "Loading trace…",
+    "summary": {
+      "ariaLabel": "Trace summary"
+    },
+    "scope": {
+      "label": "Trace scope",
+      "self": "Self",
+      "total": "Total"
+    },
+    "ledger": {
+      "ai": "AI",
+      "wait": "wait",
+      "wall": "wall"
+    },
+    "segments": {
+      "model": "Model",
+      "tools": "Tools",
+      "hooks": "Hooks & Judge",
+      "sidecar": "Sidecars",
+      "subagent": "Subagents",
+      "other": "Orchestration",
+      "wait": "Approval wait"
+    },
+    "tokens": {
+      "title": "Tokens",
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "reasoning": "Reasoning",
+      "cacheHit": "Cache hit",
+      "avgTtft": "Avg TTFT"
+    },
+    "quickFacts": {
+      "slowest": "Slowest",
+      "slowestAria": "Reveal slowest tool, {{name}}, {{duration}}",
+      "largest": "Largest",
+      "largestAria": "Reveal largest output, {{name}}, {{bytes}}"
+    },
+    "search": {
+      "placeholder": "Search spans"
+    },
+    "filters": {
+      "ariaLabel": "Span kind",
+      "all": "All",
+      "llm": "LLM",
+      "tools": "Tools",
+      "subagents": "Subagents",
+      "jobs": "Jobs",
+      "sidecars": "Sidecars",
+      "errors": "Errors"
+    },
+    "sort": {
+      "ariaLabel": "Sort spans",
+      "timeline": "Timeline",
+      "duration": "Duration",
+      "size": "Size"
+    },
+    "waterfall": {
+      "ariaLabel": "Trace spans",
+      "spanColumn": "Span",
+      "durationColumn": "Duration",
+      "timeline": "Timeline",
+      "barLabel": "{{label}}, starts at {{start}}, lasts {{duration}}"
+    },
+    "empty": {
+      "noSpans": "No trace spans recorded for this session yet.",
+      "filtered": "No matching spans",
+      "clearFilters": "Clear filters",
+      "unavailable": "Trace data is unavailable for this session."
+    },
+    "footer": {
+      "spans_one": "{{count}} span",
+      "spans_other": "{{count}} spans",
+      "failed": "{{count}} failed",
+      "tokens": "{{tokens}} tokens"
+    },
+    "status": {
+      "done": "Done",
+      "running": "Running",
+      "error": "Error",
+      "denied": "Denied",
+      "canceled": "Canceled",
+      "interrupted": "Interrupted"
+    },
+    "kinds": {
+      "run": "Run",
+      "turn": "Turn",
+      "llm": "LLM step",
+      "llmRetry": "LLM retry",
+      "tool": "Tool call",
+      "toolExec": "Tool execution",
+      "hookPre": "Pre hook",
+      "hookPost": "Post hook",
+      "approvalJudge": "Approval judge",
+      "approvalWait": "Approval wait",
+      "subagent": "Subagent",
+      "job": "Background job",
+      "timer": "Timer",
+      "sidecar": "Sidecar",
+      "span": "Span"
+    },
+    "inspector": {
+      "close": "Close span detail",
+      "selectPrompt": "Select a span",
+      "sections": "Span detail sections",
+      "resizeHandle": "Resize span list and span detail",
+      "loading": "Loading span detail…",
+      "noRequest": "No request payload recorded for this span.",
+      "noResponse": "No response payload recorded for this span.",
+      "tabs": {
+        "request": "Request",
+        "response": "Response",
+        "timing": "Timing",
+        "retries": "Retries"
+      }
+    },
+    "detail": {
+      "started": "Started",
+      "duration": "Duration",
+      "wait": "Wait",
+      "ttft": "TTFT",
+      "tpot": "TPOT",
+      "retryAttempt": "Attempt",
+      "retryDelay": "Retry delay",
+      "inputSize": "Input",
+      "outputSize": "Output",
+      "model": "Model",
+      "decision": "Decision",
+      "stages": "Stages",
+      "input": "Input",
+      "output": "Output",
+      "error": "Error",
+      "live": "live",
+      "preview": "preview",
+      "prompt": "Prompt",
+      "deduped": "deduped",
+      "messages_one": "{{count}} message",
+      "messages_other": "{{count}} messages",
+      "sections_one": "{{count}} section",
+      "sections_other": "{{count}} sections",
+      "toolsCount_one": "{{count}} tool",
+      "toolsCount_other": "{{count}} tools"
+    },
+    "units": {
+      "tokens": "{{value}} tok",
+      "msPerToken": "{{value}} ms/tok"
+    }
   }
 }

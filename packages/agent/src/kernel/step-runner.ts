@@ -1,11 +1,20 @@
-import { findToolPartByToolCallId } from "@workspace/agent-client";
+import {
+  actionCategoryOfTool,
+  findToolPartByToolCallId,
+  getToolName,
+  isAgentToolPart,
+  totalTokensOf,
+} from "@workspace/agent-client";
 import type {
   AgentRetryAttempt,
-  ApprovalPolicy,
   AgentStep,
   AgentStreamEvent,
+  AgentTurn,
+  ApprovalPolicy,
   InterruptReason,
 } from "@workspace/agent-client";
+import { getErrorMessage } from "@workspace/shared/errors";
+import { APICallError } from "ai";
 import type {
   FinishReason,
   LanguageModelUsage,
@@ -29,13 +38,21 @@ import type {
   ToolCallHookEvent,
   ToolStartDecision,
 } from "../hooks-manager";
-import { applyRuntimeSettingsPatches } from "../hooks-manager";
+import {
+  applyRuntimeSettingsPatches,
+  TOOL_DENIED_TEXT,
+} from "../hooks-manager";
 import { hideUnsupportedImages } from "../model/input-kinds";
 import type { ModelRoute } from "../model/route";
 import { liftToolResultFiles } from "../model/tool-result-media";
 import { buildStepRequest } from "../requests/store";
 import type { CallTargetResolver } from "../tools/execution";
 import { declaredTools, executeToolCalls } from "../tools/execution";
+import {
+  byteSizeOf,
+  summarizeToolInput,
+  usageFromLanguageModel,
+} from "../trace";
 import type { AgentToolSet, ToolExposure } from "../types";
 import { appendModelContextToToolOutput } from "../utils/convert-to-model-message";
 import { toAgentEvent } from "../utils/to-agent-stream-event";
@@ -43,6 +60,75 @@ import { waitFor } from "../utils/wait-for";
 import type { ModelGateway, StreamStepResult } from "./model-gateway";
 import type { RunGuard, RunGuardToolObservation } from "./run-guard";
 import type { TranscriptJournal } from "./transcript-journal";
+
+type DeniedApprovalCall = {
+  readonly callId: string;
+  readonly toolName: string;
+  readonly input: unknown;
+  readonly reason: string | undefined;
+  readonly createdAt: number | undefined;
+  readonly approvedAt: number;
+  readonly turnId: string;
+  readonly stepId: string;
+};
+
+/**
+ * Find locally denied approvals that no step has recorded yet.
+ *
+ * A denied approval stays `approval-responded` in the transcript. The answer
+ * arrived after the last settled step, except the step that is running now.
+ * A newer settled step means a later run already recorded the denial.
+ */
+function collectDeniedApprovalCalls(
+  turns: readonly AgentTurn<AgentToolSet>[],
+  currentStepId: string
+): DeniedApprovalCall[] {
+  let newestSettledStepCreatedAt = Number.NEGATIVE_INFINITY;
+  for (const turn of turns) {
+    for (const step of turn.content) {
+      if (step.id === currentStepId) {
+        continue;
+      }
+      newestSettledStepCreatedAt = Math.max(
+        newestSettledStepCreatedAt,
+        step.createdAt ?? Number.NEGATIVE_INFINITY
+      );
+    }
+  }
+
+  const denied: DeniedApprovalCall[] = [];
+  for (const turn of turns) {
+    for (const step of turn.content) {
+      for (const part of step.content) {
+        if (
+          !isAgentToolPart(part) ||
+          part.state !== "approval-responded" ||
+          part.approval?.approved
+        ) {
+          continue;
+        }
+        const { approvedAt } = part.approval;
+        if (
+          typeof approvedAt !== "number" ||
+          approvedAt < newestSettledStepCreatedAt
+        ) {
+          continue;
+        }
+        denied.push({
+          callId: part.toolCallId,
+          toolName: getToolName(part),
+          input: part.input,
+          reason: part.approval.reason,
+          createdAt: part.approval.createdAt,
+          approvedAt,
+          turnId: turn.id,
+          stepId: step.id,
+        });
+      }
+    }
+  }
+  return denied;
+}
 
 /** What one completed step of the model loop reported back. */
 export type AgentStepResult = {
@@ -166,6 +252,21 @@ export interface StepRunnerDeps {
  * protocol events, and runs this step's tool calls. The turn loop, the end
  * rules, and the compaction policy stay outside it.
  */
+function errorCodeOf(err: unknown): string | undefined {
+  if (err instanceof APICallError && err.statusCode !== undefined) {
+    return String(err.statusCode);
+  }
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    typeof (err as { code?: unknown }).code === "string"
+  ) {
+    return (err as { code: string }).code;
+  }
+  return undefined;
+}
+
 export class StepRunner {
   readonly #deps: StepRunnerDeps;
 
@@ -301,6 +402,57 @@ export class StepRunner {
     // `pre_tool_call` had its say when the calls were held — the answers are
     // what decides them now, which is why the approved ids are handed over
     // rather than the hooks being asked the same question twice.
+    // Local denials never enter `collectToolApprovals`: the model sees them as
+    // synthetic `execution-denied` tool results. Record their spans here, on the
+    // first step after the answer, so the Trace still shows the wait and refusal.
+    const deniedApprovalCalls = collectDeniedApprovalCalls(
+      session.turns,
+      stepId
+    );
+    if (context.trace && deniedApprovalCalls.length > 0) {
+      for (const denied of deniedApprovalCalls) {
+        const { callId } = denied;
+        context.trace.endLiveApprovalWait(callId);
+        const startedAt = denied.createdAt ?? denied.approvedAt;
+        const endedAt = Math.max(startedAt, denied.approvedAt);
+        if (denied.createdAt !== undefined) {
+          await context.trace.recordCompletedSpan({
+            spanId: context.trace.approvalWaitSpanId(callId),
+            parentSpanId: context.trace.toolCallSpanId(callId),
+            turnId: denied.turnId,
+            stepId: denied.stepId,
+            kind: "approval.wait",
+            name: denied.toolName,
+            entityKind: "tool_call",
+            entityId: callId,
+            status: "denied",
+            startedAt,
+            endedAt,
+            waitMs: endedAt - startedAt,
+            summary: denied.reason ?? "Denied by Operator",
+          });
+        }
+        await context.trace.recordCompletedSpan({
+          spanId: context.trace.toolCallSpanId(callId),
+          parentSpanId: context.trace.turnSpanId,
+          turnId: denied.turnId,
+          stepId: denied.stepId,
+          kind: "tool",
+          name: denied.toolName,
+          actionCategory: actionCategoryOfTool(denied.toolName),
+          entityKind: "tool_call",
+          entityId: callId,
+          status: "denied",
+          startedAt,
+          endedAt,
+          waitMs: denied.createdAt === undefined ? 0 : endedAt - startedAt,
+          inputBytes: byteSizeOf(denied.input),
+          summary: summarizeToolInput(denied.input),
+          errorText: denied.reason ?? TOOL_DENIED_TEXT,
+        });
+      }
+    }
+
     const { approvedToolApprovals, deniedToolApprovals } =
       collectToolApprovals<AgentToolSet>({ messages });
 
@@ -327,12 +479,63 @@ export class StepRunner {
         ...localDeniedToolApprovals,
         ...deniedProviderExecutedToolApprovals,
       ]) {
+        const callId = toolApproval.toolCall.toolCallId;
+        const foundPart = findToolPartByToolCallId(session.turns, callId);
+        const nowMs = Date.now();
+        if (context.trace) {
+          const toolSpanId = context.trace.toolCallSpanId(callId);
+          context.trace.endLiveApprovalWait(callId);
+          const createdAt = foundPart?.part.approval?.createdAt;
+          const approvedAt = foundPart?.part.approval?.approvedAt ?? nowMs;
+          if (typeof createdAt === "number" && approvedAt >= createdAt) {
+            await context.trace.recordCompletedSpan({
+              spanId: context.trace.approvalWaitSpanId(callId),
+              parentSpanId: toolSpanId,
+              turnId: askedTurnId,
+              stepId: askedStepId,
+              kind: "approval.wait",
+              name: toolApproval.toolCall.toolName,
+              entityKind: "tool_call",
+              entityId: callId,
+              status: "denied",
+              startedAt: createdAt,
+              endedAt: approvedAt,
+              waitMs: approvedAt - createdAt,
+              summary:
+                toolApproval.approvalResponse.reason ?? "Denied by Operator",
+            });
+          }
+          await context.trace.recordCompletedSpan({
+            spanId: toolSpanId,
+            parentSpanId: context.trace.turnSpanId,
+            turnId: askedTurnId,
+            stepId: askedStepId,
+            kind: "tool",
+            name: toolApproval.toolCall.toolName,
+            actionCategory: actionCategoryOfTool(
+              toolApproval.toolCall.toolName
+            ),
+            entityKind: "tool_call",
+            entityId: callId,
+            status: "denied",
+            startedAt: createdAt ?? nowMs,
+            endedAt: nowMs,
+            waitMs:
+              typeof createdAt === "number" && approvedAt >= createdAt
+                ? approvedAt - createdAt
+                : 0,
+            inputBytes: byteSizeOf(toolApproval.toolCall.input),
+            summary: summarizeToolInput(toolApproval.toolCall.input),
+            errorText:
+              toolApproval.approvalResponse.reason ?? "Denied by Operator",
+          });
+        }
         await context.controller?.write({
           type: "tool.output-denied",
           turnId: askedTurnId,
           stepId: askedStepId,
-          createdAt: Date.now(),
-          toolCallId: toolApproval.toolCall.toolCallId,
+          createdAt: nowMs,
+          toolCallId: callId,
           toolName: toolApproval.toolCall.toolName,
           providerExecuted: false,
           errorText: toolApproval.approvalResponse.reason,
@@ -347,15 +550,33 @@ export class StepRunner {
       if (localApprovedToolApprovals.length > 0) {
         const initialModelContextByCallId = new Map<string, string>();
         for (const approval of localApprovedToolApprovals) {
-          const found = findToolPartByToolCallId(
-            session.turns,
-            approval.toolCall.toolCallId
-          );
+          const callId = approval.toolCall.toolCallId;
+          const found = findToolPartByToolCallId(session.turns, callId);
           if (found?.part.modelContext) {
-            initialModelContextByCallId.set(
-              approval.toolCall.toolCallId,
-              found.part.modelContext
-            );
+            initialModelContextByCallId.set(callId, found.part.modelContext);
+          }
+          if (context.trace) {
+            const toolSpanId = context.trace.toolCallSpanId(callId);
+            context.trace.endLiveApprovalWait(callId);
+            const createdAt = found?.part.approval?.createdAt;
+            const approvedAt = found?.part.approval?.approvedAt ?? Date.now();
+            if (typeof createdAt === "number" && approvedAt >= createdAt) {
+              await context.trace.recordCompletedSpan({
+                spanId: context.trace.approvalWaitSpanId(callId),
+                parentSpanId: toolSpanId,
+                turnId: askedTurnId,
+                stepId: askedStepId,
+                kind: "approval.wait",
+                name: approval.toolCall.toolName,
+                entityKind: "tool_call",
+                entityId: callId,
+                status: "done",
+                startedAt: createdAt,
+                endedAt: approvedAt,
+                waitMs: approvedAt - createdAt,
+                summary: `Approved: ${approval.toolCall.toolName}`,
+              });
+            }
           }
         }
         const execution = await executeToolCalls({
@@ -387,15 +608,22 @@ export class StepRunner {
           }
         }
 
-        if (result) {
-          const previousPerformance = result?.step.metadata?.performance;
+        const previousPerformance = result?.step.metadata?.performance;
+        if (result && previousPerformance !== undefined) {
+          const batchWallTimeMs = execution.toolWallTimeMs ?? 0;
           const performance = {
             ...previousPerformance,
             toolExecutionMs: {
-              ...previousPerformance?.toolExecutionMs,
+              ...previousPerformance.toolExecutionMs,
               ...execution.toolExecutionMs,
             },
-          } as StepResultPerformance;
+            ...(batchWallTimeMs > 0
+              ? {
+                  toolWallTimeMs:
+                    (previousPerformance.toolWallTimeMs ?? 0) + batchWallTimeMs,
+                }
+              : {}),
+          };
 
           await context.controller?.write({
             stepId: askedStepId,
@@ -453,6 +681,45 @@ export class StepRunner {
       route.protocol
     );
 
+    const { trace } = context;
+    if (trace) {
+      trace.stepId = stepId;
+    }
+    const llmStartedAt = Date.now();
+    const llmSpan = trace?.startSpan({
+      parentSpanId: trace.turnSpanId ?? trace.runSpanId,
+      turnId,
+      stepId,
+      kind: input.retry ? "llm.retry" : "llm",
+      name: runtime.model.modelId,
+      entityKind: "step",
+      entityId: stepId,
+      startedAt: llmStartedAt,
+      providerId: runtime.model.providerId,
+      modelId: runtime.model.modelId,
+      ...(stepRequest.prompt.sha256
+        ? { requestDigest: stepRequest.prompt.sha256 }
+        : {}),
+      requestSummary: {
+        messageCount: requestMessages.length,
+        sectionCount: stepRequest.sections.length,
+        toolCount: Object.keys(declared).length,
+      },
+      ...(input.retry
+        ? {
+            attrs: {
+              retryIndex: input.retry.index,
+              retryDelayMs: input.retry.delayMs,
+              retryReason: input.retry.reason,
+            },
+          }
+        : {}),
+      inputBytes: stepRequest.prompt.bytes + stepRequest.tools.bytes,
+    });
+    if (trace && llmSpan) {
+      trace.stepSpanId = llmSpan.spanId;
+    }
+
     let result: StreamStepResult;
     try {
       result = gateway.streamStep(runtime.model, {
@@ -472,6 +739,11 @@ export class StepRunner {
         context.abortSignal?.aborted,
         error
       );
+      await llmSpan?.end({
+        status: context.abortSignal?.aborted ? "canceled" : "error",
+        errorCode: errorCodeOf(error),
+        errorText: getErrorMessage(error),
+      });
       return await this.#stepFailure(error, turnId);
     }
 
@@ -484,8 +756,10 @@ export class StepRunner {
     // protocol forwards as a part; keeping the last one lets the turn carry the
     // reason, which is known nowhere else.
     let streamError: unknown;
+    let firstOutputAt: number | undefined;
+    let streamedOutputBytes = 0;
 
-    // 大模型流处理
+    // Model stream loop
     const reader = result.stream.getReader();
     try {
       while (true) {
@@ -500,6 +774,16 @@ export class StepRunner {
             context.abortSignal?.aborted,
             value.error
           );
+        } else if (
+          firstOutputAt === undefined &&
+          (value.type === "text-delta" ||
+            value.type === "reasoning-delta" ||
+            value.type === "tool-input-start")
+        ) {
+          firstOutputAt = Date.now();
+        }
+        if (value.type === "text-delta" || value.type === "reasoning-delta") {
+          streamedOutputBytes += Buffer.byteLength(value.text ?? "", "utf-8");
         }
         // The gateway types its chunks against the plain `ToolSet`, so the
         // protocol wants them as the agent's own tool set.
@@ -526,10 +810,19 @@ export class StepRunner {
         streamError,
         error
       );
+      const failure = streamError ?? error;
+      await llmSpan?.end({
+        status: context.abortSignal?.aborted ? "canceled" : "error",
+        errorCode: errorCodeOf(failure),
+        errorText: getErrorMessage(failure),
+        ...(streamedOutputBytes > 0
+          ? { outputBytes: streamedOutputBytes }
+          : {}),
+      });
       // An abort surfaces here as the stream is torn down.
       return context.abortSignal?.aborted
         ? { ok: false, reason: "aborted" }
-        : await this.#stepFailure(streamError ?? error, turnId);
+        : await this.#stepFailure(failure, turnId);
     } finally {
       reader.releaseLock();
     }
@@ -539,6 +832,7 @@ export class StepRunner {
         result.finalStep,
         result.responseMessages,
       ]);
+      const llmEndedAt = Date.now();
       const { finishReason, rawFinishReason, usage, toolCalls } = step;
 
       // The step did end, but a step the model ended with `error` has no calls
@@ -546,14 +840,24 @@ export class StepRunner {
       if (finishReason === "error") {
         const failure = streamError ?? new Error("The model stream failed.");
 
-        // 这一步以失败收尾，就记成失败：`status: "done"` 会让它落行，而失败
-        // 的一步没有结果，记录里不该有它。`step.finish` 仍然发，因为装配器要
-        // 靠它把这一步行收尾。
+        // Record failed attempt as a Trace Span without writing `step.settle`,
+        // so failed attempts stay visible in Trace while keeping model history clean.
+        await llmSpan?.end({
+          status: "error",
+          endedAt: llmEndedAt,
+          usage: usageFromLanguageModel(step.usage),
+          errorCode: errorCodeOf(failure),
+          errorText: getErrorMessage(failure),
+          ...(streamedOutputBytes > 0
+            ? { outputBytes: streamedOutputBytes }
+            : {}),
+        });
+
         await context.controller?.write({
           stepId,
           turnId,
           type: "step.finish",
-          createdAt: Date.now(),
+          createdAt: llmEndedAt,
           usage: step.usage,
           finishReason: step.finishReason,
           rawFinishReason: step.rawFinishReason,
@@ -565,6 +869,37 @@ export class StepRunner {
 
         return await this.#stepFailure(failure, turnId);
       }
+
+      const ttftMs =
+        typeof step.performance?.timeToFirstOutputMs === "number"
+          ? Math.max(0, Math.round(step.performance.timeToFirstOutputMs))
+          : firstOutputAt !== undefined
+            ? Math.max(0, firstOutputAt - llmStartedAt)
+            : undefined;
+      const outTokens = usage?.outputTokens ?? 0;
+      const outRate = step.performance?.outputTokensPerSecond;
+      const tpotMs =
+        typeof outRate === "number" && Number.isFinite(outRate) && outRate > 0
+          ? 1000 / outRate
+          : outTokens > 0 && firstOutputAt !== undefined
+            ? Math.max(0, llmEndedAt - firstOutputAt) / outTokens
+            : undefined;
+
+      await llmSpan?.end({
+        status: "done",
+        endedAt: llmEndedAt,
+        ...(ttftMs === undefined ? {} : { ttftMs }),
+        ...(tpotMs === undefined ? {} : { tpotMs }),
+        usage: usageFromLanguageModel(usage),
+        contextTokens: totalTokensOf(usage),
+        ...(streamedOutputBytes > 0
+          ? { outputBytes: streamedOutputBytes }
+          : {}),
+        attrs: {
+          finishReason,
+          toolCallCount: toolCalls.length,
+        },
+      });
 
       // The calls this loop owns. A provider-executed call arrives with its
       // result already attached, and one the model got wrong is the SDK's to
@@ -668,7 +1003,10 @@ export class StepRunner {
               ...step.performance.toolExecutionMs,
               ...execution.toolExecutionMs,
             },
-          },
+            ...(execution.toolWallTimeMs === undefined
+              ? {}
+              : { toolWallTimeMs: execution.toolWallTimeMs }),
+          } as StepResultPerformance,
         },
       });
 
@@ -718,11 +1056,17 @@ export class StepRunner {
         streamError,
         error
       );
+      const failure = streamError ?? error;
+      await llmSpan?.end({
+        status: context.abortSignal?.aborted ? "canceled" : "error",
+        errorCode: errorCodeOf(failure),
+        errorText: getErrorMessage(failure),
+      });
       // The stream can fail before any step is recorded, which rejects the two
       // promises above instead of ending the reader loop.
       return context.abortSignal?.aborted
         ? { ok: false, reason: "aborted" }
-        : await this.#stepFailure(streamError ?? error, turnId);
+        : await this.#stepFailure(failure, turnId);
     }
   }
 

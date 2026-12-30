@@ -26,6 +26,7 @@ import type { ApprovalPolicy } from "./approval-policy";
 import type { TurnDeliverableSummary } from "./deliverable";
 import { isInterruptReason } from "./run-guard";
 import type { InterruptReason } from "./run-guard";
+import type { TraceSpanEventPayload } from "./trace";
 import {
   isAgentExtensionPart,
   isAgentStaticToolPart,
@@ -210,6 +211,7 @@ export type SessionEventPayloads<TOOLS extends ToolSet = ToolSet> = {
   action: ActionPayload;
   "approval.judge": ApprovalJudgeEventPayload;
   "hook.session-start": HookSessionStartPayload;
+  "trace.span": TraceSpanEventPayload;
 };
 
 /** A known event type. */
@@ -256,10 +258,10 @@ export type SessionEventInput = {
 };
 
 /**
- * The lightweight index of one turn for the first screen of a transcript.
+ * The lightweight turn-level metadata cache for the first screen of a transcript.
  *
- * It updates incrementally as each step settles, keeps metadata and `stepSeq`
- * pointers into the Session Event Log, and never copies a step body.
+ * It updates incrementally as each step settles and never copies a step body.
+ * Step selection belongs to `step_index` and `step_tag` via View Projection.
  */
 export type TurnSummary = {
   stepCount: number;
@@ -270,9 +272,6 @@ export type TurnSummary = {
   changedFiles: string[];
   textPartCount: number;
   chainPartCount: number;
-  answerStepSeq?: number;
-  subagentStepSeqs: number[];
-  pendingStepSeqs: number[];
   startedSubagentIds: string[];
   startedJobIds: string[];
   deliverables?: TurnDeliverableSummary[];
@@ -297,8 +296,6 @@ const EMPTY_TURN_SUMMARY: TurnSummary = {
   changedFiles: [],
   textPartCount: 0,
   chainPartCount: 0,
-  subagentStepSeqs: [],
-  pendingStepSeqs: [],
   startedSubagentIds: [],
   startedJobIds: [],
 };
@@ -308,8 +305,6 @@ export function emptyTurnSummary(): TurnSummary {
   return {
     ...EMPTY_TURN_SUMMARY,
     changedFiles: [],
-    subagentStepSeqs: [],
-    pendingStepSeqs: [],
     startedSubagentIds: [],
     startedJobIds: [],
   };
@@ -322,8 +317,6 @@ type StepSummaryContribution = {
   textPartCount: number;
   chainPartCount: number;
   editedFiles: string[];
-  hasSubagent: boolean;
-  hasPending: boolean;
   startedSubagentIds: string[];
   startedJobIds: string[];
   deliverables: TurnDeliverableSummary[];
@@ -365,8 +358,6 @@ function stepContributionOf(
       textPartCount: 0,
       chainPartCount: 0,
       editedFiles: [],
-      hasSubagent: false,
-      hasPending: false,
       startedSubagentIds: [],
       startedJobIds: [],
       deliverables: [],
@@ -379,7 +370,6 @@ function stepContributionOf(
   let textPartCount = 0;
   let chainPartCount = 0;
   const editedFiles = new Set<string>();
-  let hasSubagent = false;
   const startedSubagentIds = new Set<string>();
   const startedJobIds = new Set<string>();
   const deliverables: TurnDeliverableSummary[] = [];
@@ -448,9 +438,6 @@ function stepContributionOf(
         metadata.sessionId.length > 0
       ) {
         startedSubagentIds.add(metadata.sessionId);
-        if (part.type === "tool-create-subagent") {
-          hasSubagent = true;
-        }
       }
       if (typeof metadata?.jobId === "string" && metadata.jobId.length > 0) {
         startedJobIds.add(metadata.jobId);
@@ -472,8 +459,6 @@ function stepContributionOf(
     textPartCount,
     chainPartCount,
     editedFiles: [...editedFiles],
-    hasSubagent,
-    hasPending: awaitingApprovalCount > 0,
     startedSubagentIds: [...startedSubagentIds],
     startedJobIds: [...startedJobIds],
     deliverables,
@@ -508,20 +493,6 @@ function mergeStrings(
   return [...new Set([...base, ...additions])].toSorted();
 }
 
-function toggleSeq(
-  seqs: readonly number[],
-  seq: number,
-  present: boolean
-): number[] {
-  const next = new Set(seqs);
-  if (present) {
-    next.add(seq);
-  } else {
-    next.delete(seq);
-  }
-  return [...next].toSorted((a, b) => a - b);
-}
-
 const isSilentExtensionStep = (step: AgentStep<ToolSet> | undefined): boolean =>
   step !== undefined &&
   step.type === "extension" &&
@@ -535,7 +506,7 @@ const isSilentExtensionStep = (step: AgentStep<ToolSet> | undefined): boolean =>
  */
 export function applyStepSummaryDelta(
   current: TurnSummary | null,
-  stepSeq: number,
+  _stepSeq: number,
   prevStep: AgentStep<ToolSet> | undefined,
   nextStep: AgentStep<ToolSet>
 ): TurnSummary {
@@ -573,11 +544,6 @@ export function applyStepSummaryDelta(
     base.chainPartCount - prev.chainPartCount + next.chainPartCount
   );
   const hasChain = chainPartCount > 0 || textPartCount > 1;
-  const answerStepSeq =
-    nextStep.type === "assistant" && next.textPartCount > 0
-      ? Math.max(base.answerStepSeq ?? -1, stepSeq)
-      : base.answerStepSeq;
-
   const deliverables = mergeTurnDeliverables(
     base.deliverables,
     prev.deliverables,
@@ -593,13 +559,6 @@ export function applyStepSummaryDelta(
     changedFiles: mergeStrings(base.changedFiles, next.editedFiles),
     textPartCount,
     chainPartCount,
-    ...(answerStepSeq === undefined ? {} : { answerStepSeq }),
-    subagentStepSeqs: toggleSeq(
-      base.subagentStepSeqs,
-      stepSeq,
-      next.hasSubagent
-    ),
-    pendingStepSeqs: toggleSeq(base.pendingStepSeqs, stepSeq, next.hasPending),
     startedSubagentIds: mergeStrings(
       base.startedSubagentIds,
       next.startedSubagentIds

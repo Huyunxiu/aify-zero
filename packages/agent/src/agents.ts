@@ -336,6 +336,10 @@ export class Agent {
       capabilities.set(Capabilities.signals.id, options.signals);
     }
 
+    if (this.context.trace) {
+      capabilities.set(Capabilities.trace.id, this.context.trace);
+    }
+
     this.extensions = new ExtensionManager({
       agent: {
         name: this.name,

@@ -71,3 +71,7 @@
   「等效 Token」定义在 `packages/agent/GLOSSARY.md`。`packages/agent-client` 持有设置校验、
   三级覆盖解析与 `InterruptReason` 字面量；服务端负责全局、Bot 与自动化的覆盖落库
   （`packages/db` 以注释标明对齐对象）；界面沿用同一套术语展示拦停状态与预算输入框。
+- **packages/agent ↔ packages/agent-client ↔ packages/server → packages/ui**：「追踪」「跨度」与
+  「视图投影」定义在 `packages/agent/GLOSSARY.md`，「追踪视图」定义在 `packages/ui/GLOSSARY.md`。
+  会话事件日志仍是唯一真相；`packages/server` 维护派生的 SQLite 跨度、步骤事实与步骤标签索引，
+  并通过同一套查询服务同时支撑界面「追踪视图」与助理只读追踪工具。

@@ -83,6 +83,9 @@ export const stepViews: StepViews = {
   // A transcript written before the tools were split still holds calls under the
   // old name. They read as ordinary tool calls: the old view is gone, not aliased.
   "tool-task": FallbackToolStep,
+  "tool-trace-inspect": FallbackToolStep,
+  "tool-trace-overview": FallbackToolStep,
+  "tool-trace-query": FallbackToolStep,
   "tool-update-bot": FallbackToolStep,
   "tool-web-fetch": WebFetchStep,
   "tool-write-file": WriteFileStep,

@@ -13,6 +13,8 @@ import { Output } from "ai";
 import { z } from "zod";
 
 import type { ModelGateway } from "../../kernel/model-gateway";
+import { usageFromLanguageModel } from "../../trace";
+import type { TraceRecorder } from "../../trace";
 import type { AgentToolSet } from "../../types";
 import { Capabilities } from "../capabilities";
 import type { ExtensionTaskScope } from "../lifecycle";
@@ -80,6 +82,7 @@ interface RunProgressDeps {
   readonly abortSignal: () => AbortSignal | undefined;
   readonly tasks: ExtensionTaskScope | undefined;
   readonly isAutomation: boolean;
+  readonly trace: TraceRecorder | undefined;
 }
 
 interface ActiveRunState {
@@ -150,6 +153,7 @@ export class RunProgressExtension extends Extension {
       abortSignal: api.use(Capabilities.abortSignal),
       tasks: api.optional(Capabilities.tasks),
       isAutomation: api.environment.sessionKind === "automation",
+      trace: api.optional(Capabilities.trace),
     };
 
     api.on("turn_created", () => {
@@ -372,14 +376,39 @@ export class RunProgressExtension extends Extension {
         recentActions: input.skeletons,
       });
 
-      const generated = await input.deps.model.generateText(input.model, {
-        system: RUN_PROGRESS_SYSTEM_PROMPT,
-        prompt,
-        temperature: 0,
-        // Reasoning models spend output tokens before they return the JSON answer.
-        maxOutputTokens: SIDECAR_MAX_OUTPUT_TOKENS,
-        output: Output.object({ schema: SIDECAR_PROGRESS_SCHEMA }),
-        abortSignal: callController.signal,
+      const progressSpan = input.deps.trace?.startSpan({
+        parentSpanId: input.deps.trace.runSpanId,
+        kind: "sidecar.run_progress",
+        name: input.model.modelId,
+        providerId: input.model.providerId,
+        modelId: input.model.modelId,
+        summary: "Run Progress sidecar summary",
+      });
+      const generated = await (async () => {
+        try {
+          return await input.deps.model.generateText(input.model, {
+            system: RUN_PROGRESS_SYSTEM_PROMPT,
+            prompt,
+            temperature: 0,
+            // Reasoning models spend output tokens before they return the JSON answer.
+            maxOutputTokens: SIDECAR_MAX_OUTPUT_TOKENS,
+            output: Output.object({ schema: SIDECAR_PROGRESS_SCHEMA }),
+            abortSignal: callController.signal,
+          });
+        } catch (error) {
+          await progressSpan?.end({
+            status: callController.signal.aborted ? "canceled" : "error",
+            errorText: error instanceof Error ? error.message : String(error),
+          });
+          throw error;
+        }
+      })();
+      await progressSpan?.end({
+        status: callController.signal.aborted ? "canceled" : "done",
+        usage: usageFromLanguageModel(generated.usage),
+        ...(generated.output?.summary
+          ? { summary: generated.output.summary }
+          : {}),
       });
 
       if (

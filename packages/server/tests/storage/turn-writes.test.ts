@@ -352,8 +352,6 @@ describe.each(BACKENDS)("the turn write path (%s)", (backend) => {
       changedFiles: ["src/index.ts"],
       textPartCount: 0,
       chainPartCount: 1,
-      subagentStepSeqs: [],
-      pendingStepSeqs: [0],
       startedSubagentIds: [],
       startedJobIds: [],
     });
@@ -408,9 +406,6 @@ describe.each(BACKENDS)("the turn write path (%s)", (backend) => {
       changedFiles: ["src/index.ts"],
       textPartCount: 1,
       chainPartCount: 1,
-      answerStepSeq: 1,
-      subagentStepSeqs: [],
-      pendingStepSeqs: [],
       startedSubagentIds: [],
       startedJobIds: [],
     });
@@ -589,7 +584,7 @@ describe.each(BACKENDS)("the turn write path (%s)", (backend) => {
       1, 1,
     ]);
     expect(summaries.at(-1)?.summary?.hasChain).toBeFalsy();
-    expect(summaries.at(-1)?.summary?.answerStepSeq).toBe(0);
+    expect(summaries.at(-1)?.summary?.textPartCount).toBe(1);
   });
 
   test("joins the pages of a step chain into the whole chain", async () => {

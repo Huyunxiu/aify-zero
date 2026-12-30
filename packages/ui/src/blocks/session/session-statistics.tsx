@@ -39,6 +39,8 @@ export type SessionStatisticsProps = {
   metrics: BranchMetrics;
   /** The selected Model's name; absent leaves it out of the header. */
   modelName?: string;
+  /** Opens the session's Trace View in the panel. */
+  onOpenTrace?: () => void;
   /** The loaded branch, for the recent output speeds. */
   turns?: readonly AgentTurn<AgentToolSet>[];
   /** The settled Assistant Turns older than the loaded page. */
@@ -68,6 +70,7 @@ const Row = ({ label, value }: { label: string; value: string }) => (
 export const SessionStatisticsPanel = ({
   metrics,
   modelName,
+  onOpenTrace,
   turns,
   unloadedTurnCount = 0,
 }: SessionStatisticsProps) => {
@@ -169,7 +172,13 @@ export const SessionStatisticsPanel = ({
         {metrics.toolTimeMs <= 0 ? null : (
           <Row
             label={t("metrics.statistics.toolTime")}
-            value={formatDuration(metrics.toolTimeMs)}
+            value={formatDuration(metrics.toolWallTimeMs ?? metrics.toolTimeMs)}
+          />
+        )}
+        {(metrics.waitTimeMs ?? 0) <= 0 ? null : (
+          <Row
+            label={t("metrics.statistics.waitTime")}
+            value={formatDuration(metrics.waitTimeMs!)}
           />
         )}
         {averageTtftMs === undefined ? null : (
@@ -179,6 +188,19 @@ export const SessionStatisticsPanel = ({
           />
         )}
       </div>
+      {onOpenTrace === undefined ? null : (
+        <div className="mt-3 border-t pt-2.5">
+          <Button
+            className="h-7 w-full justify-center text-xs"
+            onClick={onOpenTrace}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("metrics.statistics.openTrace")}
+          </Button>
+        </div>
+      )}
     </>
   );
 };
@@ -193,6 +215,7 @@ export const SessionStatisticsPanel = ({
 export const SessionStatistics = ({
   metrics,
   modelName,
+  onOpenTrace,
   turns,
   unloadedTurnCount,
 }: SessionStatisticsProps) => {
@@ -260,6 +283,7 @@ export const SessionStatistics = ({
         <SessionStatisticsPanel
           metrics={metrics}
           modelName={modelName}
+          onOpenTrace={onOpenTrace}
           turns={turns}
           unloadedTurnCount={unloadedTurnCount}
         />

@@ -170,6 +170,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | 登录入口（已存令牌被拒时兑换票据）                          | `sign-in-gate.e2e.ts`                                                                |
 | 会话面板的折叠与布局                                        | `session-panel-collapse.e2e.ts`                                                      |
+| 会话面板里的 Trace View                                     | `trace-view.e2e.ts`                                                                  |
 | 侧边会话（打开、刷新、重定向、转正）                        | `side-session.e2e.ts`                                                                |
 | 子代理视图与审批                                            | `subagent-view.e2e.ts`、`subagent-approval.e2e.ts`                                   |
 | 产出文件与交互式产物                                        | `artifacts-and-deliverables.e2e.ts`                                                  |
@@ -298,6 +299,16 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 视图会一直留着一个已经没人等的 `允许`。
 
 每条用例的预算是 120 秒；每一场大约 20 秒。
+
+### Trace View（`trace-view.e2e.ts`）
+
+一条已结束的运行使用默认场景。用例发送一句会改动一个文件的消息。
+
+1. 展开会话面板并添加一个新标签页。新标签页面提供 `Trace`。
+2. 选择 `Trace`。Trace View 显示 `edit-file` 跨度及其父跨度。
+3. 选择 `Self` 和 `Tools` 筛选。`edit-file` 跨度仍在列表中。
+4. 搜索一个不匹配任何跨度的值。页面显示 `No matching spans`。选择 `Clear filters`。
+5. 选择 `edit-file` 跨度。详情面板打开。`Request` 标签显示 `Input`。`Response` 标签显示 `Output`。
 
 ### 定时器（`timer.e2e.ts`）
 

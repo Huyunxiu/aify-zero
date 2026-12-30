@@ -7,6 +7,7 @@ import {
   integer,
   index,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -584,9 +585,6 @@ export const turn_table = sqliteTable(
       changedFiles: string[];
       textPartCount: number;
       chainPartCount: number;
-      answerStepSeq?: number;
-      subagentStepSeqs: number[];
-      pendingStepSeqs: number[];
       startedSubagentIds: string[];
       startedJobIds: string[];
       deliverables?: {
@@ -1694,3 +1692,169 @@ export type WorkspaceTrustModel = InferSelectModel<
 export type WorkspaceTrustInsertModel = InferInsertModel<
   typeof workspace_trust_table
 >;
+
+/**
+ * Derived SQLite execution span index for Trace View and AI self-analysis (ADR 0096).
+ *
+ * The Session Event Log remains the sole source of truth. Every row here is
+ * rebuildable from `trace.span` events and keeps large payloads out of SQLite.
+ */
+export const trace_span_table = sqliteTable(
+  "trace_span",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    spanId: text("span_id").notNull(),
+    traceId: text("trace_id").notNull(),
+    parentSpanId: text("parent_span_id"),
+    sessionId: text("session_id").notNull(),
+    rootSessionId: text("root_session_id").notNull(),
+    runId: text("run_id"),
+    turnId: text("turn_id"),
+    stepId: text("step_id"),
+    stepSeq: integer("step_seq"),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    actionCategory: text("action_category"),
+    status: text("status").notNull(),
+    entityKind: text("entity_kind"),
+    entityId: text("entity_id"),
+    startedAt: integer("started_at").notNull(),
+    endedAt: integer("ended_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    ttftMs: integer("ttft_ms"),
+    tpotMs: real("tpot_ms"),
+    waitMs: integer("wait_ms").notNull().default(0),
+    providerId: text("provider_id"),
+    modelId: text("model_id"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    reasoningTokens: integer("reasoning_tokens").notNull().default(0),
+    totalTokens: integer("total_tokens").notNull().default(0),
+    contextTokens: integer("context_tokens"),
+    requestDigest: text("request_digest"),
+    requestSummary: text("request_summary", { mode: "json" }).$type<{
+      messageCount: number;
+      sectionCount: number;
+      toolCount: number;
+      compactionEpoch?: string;
+    }>(),
+    attrs: text("attrs", { mode: "json" }).$type<
+      Record<string, string | number | boolean | null>
+    >(),
+    inputBytes: integer("input_bytes"),
+    outputBytes: integer("output_bytes"),
+    summary: text("summary"),
+    errorCode: text("error_code"),
+    errorText: text("error_text"),
+    eventSeq: integer("event_seq").notNull(),
+    refEventSeq: integer("ref_event_seq"),
+  },
+  (table) => [
+    uniqueIndex("idx_trace_span_session_span").on(
+      table.sessionId,
+      table.spanId
+    ),
+    index("idx_trace_span_session_time").on(table.sessionId, table.startedAt),
+    index("idx_trace_span_root_time").on(table.rootSessionId, table.startedAt),
+    index("idx_trace_span_session_turn").on(
+      table.sessionId,
+      table.turnId,
+      table.startedAt
+    ),
+    index("idx_trace_span_session_entity").on(
+      table.sessionId,
+      table.entityKind,
+      table.entityId
+    ),
+    index("idx_trace_span_parent").on(table.parentSpanId),
+    index("idx_trace_span_session_kind_dur").on(
+      table.sessionId,
+      table.kind,
+      table.durationMs
+    ),
+    index("idx_trace_span_root_name_time").on(
+      table.rootSessionId,
+      table.name,
+      table.startedAt
+    ),
+    index("idx_trace_span_session_status").on(table.sessionId, table.status),
+  ]
+);
+
+export type TraceSpanModel = InferSelectModel<typeof trace_span_table>;
+export type TraceSpanInsertModel = InferInsertModel<typeof trace_span_table>;
+
+/**
+ * Derived SQLite objective step-facet index for read-time View Projection (ADR 0096).
+ *
+ * Stores pure facts as bitmasks inside a covering B-tree index so display modes
+ * compile to indexed bitwise filters with zero LIKE scans and zero backfills.
+ */
+export const step_index_table = sqliteTable(
+  "step_index",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    sessionId: text("session_id").notNull(),
+    turnId: text("turn_id").notNull(),
+    stepSeq: integer("step_seq").notNull(),
+    stepId: text("step_id").notNull(),
+    stepType: text("step_type").notNull(),
+    status: text("status").notNull(),
+    createdAt: integer("created_at").notNull(),
+    completedAt: integer("completed_at"),
+    eventSeq: integer("event_seq").notNull(),
+    facetMask: integer("facet_mask").notNull().default(0),
+    actionMask: integer("action_mask").notNull().default(0),
+    durationMs: integer("duration_ms"),
+    totalTokens: integer("total_tokens"),
+  },
+  (table) => [
+    uniqueIndex("idx_step_index_session_turn_seq").on(
+      table.sessionId,
+      table.turnId,
+      table.stepSeq
+    ),
+    index("idx_step_index_covering").on(
+      table.sessionId,
+      table.turnId,
+      table.stepSeq,
+      table.facetMask,
+      table.actionMask,
+      table.stepType,
+      table.status,
+      table.eventSeq
+    ),
+  ]
+);
+
+export type StepIndexModel = InferSelectModel<typeof step_index_table>;
+export type StepIndexInsertModel = InferInsertModel<typeof step_index_table>;
+
+/**
+ * Derived inverted tag index for open-extensible step queries (ADR 0096).
+ *
+ * Maps namespaced tags (`tool:*`, `cat:*`, `entity:*`, `plugin:*`) to exact
+ * `(session_id, turn_id, step_seq)` positions via a unique B-tree index.
+ */
+export const step_tag_table = sqliteTable(
+  "step_tag",
+  {
+    sessionId: text("session_id").notNull(),
+    turnId: text("turn_id").notNull(),
+    tag: text("tag").notNull(),
+    stepSeq: integer("step_seq").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_step_tag_pk").on(
+      table.sessionId,
+      table.turnId,
+      table.tag,
+      table.stepSeq
+    ),
+  ]
+);
+
+export type StepTagModel = InferSelectModel<typeof step_tag_table>;
+export type StepTagInsertModel = InferInsertModel<typeof step_tag_table>;

@@ -27,6 +27,8 @@ import type {
   SessionHostConfig,
   SessionKind,
   SessionModel,
+  TraceQueryPort,
+  TraceSink,
   SubagentHostRequest,
   SubagentHostResolution,
 } from "@workspace/agent";
@@ -125,6 +127,10 @@ export interface HostAssemblyDeps {
     sessionId: string,
     event: ApprovalJudgeEventPayload
   ) => Promise<void> | void;
+  /** Host trace sink wired into every assembled AgentContext. */
+  readonly traceSink?: TraceSink;
+  /** Host read-only Trace query surface wired into AI self-analysis tools. */
+  readonly traceQuery?: TraceQueryPort;
   /** The custom Bots a session's Bot may start as Delegated Bots. */
   readonly resolveDelegatableBots: (botId: string) => Promise<DelegatableBot[]>;
   /**
@@ -605,6 +611,8 @@ async function assembleHost(
             deps.onJudgeEvent?.(input.sessionId, event),
         }
       : {}),
+    ...(deps.traceSink ? { traceSink: deps.traceSink } : {}),
+    ...(deps.traceQuery ? { traceQuery: deps.traceQuery } : {}),
     ...(bot.instructions?.trim() ? { botInstructions: bot.instructions } : {}),
     ...(input.delegatableBots === undefined
       ? {}

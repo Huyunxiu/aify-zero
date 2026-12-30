@@ -13,6 +13,12 @@ import type { SessionEventLog } from "./event-log/types";
 import { claimInboxRows } from "./inbox-store";
 import type { SessionLocks } from "./session-lock";
 import {
+  rebuildStepIndexFromEvents,
+  upsertStepIndexIn,
+} from "./step-index-store";
+import type { StepIndexWrite } from "./step-index-store";
+import { rebuildTraceSpansFromEvents } from "./trace-span-store";
+import {
   appendTurnBeginFacts,
   appendTurnSettleOnceFacts,
   appendWholeTurnFacts,
@@ -121,8 +127,14 @@ export class TurnStore implements Pick<
    * @returns the number of rows this pass wrote.
    */
   async reconcile(sessionId: string): Promise<number> {
-    const rebuilt = await this.rebuildTurns(sessionId);
-    return await reconcileTurnRows(this.#deps, sessionId, rebuilt);
+    const events = await this.#deps.events.readSession(sessionId);
+    const rebuilt = reduceSessionEvents(events).map((turn) =>
+      toTurnRecord(turn as RebuiltTurn<AgentToolSet>, sessionId)
+    );
+    const written = await reconcileTurnRows(this.#deps, sessionId, rebuilt);
+    await rebuildStepIndexFromEvents(this.#db, sessionId, events);
+    await rebuildTraceSpansFromEvents(this.#db, sessionId, events);
+    return written;
   }
 
   async saveTurn(
@@ -285,6 +297,7 @@ export class TurnStore implements Pick<
       });
 
       let { summary } = row;
+      const stepIndexes: StepIndexWrite[] = [];
       if (stepIds !== undefined) {
         for (const step of turn.content) {
           if (!stepIds.has(step.id)) {
@@ -305,6 +318,7 @@ export class TurnStore implements Pick<
             summary,
           });
           ({ summary } = settled);
+          stepIndexes.push(settled.stepIndex);
         }
       }
 
@@ -313,6 +327,9 @@ export class TurnStore implements Pick<
         await settleTurnRowIn(tx, { sessionId, turnId: id, content: turn, at });
         if (nextSummary !== null) {
           await writeTurnSummaryIn(tx, sessionId, id, nextSummary);
+        }
+        for (const stepIndex of stepIndexes) {
+          await upsertStepIndexIn(tx, stepIndex);
         }
       });
 

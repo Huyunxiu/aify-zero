@@ -168,6 +168,8 @@ export type SessionComposerProps = {
   status: ChatStatus;
   /** The loaded branch, for the recent output speeds. */
   turns: readonly AgentTurn<AgentToolSet>[];
+  /** Opens the session's Trace View in the panel. */
+  onOpenTrace?: () => void;
   /** The settled Assistant Turns older than the loaded page. */
   unloadedTurnCount: number;
   /** The footprint of the prompt the next call will read. */
@@ -334,6 +336,7 @@ export function SessionComposer({
   onContinueInterrupted,
   onModelChange,
   onModelEffortChange,
+  onOpenTrace,
   onProjectChange,
   onQueueCancel,
   onQueueClear,
@@ -394,6 +397,7 @@ export function SessionComposer({
       <SessionStatistics
         metrics={metrics}
         modelName={selectedModel?.name}
+        onOpenTrace={onOpenTrace}
         turns={turns}
         unloadedTurnCount={unloadedTurnCount}
       />

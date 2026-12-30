@@ -255,13 +255,83 @@ describe("session transcript and step pagination endpoints", () => {
 
     expect({
       stepCount: page.items[0]?.summary.stepCount,
-      answerStepSeq: page.items[0]?.summary.answerStepSeq,
       surfacedSeqs: page.items[0]?.surfacedSteps.map((entry) => entry.stepSeq),
     }).toStrictEqual({
       stepCount: 2,
-      answerStepSeq: 1,
       surfacedSeqs: [0, 1],
     });
+  });
+
+  test("projects the same transcript under concise, detailed, and custom tag rules", async () => {
+    const { store } = server.runtime;
+    const projSession = "session-projection-api";
+    await store.saveSession({
+      id: projSession,
+      title: "projection",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "a-proj",
+        sessionId: projSession,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(10),
+        content: assistantTurn("a-proj", [
+          assistantStep("sp-0", { text: "intermediate note" }),
+          {
+            id: "sp-1",
+            type: "assistant",
+            createdAt: 11,
+            completedAt: 12,
+            status: "done",
+            request: unrecordedRequestOf("m"),
+            content: [
+              {
+                type: "tool-edit-file",
+                toolCallId: "tc-proj-edit",
+                rawInput: "{}",
+                state: "output-available",
+                input: { path: "src/x.ts", edits: [] },
+                output: { code: "ok", output: "ok" },
+              },
+            ],
+          } as AgentAssistantStep<AgentToolSet>,
+          assistantStep("sp-2", { text: "final projected answer" }),
+        ]),
+      },
+      { head: true }
+    );
+
+    const concise = await server.client.session.listSessionTranscript({
+      sessionId: projSession,
+      projection: { preset: "concise" },
+    });
+    expect(
+      concise.items[0]?.surfacedSteps.map((entry) => entry.stepSeq)
+    ).toStrictEqual([2]);
+
+    const withEdits = await server.client.session.listSessionTranscript({
+      sessionId: projSession,
+      projection: {
+        preset: "concise",
+        includeTags: ["tool:edit-file"],
+      },
+    });
+    expect(
+      withEdits.items[0]?.surfacedSteps.map((entry) => entry.stepSeq)
+    ).toStrictEqual([1, 2]);
+
+    const detailedCapped = await server.client.session.listSessionTranscript({
+      sessionId: projSession,
+      projection: { preset: "detailed", stepLimitPerTurn: 2 },
+    });
+    expect(
+      detailedCapped.items[0]?.surfacedSteps.map((entry) => entry.stepSeq)
+    ).toStrictEqual([1, 2]);
+    expect(detailedCapped.items[0]?.hasEarlierSteps).toBeTruthy();
   });
 
   test("pages a long turn step chain backward from the newest steps", async () => {

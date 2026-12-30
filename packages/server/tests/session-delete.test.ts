@@ -395,11 +395,14 @@ describe("deleting a session", () => {
       "timer",
       "transcript_turn",
     ]);
-    // Kept with the session record for trash restore (cross-session artifact blobs
-    // and Fork Artifact References).
+    // Kept with the session record for trash restore and Fork ancestor reads
+    // (transcript turns, events, derived step/trace indexes, and deliverables).
     const kept = new Set([
       "turn",
       "session_event",
+      "step_index",
+      "step_tag",
+      "trace_span",
       "artifact",
       "artifact_revision",
       "artifact_fork_reference",

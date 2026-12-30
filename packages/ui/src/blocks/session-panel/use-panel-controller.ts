@@ -21,6 +21,7 @@ import type {
   OpenablePanelView,
   PanelState,
   PluginViewTabState,
+  TraceTabState,
 } from "./tabs";
 import { initialPanelState, panelReducer } from "./tabs";
 
@@ -56,6 +57,10 @@ export type PanelController = {
   readonly setSideTitle: (id: string, title: string) => void;
   /** Open or select a docked Plugin View tab, deduplicated by `viewKey`. */
   readonly openPluginView: (view: PluginViewTabState) => void;
+  /** Open or select the Trace View tab, optionally focusing one turn or span. */
+  readonly openTrace: (target?: TraceTabState) => void;
+  /** Clear a consumed focus request on a Trace View tab. */
+  readonly clearTraceFocus: (id: string) => void;
   /** Open or select a Side Session tab, and name it in the address. */
   readonly openSide: (sideSessionId: string) => void;
   /** Open or select a subagent tab, and name it in the address. */
@@ -240,6 +245,26 @@ export function usePanelController(
     dispatch({ id, title, type: "setSideTitle" });
   }, []);
 
+  const clearTraceFocus = React.useCallback((id: string) => {
+    dispatch({ id, type: "clearTraceFocus" });
+  }, []);
+
+  const openTrace = React.useCallback(
+    (trace?: TraceTabState) => {
+      if (sessionId === undefined) {
+        return;
+      }
+
+      dispatch({
+        id: nextId(),
+        ...(trace === undefined ? {} : { trace }),
+        type: "openTrace",
+      });
+      setOpenState(true);
+    },
+    [nextId, sessionId]
+  );
+
   const openSide = React.useCallback(
     (targetSideId: string) => {
       dispatch({
@@ -330,6 +355,7 @@ export function usePanelController(
     addTab,
     clearDeliverablePin,
     clearDeliverableRequest,
+    clearTraceFocus,
     closePanel,
     closeTab,
     dropTab,
@@ -343,6 +369,7 @@ export function usePanelController(
     openSide,
     openSubagent,
     openSubagentInPanel,
+    openTrace,
     openView,
     selectFile,
     selectTab,

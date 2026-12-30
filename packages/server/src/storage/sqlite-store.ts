@@ -13,6 +13,7 @@ import type {
   RunTrigger,
   SessionEventInput,
   SessionEventRecord,
+  ViewProjection,
 } from "@workspace/agent-client";
 import type {
   AgentStore,
@@ -50,6 +51,7 @@ import type { SessionEventLog } from "./event-log/types";
 import { DEFAULT_COMPRESS_IDLE_DAYS } from "./event-log/types";
 import { ForkReferencedReads } from "./fork-referenced-reads";
 import { InboxStore } from "./inbox-store";
+import { LiveSpanRegistry } from "./live-span-registry";
 import { OutboxStore } from "./outbox-store";
 import { RunStore } from "./run-store";
 import { SessionEventStore } from "./session-event-store";
@@ -61,6 +63,8 @@ import { SessionStore } from "./session-store";
 import type { SaveSessionInput, StoredSessionModel } from "./session-store";
 import { StepStore } from "./step-store";
 import { TimerStore } from "./timer-store";
+import { TraceSpanStore } from "./trace-span-store";
+import type { RecordTraceSpanInput } from "./trace-span-store";
 import { TranscriptIndex } from "./transcript-index";
 import { TurnBranch } from "./turn-branch";
 import { TurnStore } from "./turn-store";
@@ -109,6 +113,8 @@ export type SQLiteStoreOptions = {
   readonly forkDeliverableReferences?: (
     sessionId: string
   ) => Promise<ForkDeliverableReferences>;
+  /** Shared in-memory registry for active running Trace Spans. */
+  readonly liveSpans?: LiveSpanRegistry;
 };
 
 /**
@@ -131,6 +137,8 @@ export class SQLiteStore
   readonly #outbox: OutboxStore;
   readonly #timers: TimerStore;
   readonly #runs: RunStore;
+  readonly #traceSpans: TraceSpanStore;
+  readonly #liveSpans: LiveSpanRegistry;
   readonly #transcripts: TranscriptIndex;
   readonly #reads: ForkReferencedReads;
   readonly #lifecycle: SessionLifecycle;
@@ -175,6 +183,8 @@ export class SQLiteStore
     this.#outbox = new OutboxStore(db, eventLog);
     this.#timers = new TimerStore(db);
     this.#runs = new RunStore({ events: eventLog, locks });
+    this.#traceSpans = new TraceSpanStore(db, { events: eventLog, locks });
+    this.#liveSpans = options.liveSpans ?? new LiveSpanRegistry();
     this.#lifecycle = new SessionLifecycle({
       sessions: this.#sessions,
       turns: this.#turns,
@@ -196,6 +206,26 @@ export class SQLiteStore
   /** The recall index, for the Bot Memory tools. */
   get transcripts(): TranscriptIndex {
     return this.#transcripts;
+  }
+
+  /** Derived SQLite Trace Span store. */
+  get traceSpans(): TraceSpanStore {
+    return this.#traceSpans;
+  }
+
+  /** In-memory registry of active running Trace Spans. */
+  get liveSpans(): LiveSpanRegistry {
+    return this.#liveSpans;
+  }
+
+  /** Record one settled Trace Span to both the Session Event Log and SQLite. */
+  async recordTraceSpan(input: RecordTraceSpanInput): Promise<number> {
+    return await this.#traceSpans.recordSpan(input);
+  }
+
+  /** Rebuild turn, step_index, step_tag, and trace_span rows from events.jsonl. */
+  async rebuildSessionIndexes(sessionId: string): Promise<number> {
+    return await this.#turns.reconcile(sessionId);
   }
 
   /**
@@ -366,6 +396,12 @@ export class SQLiteStore
    * A Fork keeps no turns of its own, so a reader that needs the turn's bodies
    * asks this before it derives a path.
    */
+  async resolveBranchSegments(
+    sessionId: string
+  ): Promise<{ sessionId: string; turnIds: string[] }[]> {
+    return await this.#branch.resolveBranchSegments(sessionId);
+  }
+
   async findTurnOwnerSessionId(
     sessionId: string,
     turnId: string
@@ -388,6 +424,7 @@ export class SQLiteStore
     beforeTurnId?: string;
     limit?: number;
     activeStreamId?: string;
+    projection?: ViewProjection;
   }): Promise<TranscriptPage> {
     return await this.#reads.listTranscriptPage(input);
   }

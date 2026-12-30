@@ -497,6 +497,7 @@ export function buildSubagent(
     model,
     store,
     isCurrentRun,
+    parentToolCallId,
   }: {
     definition: SubagentDefinition;
     sessionId: string;
@@ -506,6 +507,8 @@ export function buildSubagent(
     store: AgentStore;
     /** The channel's gate for this child's writes; see {@link AgentOptions.isCurrentRun}. */
     isCurrentRun?: (streamId: string) => boolean;
+    /** Optional parent tool call id to link the subagent trace root to its tool span. */
+    parentToolCallId?: string;
   }
 ): Agent {
   const session = new AgentSession({ turns });
@@ -542,6 +545,14 @@ export function buildSubagent(
     ...(parent.subagentRunGuard === undefined
       ? {}
       : { runGuard: parent.subagentRunGuard }),
+    ...(parent.context.trace === undefined
+      ? {}
+      : {
+          trace: parent.context.trace.forChildSession(
+            childSessionId,
+            parentToolCallId
+          ),
+        }),
   });
 
   const subagentTools = selectSubagentTools(tools ?? parent.tools, definition);

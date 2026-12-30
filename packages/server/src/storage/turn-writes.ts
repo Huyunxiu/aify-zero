@@ -16,6 +16,8 @@ import { session_table, turn_table } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 
 import type { SessionEventLog } from "./event-log/types";
+import { upsertStepIndexIn } from "./step-index-store";
+import type { StepIndexWrite } from "./step-index-store";
 import type { Transaction } from "./types";
 
 /** The two collaborators every write path needs. */
@@ -28,6 +30,7 @@ export type EventWriteDeps = {
 export type WrittenTurn = {
   readonly turn: TurnWrite;
   readonly summary: TurnSummary;
+  readonly stepIndexes: readonly StepIndexWrite[];
 };
 
 /**
@@ -92,9 +95,9 @@ async function appendStepSnapshotFacts(
     runId: string | null;
     stepSeq: number;
   }
-): Promise<void> {
+): Promise<number> {
   await assertStepEventRoom(deps, input.sessionId, input.step.id);
-  await deps.events.append({
+  return await deps.events.append({
     sessionId: input.sessionId,
     event: {
       type: "step.settle",
@@ -118,7 +121,7 @@ async function appendStepSnapshotFacts(
  * this, so the three rules cannot drift apart.
  * @param deps - the database and the record.
  * @param input - the step, its run, and the summary before this fact.
- * @returns the updated summary and the position the step holds.
+ * @returns the updated summary, position, event seq, and step-index input.
  */
 export async function settleStepFact(
   deps: EventWriteDeps,
@@ -132,7 +135,12 @@ export async function settleStepFact(
     /** Whether the summary already holds this step's previous snapshot. */
     subtractPrevious?: boolean;
   }
-): Promise<{ summary: TurnSummary | null; stepSeq: number }> {
+): Promise<{
+  summary: TurnSummary | null;
+  stepSeq: number;
+  eventSeq: number;
+  stepIndex: StepIndexWrite;
+}> {
   const prev = await deps.events.readLatestStepSnapshot({
     sessionId: input.sessionId,
     turnId: input.turnId,
@@ -145,7 +153,7 @@ export async function settleStepFact(
       turnId: input.turnId,
     }));
 
-  await appendStepSnapshotFacts(deps, {
+  const eventSeq = await appendStepSnapshotFacts(deps, {
     sessionId: input.sessionId,
     turnId: input.turnId,
     step: input.step,
@@ -156,6 +164,14 @@ export async function settleStepFact(
 
   return {
     stepSeq,
+    eventSeq,
+    stepIndex: {
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      stepSeq,
+      eventSeq,
+      step: input.step,
+    },
     summary: applyStepSummaryDelta(
       input.summary,
       stepSeq,
@@ -281,6 +297,7 @@ export async function appendWholeTurnFacts(
   let summary: TurnSummary = existing?.summary ?? emptyTurnSummary();
   // When the row holds no summary, recompute cleanly from each written step.
   const subtractPrevious = existing !== undefined && existing.summary !== null;
+  const stepIndexes: StepIndexWrite[] = [];
 
   for (const step of turn.content.content) {
     const settled = await settleStepFact(deps, {
@@ -293,6 +310,7 @@ export async function appendWholeTurnFacts(
       subtractPrevious,
     });
     summary = settled.summary ?? summary;
+    stepIndexes.push(settled.stepIndex);
   }
 
   await appendTurnSettleOnceFacts(deps, {
@@ -303,7 +321,7 @@ export async function appendWholeTurnFacts(
     runId: turn.runId ?? null,
   });
 
-  return { turn, summary };
+  return { turn, summary, stepIndexes };
 }
 
 /** Write the row that one whole turn's facts imply. */
@@ -330,6 +348,10 @@ export async function writeTurnRowIn(
         updatedAt: row.updatedAt,
       },
     });
+
+  for (const stepIndex of written.stepIndexes) {
+    await upsertStepIndexIn(tx, stepIndex);
+  }
 }
 
 /** Write the `streaming` row that a turn's beginning implies. */

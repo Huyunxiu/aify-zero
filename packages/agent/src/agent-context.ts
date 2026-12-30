@@ -19,6 +19,7 @@ import type { JobRegistry } from "./jobs/registry";
 import type { SessionKind } from "./storage/types";
 import type { DelegatableBot } from "./subagent/delegation";
 import type { SessionTimers } from "./timers/types";
+import type { TraceRecorder } from "./trace";
 import type { AgentToolSet } from "./types";
 
 /** 供应商 id → 模型 id → 上下文窗口。不拼字符串：模型 id 可以自带 `/`。 */
@@ -137,6 +138,8 @@ export type AgentContextOptions = {
   runGuard?: ResolvedRunGuardConfig;
   /** Resolved Run Guard budget inherited by built-in Subagents started by this session. */
   subagentRunGuard?: ResolvedRunGuardConfig;
+  /** Optional per-session trace recorder emitting live and settled spans. */
+  trace?: TraceRecorder;
   controller?: AgentStreamEventController;
   /**
    * 工具在其中读写文件和运行命令的环境。工具只认这个面，不认具体实现；
@@ -181,6 +184,7 @@ export class AgentContext {
   sessionKind: SessionKind;
   runGuard?: ResolvedRunGuardConfig;
   subagentRunGuard?: ResolvedRunGuardConfig;
+  trace?: TraceRecorder;
   currentTurnId?: string;
   currentStepId?: string;
   controller?: AgentStreamEventController;
@@ -221,6 +225,7 @@ export class AgentContext {
       options.sessionKind ?? (options.isSubagent ? "subagent" : "main");
     this.runGuard = options.runGuard;
     this.subagentRunGuard = options.subagentRunGuard;
+    this.trace = options.trace;
     this.controller = options.controller;
     this.sandbox = options.sandbox;
   }
