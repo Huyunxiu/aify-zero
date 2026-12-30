@@ -12,6 +12,7 @@ import {
   readAccessToken,
   storeAccessToken,
 } from "../src/lib/transport/access-token";
+import { installStorage, memoryStorage } from "./support/memory-storage";
 
 const STORED_TOKEN = "token-stored";
 const REFUSED_TOKEN = "token-refused";
@@ -79,7 +80,7 @@ describe(SignInGate, () => {
     (
       globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
     ).IS_REACT_ACT_ENVIRONMENT = true;
-    window.localStorage.clear();
+    installStorage(memoryStorage());
     window.history.replaceState({}, "", "/");
     container = document.createElement("div");
     document.body.append(container);
@@ -93,7 +94,6 @@ describe(SignInGate, () => {
     }
 
     container.remove();
-    window.localStorage.clear();
     window.history.replaceState({}, "", "/");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
