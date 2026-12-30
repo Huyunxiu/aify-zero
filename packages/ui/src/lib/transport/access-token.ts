@@ -11,12 +11,10 @@
  * from the run that minted it.
  */
 import {
+  ACCESS_TOKEN_STORAGE_KEY,
   SIGN_IN_TICKET_PARAM,
   SIGN_IN_TOKEN_PARAM,
 } from "@workspace/shared/constants";
-
-/** Where this device keeps its token. One key, so a reset is one call. */
-const STORAGE_KEY = "aify.access-token";
 
 /** The bridge the desktop shell injects; absent in a browser. */
 interface DesktopBridge {
@@ -29,7 +27,9 @@ const bridge = (): DesktopBridge | undefined =>
 /** The stored token, or `undefined` when this device has none. */
 export const readAccessToken = (): string | undefined => {
   try {
-    const value = globalThis.localStorage?.getItem(STORAGE_KEY)?.trim();
+    const value = globalThis.localStorage
+      ?.getItem(ACCESS_TOKEN_STORAGE_KEY)
+      ?.trim();
 
     return value === undefined || value === "" ? undefined : value;
   } catch {
@@ -40,7 +40,7 @@ export const readAccessToken = (): string | undefined => {
 /** Store the token for this device. */
 export const storeAccessToken = (token: string): void => {
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, token);
+    globalThis.localStorage?.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
   } catch {
     // A storage that refuses the write leaves the session anonymous; the gate
     // then asks for a new link rather than pretending to be signed in.
@@ -50,7 +50,7 @@ export const storeAccessToken = (token: string): void => {
 /** Forget this device's token. The server still holds the row: revoke it there. */
 export const forgetAccessToken = (): void => {
   try {
-    globalThis.localStorage?.removeItem(STORAGE_KEY);
+    globalThis.localStorage?.removeItem(ACCESS_TOKEN_STORAGE_KEY);
   } catch {
     // Nothing to do: the request that follows answers 401.
   }

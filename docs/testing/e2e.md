@@ -181,6 +181,7 @@ Use these cases as a starting point for a change to one surface:
 
 | Surface                                                   | Cases                                                                                |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Sign-in gate (refused stored token, ticket redemption)    | `sign-in-gate.e2e.ts`                                                                |
 | Session panel collapse and layout                         | `session-panel-collapse.e2e.ts`                                                      |
 | Side Session (open, reload, redirect, promote)            | `side-session.e2e.ts`                                                                |
 | Subagent view and approvals                               | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts`                                   |
@@ -211,6 +212,16 @@ Use these cases as a starting point for a change to one surface:
 
 The sidebar state takes no part in the assertions: after a turn, it returns to `Idle`, not
 `Done`. The only final state is the `Finished` in the page.
+
+### Sign-in gate (`sign-in-gate.e2e.ts`)
+
+1. The case gives the browser a stored Access Token that the server refuses.
+2. The case opens a new Sign-in Link. The page probes with the stored Access Token. The
+   server refuses it, and the page redeems the Sign-in Ticket in the address.
+3. The sidebar appears. The address no longer carries the ticket.
+
+The case proves that a refused stored Access Token does not make a working Sign-in Link
+look expired.
 
 ### Bot delete (`bot-delete.e2e.ts`)
 
