@@ -31,8 +31,40 @@ import { useChannelStore } from "./stores/channel";
  */
 const history = isDesktopShell ? createHashHistory() : createBrowserHistory();
 
+const isSessionRoute = (pathname: string): boolean =>
+  pathname === "/sessions" || pathname.startsWith("/sessions/");
+
+const supportsPageTransitions =
+  typeof document !== "undefined" &&
+  "startViewTransition" in document &&
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("selector(:active-view-transition-type(page))");
+
 export const router = createRouter({
   defaultPendingMinMs: 0,
+  defaultViewTransition: supportsPageTransitions
+    ? {
+        types: ({ fromLocation, pathChanged, toLocation }) => {
+          if (
+            fromLocation === undefined ||
+            !pathChanged ||
+            fromLocation.pathname === "/"
+          ) {
+            return false;
+          }
+
+          if (
+            isSessionRoute(fromLocation.pathname) &&
+            isSessionRoute(toLocation.pathname)
+          ) {
+            return false;
+          }
+
+          return ["page"];
+        },
+      }
+    : false,
   history,
   routeTree,
   scrollRestoration: true,

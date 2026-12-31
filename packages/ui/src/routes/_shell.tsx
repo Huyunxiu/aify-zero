@@ -41,7 +41,10 @@ const Shell = () => {
   return (
     <SidebarProvider className="h-svh">
       <AppSidebar />
-      <SidebarInset className="min-h-0 overflow-hidden bg-transparent">
+      <SidebarInset
+        className="min-h-0 overflow-hidden bg-transparent"
+        data-page-transition="main-pane"
+      >
         <div className={hidden ? "hidden" : "min-h-0 flex-1"} inert={outOfView}>
           <SessionHost covered={outOfView} />
         </div>
