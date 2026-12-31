@@ -12,6 +12,7 @@ import {
   ActivityIcon,
   BotIcon,
   FileDiffIcon,
+  GaugeIcon,
   LayersIcon,
   MessagesSquareIcon,
   PlugIcon,
@@ -48,6 +49,7 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   side: <MessagesSquareIcon className="size-3.5" />,
   subagent: <BotIcon className="size-3.5" />,
   terminal: <SquareTerminalIcon size={14} />,
+  trace: <GaugeIcon className="size-3.5" />,
 };
 
 /**
@@ -66,6 +68,7 @@ export const TAB_LABEL_KEYS = {
   side: "panel.tabs.side",
   subagent: "panel.tabs.subagent",
   terminal: "panel.tabs.terminal",
+  trace: "panel.tabs.trace",
 } as const satisfies Record<SessionPanelView, string>;
 
 /**
@@ -82,6 +85,7 @@ export const PICKABLE_VIEWS = [
   "review",
   "side",
   "terminal",
+  "trace",
 ] as const satisfies readonly OpenablePanelView[];
 
 type TabDescription = {
@@ -146,7 +150,8 @@ function tabLabel(
     case "activity":
     case "outputs":
     case "review":
-    case "terminal": {
+    case "terminal":
+    case "trace": {
       return t(TAB_LABEL_KEYS[tab.view]);
     }
     default: {

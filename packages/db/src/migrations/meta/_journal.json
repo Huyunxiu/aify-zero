@@ -316,6 +316,13 @@
       "when": 1798468137911,
       "tag": "0044_broken_madame_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1798649483188,
+      "tag": "0045_loving_forge",
+      "breakpoints": true
     }
   ]
 }

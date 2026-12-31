@@ -1,5 +1,6 @@
 import { eventIteratorToUnproxiedDataStream } from "@orpc/client";
 import type { QueryClient } from "@tanstack/react-query";
+import type { ViewProjection } from "@workspace/agent-client";
 
 import type {
   BackgroundActivityTransport,
@@ -37,8 +38,13 @@ export type CreateOrpcSessionTransportOptions = {
   readOnly?: boolean;
 };
 
-export const sessionTranscriptQueryKey = (sessionId: string) =>
-  ["listSessionTranscript", sessionId] as const;
+export const sessionTranscriptQueryKey = (
+  sessionId: string,
+  projection?: ViewProjection
+) =>
+  projection === undefined
+    ? (["listSessionTranscript", sessionId] as const)
+    : (["listSessionTranscript", sessionId, projection] as const);
 
 /**
  * Production oRPC adapter implementing {@link SessionTransport}.
@@ -89,12 +95,18 @@ export function createOrpcSessionTransport(
 
   const base: SessionTransport = {
     activities,
-    loadTranscript: async ({ sessionId, beforeTurnId, limit }) => {
+    loadTranscript: async ({ sessionId, beforeTurnId, limit, projection }) => {
       if (beforeTurnId === undefined && limit === undefined) {
         return await qc.fetchQuery({
-          queryKey: sessionTranscriptQueryKey(sessionId),
+          queryKey: sessionTranscriptQueryKey(sessionId, projection),
           queryFn: async ({ signal }) =>
-            await rpcClient.listSessionTranscript({ sessionId }, { signal }),
+            await rpcClient.listSessionTranscript(
+              {
+                sessionId,
+                ...(projection === undefined ? {} : { projection }),
+              },
+              { signal }
+            ),
         });
       }
 
@@ -102,6 +114,7 @@ export function createOrpcSessionTransport(
         sessionId,
         ...(beforeTurnId === undefined ? {} : { beforeTurnId }),
         ...(limit === undefined ? {} : { limit }),
+        ...(projection === undefined ? {} : { projection }),
       });
     },
     loadTurnSteps: async ({

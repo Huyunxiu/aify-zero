@@ -40,6 +40,7 @@ import {
   TimersToolsExtension,
   TitleExtension,
   ToolCatalogExtension,
+  TraceToolsExtension,
   WebToolsExtension,
 } from "./extensions/builtin";
 import { MAIN_INSTRUCTIONS } from "./extensions/builtin/core-instructions";
@@ -64,6 +65,8 @@ import { bindSessionTimers } from "./timers/session-timers";
 import type { TimerStore } from "./timers/types";
 import { catalogEntries } from "./tool-catalog/catalog";
 import type { JobToolOptions } from "./tools/jobs";
+import { TraceRecorder } from "./trace";
+import type { TraceLineage, TraceQueryPort, TraceSink } from "./trace";
 
 export interface SessionModel {
   /** Initial model reference used by the session. */
@@ -118,6 +121,12 @@ export interface SessionHostConfig {
   subagentRunGuard?: ResolvedRunGuardConfig;
   /** Context windows for configured models, keyed by provider then model. */
   modelContextWindows?: ModelContextWindows;
+  /** Host trace sink for emitting live and settled Trace Spans. */
+  traceSink?: TraceSink;
+  /** Optional trace lineage inherited by a child Subagent run. */
+  traceLineage?: TraceLineage;
+  /** Read-only Trace query surface for AI self-analysis tools. */
+  traceQuery?: TraceQueryPort;
   /** Wait limit for job tools; defaults to the tool's own limit. */
   jobTools?: JobToolOptions;
   /** Default IANA time zone for calendar rules; defaults to the host time zone. */
@@ -331,6 +340,17 @@ export async function createSessionAgent(
     ...(options.sessionKind === undefined
       ? {}
       : { sessionKind: options.sessionKind }),
+    ...(options.traceSink === undefined
+      ? {}
+      : {
+          trace: new TraceRecorder({
+            sessionId: options.sessionId,
+            sink: options.traceSink,
+            ...(options.traceLineage === undefined
+              ? {}
+              : { lineage: options.traceLineage }),
+          }),
+        }),
     steering: options.steering,
     sandbox: options.sandbox,
   });
@@ -375,6 +395,7 @@ export async function createSessionAgent(
       gateway: agent.gateway,
       resolveJudgeModel: () => options.approvalJudgeModel ?? options.model.ref,
       ...(options.onJudgeEvent ? { onJudgeEvent: options.onJudgeEvent } : {}),
+      ...(context.trace ? { trace: context.trace } : {}),
     });
     // A Subagent keeps the whole function: a call that needs approval parks the
     // child in `wait_review` until a person answers it from the parent session.
@@ -462,6 +483,14 @@ export async function createSessionAgent(
       }
       if (options.deliverables !== undefined) {
         await agent.registerExtension(new DeliverablesExtension());
+      }
+      if (options.traceQuery !== undefined) {
+        await agent.registerExtension(
+          new TraceToolsExtension({
+            id: "trace-tools",
+            traceQuery: options.traceQuery,
+          })
+        );
       }
       // Host extensions (MCP and others) register after this call, so
       // `entries` must read the live tool set, not a snapshot taken here.

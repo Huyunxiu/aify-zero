@@ -1,4 +1,10 @@
-import { APPROVAL_POLICIES } from "@workspace/agent-client";
+import {
+  ACTION_CATEGORY_BITS,
+  APPROVAL_POLICIES,
+  MAX_STEP_LIMIT_PER_TURN,
+  STEP_FACET_BITS,
+} from "@workspace/agent-client";
+import type { ActionCategory, StepFacet } from "@workspace/agent-client";
 import z from "zod";
 
 import {
@@ -11,6 +17,28 @@ export const listSessionTurnsSchema = z.object({
   sessionId: z.string(),
 });
 
+const STEP_FACET_KEYS = Object.keys(STEP_FACET_BITS) as [
+  StepFacet,
+  ...StepFacet[],
+];
+const ACTION_CATEGORY_KEYS = Object.keys(ACTION_CATEGORY_BITS) as [
+  ActionCategory,
+  ...ActionCategory[],
+];
+
+export const viewProjectionSchema = z.object({
+  preset: z.enum(["concise", "standard", "detailed"]).optional(),
+  includeFacets: z.array(z.enum(STEP_FACET_KEYS)).optional(),
+  includeActionCategories: z.array(z.enum(ACTION_CATEGORY_KEYS)).optional(),
+  includeTags: z.array(z.string().min(1).max(160)).max(32).optional(),
+  stepLimitPerTurn: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_STEP_LIMIT_PER_TURN)
+    .optional(),
+});
+
 export const listSessionTranscriptSchema = z.object({
   sessionId: z.string(),
   beforeTurnId: z.string().optional(),
@@ -20,6 +48,7 @@ export const listSessionTranscriptSchema = z.object({
     .min(1)
     .max(MAX_TRANSCRIPT_PAGE_SIZE)
     .optional(),
+  projection: viewProjectionSchema.optional(),
 });
 
 export const listTurnStepsSchema = z

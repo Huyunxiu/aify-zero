@@ -1,4 +1,5 @@
 import { executeTool, isExecutableTool } from "@ai-sdk/provider-utils";
+import { actionCategoryOfTool } from "@workspace/agent-client";
 import type {
   AgentStreamEvent,
   ApprovalPolicy,
@@ -29,6 +30,8 @@ import {
   resolveToolStartDecision,
   TOOL_DENIED_TEXT,
 } from "../hooks-manager";
+import { byteSizeOf, summarizeToolInput } from "../trace";
+import type { ActiveSpanHandle } from "../trace";
 import type { AgentToolSet, ToolExposure } from "../types";
 import { appendModelContextToToolOutput } from "../utils/convert-to-model-message";
 import { getOwn } from "../utils/get-own";
@@ -120,6 +123,8 @@ export type ExecuteToolCallsResult = {
   toolMessages: ModelMessage[];
   /** Per-call wall time, for the step's `performance.toolExecutionMs`. */
   toolExecutionMs: Record<string, number>;
+  /** Wall-clock span of the concurrent tool execution batch. */
+  toolWallTimeMs?: number;
   /**
    * Whether the calls were put to the user instead of run.
    *
@@ -212,14 +217,34 @@ export async function executeToolCalls(
           const initialContext = input.initialModelContextByCallId?.get(
             toolCall.toolCallId
           );
+          const target = targetOf(toolCall, input.resolveCallTarget);
+          const { trace } = input.context;
+          const toolSpanId = trace?.toolCallSpanId(toolCall.toolCallId);
+          const toolSpan = trace?.startSpan({
+            ...(toolSpanId ? { spanId: toolSpanId } : {}),
+            parentSpanId: trace.stepSpanId ?? trace.turnSpanId,
+            turnId: input.turnId,
+            stepId: input.stepId,
+            kind: "tool",
+            name: target.toolName,
+            actionCategory: actionCategoryOfTool(target.toolName),
+            entityKind: "tool_call",
+            entityId: toolCall.toolCallId,
+            inputBytes: byteSizeOf(target.input),
+            summary: summarizeToolInput(target.input),
+          });
+          if (trace && toolSpan) {
+            trace.noteToolSpan(toolCall.toolCallId, toolSpan.spanId);
+          }
           return {
             toolCall,
-            target: targetOf(toolCall, input.resolveCallTarget),
+            target,
             decision: { decision: "allow" },
             ...(initialContext === undefined
               ? {}
               : { modelContext: initialContext }),
             startedAt: performance.now(),
+            ...(toolSpan ? { toolSpan } : {}),
           };
         })
       : await Promise.all(
@@ -227,6 +252,12 @@ export async function executeToolCalls(
         );
 
     if (input.abortSignal?.aborted) {
+      await Promise.all(
+        plans.map(
+          (plan) =>
+            plan.toolSpan?.end({ status: "canceled" }) ?? Promise.resolve()
+        )
+      );
       return toResult([], false);
     }
 
@@ -243,7 +274,15 @@ export async function executeToolCalls(
 
       for (const plan of plans) {
         if (plan.decision?.decision === "ask") {
+          const requestedAt = Date.now();
           await writeApprovalRequest(plan, input);
+          input.context.trace?.startApprovalWait({
+            toolCallId: plan.toolCall.toolCallId,
+            toolName: plan.target.toolName,
+            turnId: input.turnId,
+            stepId: input.stepId,
+            startedAt: requestedAt,
+          });
         } else if (plan.decision?.decision === "allow") {
           const approvalId = await writeApprovalRequest(plan, input);
           await writeApprovalResponse(approvalId, plan, input);
@@ -253,11 +292,16 @@ export async function executeToolCalls(
       return toResult(runs, true);
     }
 
+    const batchStart = performance.now();
     const runs = await Promise.all(
       plans.map((plan) => runToolCall(plan, input))
     );
+    const toolWallTimeMs =
+      runs.length > 0
+        ? Math.max(0, Math.round(performance.now() - batchStart))
+        : 0;
 
-    return toResult(runs, false);
+    return toResult(runs, false, toolWallTimeMs);
   } finally {
     input.context.currentTurnId = prevTurnId;
     input.context.currentStepId = prevStepId;
@@ -266,7 +310,8 @@ export async function executeToolCalls(
 
 function toResult(
   runs: ToolRun[],
-  awaitingApproval: boolean
+  awaitingApproval: boolean,
+  toolWallTimeMs?: number
 ): ExecuteToolCallsResult {
   const outcomes = runs.map((run) => run.outcome);
   const parts = runs.map((run) => run.part);
@@ -277,6 +322,7 @@ function toResult(
     toolExecutionMs: Object.fromEntries(
       outcomes.map((outcome) => [outcome.toolCallId, outcome.durationMs])
     ),
+    ...(toolWallTimeMs === undefined ? {} : { toolWallTimeMs }),
     awaitingApproval,
   };
 }
@@ -304,6 +350,8 @@ type ToolCallPlan = {
   modelContext?: string;
   /** When the call was picked up, so its wall time still includes the hook. */
   startedAt: number;
+  /** Parent Trace Span covering this tool call across hooks, approval, and exec. */
+  toolSpan?: ActiveSpanHandle;
 };
 
 function joinModelContexts(
@@ -332,9 +380,25 @@ async function planToolCall(
   const { sessionId, turnId, stepId, messages, hooks, extensionApi } = input;
   const startedAt = performance.now();
   const target = targetOf(toolCall, input.resolveCallTarget);
+  const { trace } = input.context;
+  const toolSpan = trace?.startSpan({
+    spanId: trace.toolCallSpanId(toolCall.toolCallId),
+    parentSpanId: trace.stepSpanId ?? trace.turnSpanId,
+    turnId,
+    stepId,
+    kind: "tool",
+    name: target.toolName,
+    actionCategory: actionCategoryOfTool(target.toolName),
+    entityKind: "tool_call",
+    entityId: toolCall.toolCallId,
+    inputBytes: byteSizeOf(target.input),
+    summary: summarizeToolInput(target.input),
+  });
+  if (trace && toolSpan) {
+    trace.noteToolSpan(toolCall.toolCallId, toolSpan.spanId);
+  }
 
-  // 请求带的是目标，不是模型发出的那次调用：看到 `call-tool` 的钩子或审批规则
-  // 说不出它要跑哪个工具，而 MCP 的注解挂在真实名字上。
+  // The request carries the resolved target so hooks and allow rules see the real tool name.
   const request: ToolCallHookEvent = {
     sessionId,
     turnId,
@@ -348,11 +412,28 @@ async function planToolCall(
       : { abortSignal: input.abortSignal }),
   };
 
+  const preHookStart = Date.now();
   const decisions = await hooks.emitAsyncHooks(
     "pre_tool_call",
     request,
     extensionApi
   );
+  const preHookEnd = Date.now();
+  if (trace && decisions.length > 0) {
+    await trace.recordCompletedSpan({
+      parentSpanId: toolSpan?.spanId ?? trace.stepSpanId,
+      turnId,
+      stepId,
+      kind: "hook.pre",
+      name: target.toolName,
+      entityKind: "tool_call",
+      entityId: toolCall.toolCallId,
+      status: decisions.some((d) => d.decision === "deny") ? "denied" : "done",
+      startedAt: preHookStart,
+      endedAt: preHookEnd,
+      attrs: { hookCount: decisions.length },
+    });
+  }
   const hookDecision = resolveToolStartDecision(decisions);
   const agentDecision =
     hookDecision?.decision === "deny"
@@ -377,6 +458,7 @@ async function planToolCall(
     ...(approvalExtensions ? { approvalExtensions } : {}),
     ...(modelContext ? { modelContext } : {}),
     startedAt,
+    ...(toolSpan ? { toolSpan } : {}),
   };
 }
 
@@ -489,11 +571,28 @@ async function runToolCall(
           durationMs: number;
         }
   ): Promise<string | undefined> => {
+    const postStart = Date.now();
     const postResults = await hooks.emitAsyncHooks(
       "post_tool_call",
       { ...hookEvent, ...outcomeEvent },
       extensionApi
     );
+    const postEnd = Date.now();
+    if (context.trace && postResults.length > 0) {
+      await context.trace.recordCompletedSpan({
+        parentSpanId: plan.toolSpan?.spanId ?? context.trace.stepSpanId,
+        turnId,
+        stepId,
+        kind: "hook.post",
+        name: target.toolName,
+        entityKind: "tool_call",
+        entityId: toolCallId,
+        status: "done",
+        startedAt: postStart,
+        endedAt: postEnd,
+        attrs: { hookCount: postResults.length },
+      });
+    }
     return joinModelContexts([
       plan.modelContext,
       ...postResults.map((item) => item.additionalContext),
@@ -508,6 +607,11 @@ async function runToolCall(
     const modelContext = await emitPostToolContext({
       outcome: "denied",
       durationMs,
+    });
+
+    await plan.toolSpan?.end({
+      status: "denied",
+      errorText: text,
     });
 
     await write({
@@ -545,10 +649,21 @@ async function runToolCall(
   // A route tool's input is the target's input for the same reason.
   const toolInput = target.input;
   const routed = target.toolName !== toolName;
+  const execSpan = context.trace?.startSpan({
+    parentSpanId: plan.toolSpan?.spanId ?? context.trace.stepSpanId,
+    turnId,
+    stepId,
+    kind: "tool.exec",
+    name: target.toolName,
+    actionCategory: actionCategoryOfTool(target.toolName),
+    entityKind: "tool_call",
+    entityId: toolCallId,
+    inputBytes: byteSizeOf(toolInput),
+    summary: summarizeToolInput(toolInput),
+  });
 
   try {
-    // 服务端只校验过模型发出的那个外壳（`call-tool({name, input})`），真实工具
-    // 的 schema 从未套用。校验放在这里，签名才算承诺而不只是提示。
+    // Validate routed tool input against the real tool schema before execution.
     const runInput = routed
       ? await validateRoutedInput(tool, target.toolName, toolInput)
       : toolInput;
@@ -583,12 +698,44 @@ async function runToolCall(
         } as AgentStreamEvent<AgentToolSet>);
       }
     );
+    const outputBytes = byteSizeOf(output);
+    const toolFailed =
+      typeof output === "object" &&
+      output !== null &&
+      (output as { code?: unknown }).code === "error";
+    const meta =
+      typeof output === "object" && output !== null
+        ? (
+            output as {
+              metadata?: { sessionId?: unknown; jobId?: unknown };
+              error?: unknown;
+            }
+          ).metadata
+        : undefined;
+    const childAttrs: Record<string, string> = {};
+    if (typeof meta?.sessionId === "string" && meta.sessionId.length > 0) {
+      childAttrs.childSessionId = meta.sessionId;
+    }
+    if (typeof meta?.jobId === "string" && meta.jobId.length > 0) {
+      childAttrs.jobId = meta.jobId;
+    }
+    await execSpan?.end({
+      status: toolFailed ? "error" : "done",
+      ...(outputBytes === undefined ? {} : { outputBytes }),
+      ...(Object.keys(childAttrs).length > 0 ? { attrs: childAttrs } : {}),
+    });
+
     const durationMs = elapsed(startedAt);
     const modelContext = await emitPostToolContext({
       input: toolInput,
       outcome: "result",
       output,
       durationMs,
+    });
+    await plan.toolSpan?.end({
+      status: toolFailed ? "error" : "done",
+      ...(outputBytes === undefined ? {} : { outputBytes }),
+      ...(Object.keys(childAttrs).length > 0 ? { attrs: childAttrs } : {}),
     });
 
     await write({
@@ -626,12 +773,20 @@ async function runToolCall(
     };
   } catch (error) {
     const errorText = getErrorMessage(error);
+    await execSpan?.end({
+      status: "error",
+      errorText,
+    });
     const durationMs = elapsed(startedAt);
     const modelContext = await emitPostToolContext({
       input: toolInput,
       outcome: "error",
       errorText,
       durationMs,
+    });
+    await plan.toolSpan?.end({
+      status: "error",
+      errorText,
     });
 
     await write({

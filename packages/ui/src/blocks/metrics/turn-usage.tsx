@@ -64,10 +64,13 @@ const TurnUsageHeader = ({
  * @param turn - one settled Assistant Turn with a usage.
  */
 export const TurnUsagePanel = ({
+  onViewTrace,
   turn,
 }: {
+  onViewTrace?: () => void;
   turn: AgentAssistantTurn<AgentToolSet>;
 }) => {
+  const { t } = useTranslation();
   const { performance, usage } = turn;
   const steps = completedAssistantSteps(turn);
 
@@ -82,12 +85,29 @@ export const TurnUsagePanel = ({
         <>
           <div className="border-t" />
           <PerformanceRows
+            activeDurationMs={performance.activeDurationMs}
             durationMs={performance.durationMs}
             modelTimeMs={performance.modelTimeMs}
             outputTokensPerSecond={performance.outputTokensPerSecond}
             timeToFirstOutputMs={performance.timeToFirstOutputMs}
             toolTimeMs={performance.toolTimeMs}
+            toolWallTimeMs={performance.toolWallTimeMs}
+            waitTimeMs={performance.waitTimeMs}
           />
+        </>
+      )}
+      {onViewTrace === undefined ? null : (
+        <>
+          <div className="border-t" />
+          <Button
+            className="h-7 w-full justify-center text-xs"
+            onClick={onViewTrace}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("metrics.turn.viewInTrace")}
+          </Button>
         </>
       )}
     </div>
@@ -102,11 +122,13 @@ export const TurnUsagePanel = ({
  */
 export const TurnUsagePopover = ({
   onOpenChange,
+  onViewTrace,
   open,
   turn,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onViewTrace?: (turnId: string) => void;
   turn: AgentAssistantTurn<AgentToolSet>;
 }) => {
   const { t } = useTranslation();
@@ -142,7 +164,17 @@ export const TurnUsagePopover = ({
         <PopoverTitle className="sr-only">
           {t("metrics.turn.label")}
         </PopoverTitle>
-        <TurnUsagePanel turn={turn} />
+        <TurnUsagePanel
+          {...(onViewTrace === undefined
+            ? {}
+            : {
+                onViewTrace: () => {
+                  onOpenChange(false);
+                  onViewTrace(turn.id);
+                },
+              })}
+          turn={turn}
+        />
       </PopoverContent>
     </Popover>
   );

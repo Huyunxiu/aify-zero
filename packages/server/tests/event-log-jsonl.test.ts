@@ -601,14 +601,12 @@ describe("the JSONL session event log", () => {
           sessionIds: rebuilt.map((turn) => turn.sessionId),
           statuses: rebuilt.map((turn) => turn.status),
           stepCounts: rebuilt.map((turn) => turn.summary?.stepCount),
-          answerStepSeq: rebuilt[1]?.summary?.answerStepSeq,
           coldKept: existsSync(cold),
         }).toStrictEqual({
           ids: ["u1", "a1"],
           sessionIds: [sessionId, sessionId],
           statuses: ["done", "done"],
           stepCounts: [1, 1],
-          answerStepSeq: 0,
           coldKept: true,
         });
       } finally {

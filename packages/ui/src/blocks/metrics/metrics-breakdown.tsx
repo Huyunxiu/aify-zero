@@ -201,20 +201,31 @@ export const TokenUsageRows = ({ usage }: { usage?: LanguageModelUsage }) => {
  * @param props - the totals to draw.
  */
 export const PerformanceRows = ({
+  activeDurationMs,
   durationMs,
   modelTimeMs,
   outputTokensPerSecond,
   timeToFirstOutputMs,
   toolTimeMs,
+  toolWallTimeMs,
+  waitTimeMs,
 }: {
   durationMs: number;
+  activeDurationMs?: number;
+  waitTimeMs?: number;
   modelTimeMs: number;
   toolTimeMs: number;
+  toolWallTimeMs?: number;
   timeToFirstOutputMs?: number;
   outputTokensPerSecond?: number;
 }) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
+  const hasWait = waitTimeMs !== undefined && waitTimeMs > 0;
+  const effectiveToolMs =
+    toolWallTimeMs !== undefined && toolWallTimeMs > 0
+      ? toolWallTimeMs
+      : toolTimeMs;
 
   return (
     <div className="flex flex-col gap-1">
@@ -222,14 +233,28 @@ export const PerformanceRows = ({
         label={t("metrics.performance.duration")}
         value={formatDuration(durationMs)}
       />
+      {hasWait && activeDurationMs !== undefined ? (
+        <MetricRow
+          detail
+          label={t("metrics.performance.activeDuration")}
+          value={formatDuration(activeDurationMs)}
+        />
+      ) : null}
+      {hasWait ? (
+        <MetricRow
+          detail
+          label={t("metrics.performance.waitTime")}
+          value={formatDuration(waitTimeMs)}
+        />
+      ) : null}
       <MetricRow
         label={t("metrics.performance.model")}
         value={formatDuration(modelTimeMs)}
       />
-      {toolTimeMs > 0 && (
+      {effectiveToolMs > 0 && (
         <MetricRow
           label={t("metrics.performance.tools")}
-          value={formatDuration(toolTimeMs)}
+          value={formatDuration(effectiveToolMs)}
         />
       )}
       {timeToFirstOutputMs !== undefined && (

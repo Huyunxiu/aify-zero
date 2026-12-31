@@ -1,3 +1,4 @@
+import type { ViewProjection } from "@workspace/agent-client";
 import type {
   TranscriptPage,
   TurnBranchRead,
@@ -85,6 +86,7 @@ export class ForkReferencedReads {
     beforeTurnId?: string;
     limit?: number;
     activeStreamId?: string;
+    projection?: ViewProjection;
   }): Promise<TranscriptPage> {
     const page = await this.#branch.listTranscriptPage(input);
     const forkReferences = await this.#readForkDeliverableReferences(

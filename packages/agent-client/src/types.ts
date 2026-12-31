@@ -997,7 +997,10 @@ export type StepMetadata = Record<string, any> & {
   /**
    * Unknown while the step is streaming, for the same reason as `usage`.
    */
-  performance?: StepResultPerformance;
+  performance?: StepResultPerformance & {
+    /** Wall-clock span of concurrent tool execution batches inside this step. */
+    toolWallTimeMs?: number;
+  };
 };
 
 /**

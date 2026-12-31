@@ -10,6 +10,7 @@ import type { Database } from "@workspace/db";
 
 import type { SessionEventLog } from "./event-log/types";
 import type { SessionLocks } from "./session-lock";
+import { upsertStepIndexIn } from "./step-index-store";
 import { settleStepFact, turnRowOf, writeTurnSummaryIn } from "./turn-writes";
 import type { EventWriteDeps } from "./turn-writes";
 
@@ -192,15 +193,13 @@ export class StepStore implements Pick<
         runId: step.streamId,
         summary: row?.summary ?? null,
       });
-      const { summary } = settled;
-      if (row === null || summary === null) {
-        return;
-      }
-
-      await this.#db.transaction(
-        async (tx) =>
-          await writeTurnSummaryIn(tx, step.sessionId, step.turnId, summary)
-      );
+      const { summary, stepIndex } = settled;
+      await this.#db.transaction(async (tx) => {
+        await upsertStepIndexIn(tx, stepIndex);
+        if (row !== null && summary !== null) {
+          await writeTurnSummaryIn(tx, step.sessionId, step.turnId, summary);
+        }
+      });
     });
 
     return 1;

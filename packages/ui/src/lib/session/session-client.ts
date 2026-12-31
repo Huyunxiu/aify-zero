@@ -37,6 +37,7 @@ import type {
   TranscriptTurnItem,
   TurnStepPage,
   TurnSummary,
+  ViewProjection,
 } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
 import { nanoid } from "nanoid";
@@ -206,6 +207,7 @@ export type SessionTransport = {
     sessionId: string;
     beforeTurnId?: string;
     limit?: number;
+    projection?: ViewProjection;
   }) => Promise<TranscriptPage>;
   loadTurnSteps: (input: {
     sessionId: string;
@@ -251,6 +253,8 @@ export type CreateSessionClientOptions = {
    * response streams, defaulting to `200`. `0` publishes every event.
    */
   throttleMs?: number;
+  /** Optional read-time View Projection applied to transcript queries. */
+  projection?: ViewProjection;
   /** Called for every stream event as it arrives, before folding into turns. */
   emit?: (event: AgentStreamEvent<AgentToolSet>) => void;
 };
@@ -298,6 +302,10 @@ export type SessionClient = {
    * waiting for a new Run stream.
    */
   reloadTranscript: () => Promise<void>;
+  /** Current read-time View Projection applied when loading transcript pages. */
+  getProjection: () => ViewProjection | undefined;
+  /** Switch read-time View Projection and reload settled transcript pages. */
+  setProjection: (projection?: ViewProjection) => Promise<void>;
   /**
    * Write an answer another surface already sent into this session's turns.
    *
@@ -526,6 +534,7 @@ export function createSessionClient({
   transport,
   hydrate = true,
   throttleMs = 200,
+  projection,
   emit,
 }: CreateSessionClientOptions): SessionClient {
   const listeners = new Set<() => void>();
@@ -1391,13 +1400,21 @@ export function createSessionClient({
     settleRun(failure);
   };
 
+  let currentProjection: ViewProjection | undefined = projection;
+  const getProjection = () => currentProjection;
+
   const hydrateAndConnect = async (): Promise<void> => {
     hydrationSeq += 1;
     const token = hydrationSeq;
     activeHydration = token;
 
     try {
-      const page = await transport.loadTranscript({ sessionId: id });
+      const page = await transport.loadTranscript({
+        sessionId: id,
+        ...(currentProjection === undefined
+          ? {}
+          : { projection: currentProjection }),
+      });
 
       if (disposed || activeHydration !== token) {
         return;
@@ -1444,7 +1461,12 @@ export function createSessionClient({
     activeHydration = token;
 
     try {
-      const page = await transport.loadTranscript({ sessionId: id });
+      const page = await transport.loadTranscript({
+        sessionId: id,
+        ...(currentProjection === undefined
+          ? {}
+          : { projection: currentProjection }),
+      });
 
       if (disposed || activeHydration !== token) {
         return;
@@ -1466,6 +1488,14 @@ export function createSessionClient({
     }
   };
 
+  const setProjection = async (
+    nextProjection?: ViewProjection
+  ): Promise<void> => {
+    currentProjection = nextProjection;
+    notify();
+    await reloadTranscript();
+  };
+
   const loadOlderTurns = async (): Promise<void> => {
     if (disposed || loadingOlderTurns || !hasMoreTurns || !nextBeforeTurnId) {
       return;
@@ -1478,6 +1508,9 @@ export function createSessionClient({
       const page = await transport.loadTranscript({
         sessionId: id,
         beforeTurnId: nextBeforeTurnId,
+        ...(currentProjection === undefined
+          ? {}
+          : { projection: currentProjection }),
       });
 
       if (disposed) {
@@ -1986,6 +2019,8 @@ export function createSessionClient({
     stopSubagent,
     respondSubagentApproval,
     reloadTranscript,
+    getProjection,
+    setProjection,
     applyToolApprovalAnswer,
     killJob,
     cancelTimer,

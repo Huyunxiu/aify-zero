@@ -15,10 +15,16 @@ import type { AgentAssistantStep, AgentStep, AgentTurn } from "./types";
 export type TurnPerformance = {
   /** End-to-end wall time of the turn. */
   durationMs: number;
+  /** Active AI duration after excluding human approval or questionnaire wait. */
+  activeDurationMs?: number;
+  /** Total time spent waiting on Operator approval or questionnaire answers. */
+  waitTimeMs?: number;
   /** Time the model spent answering, summed over the counted steps. */
   modelTimeMs: number;
   /** Time the tools spent running, summed over the counted steps. */
   toolTimeMs: number;
+  /** Wall-clock span spent inside concurrent tool batches. */
+  toolWallTimeMs?: number;
   /** Time to the first output of the first counted step. */
   timeToFirstOutputMs?: number;
   /**
@@ -30,6 +36,8 @@ export type TurnPerformance = {
   outputStreamMs?: number;
   /** Weighted output rate over `outputStreamMs`. */
   outputTokensPerSecond?: number;
+  /** Average milliseconds per output token (TPOT, aligned with OTel GenAI). */
+  timePerOutputTokenMs?: number;
   /** The number of completed assistant steps, the model calls the turn kept. */
   stepCount: number;
   /** The model of the last counted step. */
@@ -69,8 +77,10 @@ export type ContextFootprint = {
 export type BranchMetrics = {
   usage?: LanguageModelUsage;
   durationMs: number;
+  waitTimeMs?: number;
   modelTimeMs: number;
   toolTimeMs: number;
+  toolWallTimeMs?: number;
   outputStreamMs: number;
   outputTokensPerSecond?: number;
   stepCount: number;
@@ -191,6 +201,43 @@ function outputRateOf(
   return outputTokens / (outputStreamMs / 1000);
 }
 
+/** Sum human approval wait spans recorded on tool parts of one step. */
+function approvalWaitOf(step: AgentAssistantStep<ToolSet>): number {
+  const ranges: [number, number][] = [];
+  for (const part of step.content) {
+    if (!("approval" in part) || part.approval === undefined) {
+      continue;
+    }
+    const { createdAt, approvedAt, isAutomatic } = part.approval;
+    if (
+      isAutomatic === true ||
+      !isFiniteNumber(createdAt) ||
+      !isFiniteNumber(approvedAt) ||
+      approvedAt <= createdAt
+    ) {
+      continue;
+    }
+    ranges.push([createdAt, approvedAt]);
+  }
+  if (ranges.length === 0) {
+    return 0;
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let [curStart, curEnd] = ranges[0]!;
+  for (let i = 1; i < ranges.length; i += 1) {
+    const [nextStart, nextEnd] = ranges[i]!;
+    if (nextStart <= curEnd) {
+      curEnd = Math.max(curEnd, nextEnd);
+    } else {
+      total += curEnd - curStart;
+      curStart = nextStart;
+      curEnd = nextEnd;
+    }
+  }
+  return total + (curEnd - curStart);
+}
+
 /** The sum of every tool call duration a step reported. */
 function toolTimeOf(step: AgentAssistantStep<ToolSet>): number {
   const performance = step.metadata?.performance;
@@ -204,6 +251,22 @@ function toolTimeOf(step: AgentAssistantStep<ToolSet>): number {
   }
 
   return total;
+}
+
+/** Wall-clock duration of one step's tool batch, falling back to max single tool duration. */
+function toolWallTimeOf(step: AgentAssistantStep<ToolSet>): number {
+  const perf = step.metadata?.performance;
+  if (perf === undefined) {
+    return 0;
+  }
+  if (isFiniteNumber(perf.toolWallTimeMs)) {
+    return Math.max(0, perf.toolWallTimeMs);
+  }
+  let maxDuration = 0;
+  for (const duration of Object.values(perf.toolExecutionMs ?? {})) {
+    maxDuration = Math.max(maxDuration, finiteOrZero(duration));
+  }
+  return maxDuration;
 }
 
 /**
@@ -267,14 +330,17 @@ export function turnMetricsOf<TOOLS extends ToolSet = AgentToolSet>(
 
   let usage: LanguageModelUsage | undefined;
   let durationMs = 0;
+  let waitTimeMs = 0;
   let modelTimeMs = 0;
   let toolTimeMs = 0;
+  let toolWallTimeMs = 0;
   let outputStreamMs = 0;
   let model: string | undefined;
   let effort: ModelEffort | undefined;
   let timedSteps = 0;
 
   for (const step of steps) {
+    waitTimeMs += approvalWaitOf(step);
     const performance = step.metadata?.performance;
     // A provider that does not time a step reports no numbers to split, and the
     // section is left out rather than drawn from zeros.
@@ -283,6 +349,7 @@ export function turnMetricsOf<TOOLS extends ToolSet = AgentToolSet>(
       durationMs += performance.stepTimeMs;
       modelTimeMs += finiteOrZero(performance.responseTimeMs);
       toolTimeMs += toolTimeOf(step);
+      toolWallTimeMs += toolWallTimeOf(step);
       outputStreamMs += stepOutputStreamMs(step) ?? 0;
     }
 
@@ -310,21 +377,38 @@ export function turnMetricsOf<TOOLS extends ToolSet = AgentToolSet>(
       : undefined;
   const footprint = contextFootprintOf(turn);
   const outputRate = outputRateOf(usage, outputStreamMs);
+  const totalWallMs =
+    turn.completedAt === undefined
+      ? durationMs
+      : Math.max(0, turn.completedAt - turn.createdAt);
+  const clampedWaitMs = Math.min(totalWallMs, Math.max(0, waitTimeMs));
+  const activeDurationMs = Math.max(0, totalWallMs - clampedWaitMs);
+  const outputTokens = usage?.outputTokens ?? 0;
+  const timePerOutputTokenMs =
+    outputTokens > 0 && outputStreamMs > 0
+      ? outputStreamMs / outputTokens
+      : undefined;
   const performance: TurnPerformance | undefined =
     steps.length === 0 || timedSteps === 0
       ? undefined
       : {
-          durationMs:
-            turn.completedAt === undefined
-              ? durationMs
-              : Math.max(0, turn.completedAt - turn.createdAt),
+          durationMs: totalWallMs,
+          ...(clampedWaitMs > 0
+            ? { activeDurationMs, waitTimeMs: clampedWaitMs }
+            : {}),
           modelTimeMs,
           toolTimeMs,
+          ...(toolWallTimeMs > 0 && toolWallTimeMs !== toolTimeMs
+            ? { toolWallTimeMs }
+            : {}),
           ...(timeToFirstOutputMs === undefined ? {} : { timeToFirstOutputMs }),
           ...(outputStreamMs > 0 ? { outputStreamMs } : {}),
           ...(outputRate === undefined
             ? {}
             : { outputTokensPerSecond: outputRate }),
+          ...(timePerOutputTokenMs === undefined
+            ? {}
+            : { timePerOutputTokenMs }),
           stepCount: steps.length,
           ...(model === undefined ? {} : { model }),
           ...(effort === undefined ? {} : { effort }),
@@ -343,11 +427,19 @@ function contributionOf(turn: TurnMetrics): BranchMetrics {
   const outputStreamMs = performance?.outputStreamMs ?? 0;
   const timeToFirstOutputMs = performance?.timeToFirstOutputMs;
 
+  const waitTimeMs = performance?.waitTimeMs ?? 0;
+  const toolWallTimeMs =
+    performance?.toolWallTimeMs ?? performance?.toolTimeMs ?? 0;
+
   return {
     ...(usage === undefined ? {} : { usage }),
     durationMs: performance?.durationMs ?? 0,
+    ...(waitTimeMs > 0 ? { waitTimeMs } : {}),
     modelTimeMs: performance?.modelTimeMs ?? 0,
     toolTimeMs: performance?.toolTimeMs ?? 0,
+    ...(toolWallTimeMs > 0 && toolWallTimeMs !== (performance?.toolTimeMs ?? 0)
+      ? { toolWallTimeMs }
+      : {}),
     outputStreamMs,
     stepCount: performance?.stepCount ?? 0,
     turnCount: 1,
@@ -418,11 +510,21 @@ export function mergeBranchMetrics(
   const usage = addUsage(left.usage, right.usage);
   const outputStreamMs = left.outputStreamMs + right.outputStreamMs;
 
+  const waitTimeMs = (left.waitTimeMs ?? 0) + (right.waitTimeMs ?? 0);
+  const toolWallTimeMs =
+    (left.toolWallTimeMs ?? left.toolTimeMs) +
+    (right.toolWallTimeMs ?? right.toolTimeMs);
+  const toolTimeMs = left.toolTimeMs + right.toolTimeMs;
+
   return {
     ...(usage === undefined ? {} : { usage }),
     durationMs: left.durationMs + right.durationMs,
+    ...(waitTimeMs > 0 ? { waitTimeMs } : {}),
     modelTimeMs: left.modelTimeMs + right.modelTimeMs,
-    toolTimeMs: left.toolTimeMs + right.toolTimeMs,
+    toolTimeMs,
+    ...(toolWallTimeMs > 0 && toolWallTimeMs !== toolTimeMs
+      ? { toolWallTimeMs }
+      : {}),
     outputStreamMs,
     stepCount: left.stepCount + right.stepCount,
     turnCount: left.turnCount + right.turnCount,

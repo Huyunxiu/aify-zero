@@ -15,6 +15,15 @@ import type {
 } from "./bot";
 import type { TurnDeliverableSummary } from "./deliverable";
 import type { QuestionnaireAnswers } from "./questionnaire";
+import type {
+  ActionCategory,
+  TraceOverview,
+  TraceQueryPage,
+  TraceRecentSessionEntry,
+  TraceSpanDetail,
+  TraceSpanSortBy,
+  TraceSpanStatus,
+} from "./trace";
 
 export type { BotToolPatch } from "./bot";
 
@@ -610,6 +619,40 @@ export type PresentDeliverableOutput = ToolOutput<
   PresentDeliverableMetadata
 >;
 
+export type TraceOverviewToolInput = {
+  sessionId?: string;
+  includeSubagents?: boolean;
+};
+export type TraceOverviewToolOutput = ToolOutput<
+  TraceOverview | { recentSessions: TraceRecentSessionEntry[] }
+>;
+
+export type TraceQueryToolInput = {
+  sessionId?: string;
+  turnId?: string;
+  includeSubagents?: boolean;
+  kinds?: string[];
+  actionCategories?: ActionCategory[];
+  toolNames?: string[];
+  entityKind?: string;
+  statuses?: TraceSpanStatus[];
+  minDurationMs?: number;
+  minTokens?: number;
+  search?: string;
+  sortBy?: TraceSpanSortBy;
+  cursor?: number;
+  limit?: number;
+};
+export type TraceQueryToolOutput = ToolOutput<TraceQueryPage>;
+
+export type TraceInspectToolInput = {
+  sessionId?: string;
+  spanId: string;
+  includeRequestBodies?: boolean;
+  maxChars?: number;
+};
+export type TraceInspectToolOutput = ToolOutput<TraceSpanDetail>;
+
 /**
  * 会话里所有工具的名字与它们的入参/出参形状。
  *
@@ -660,6 +703,9 @@ export type AgentToolSet = {
     PresentDeliverableInput,
     PresentDeliverableOutput
   >;
+  "trace-overview": Tool<TraceOverviewToolInput, TraceOverviewToolOutput>;
+  "trace-query": Tool<TraceQueryToolInput, TraceQueryToolOutput>;
+  "trace-inspect": Tool<TraceInspectToolInput, TraceInspectToolOutput>;
 };
 
 /** Built-in tools represented as statically typed `tool-<name>` protocol parts. */
@@ -699,4 +745,7 @@ export const BUILTIN_STATIC_TOOL_NAMES: ReadonlySet<string> = new Set<
   "search-transcripts",
   "read-transcript",
   "present-deliverable",
+  "trace-overview",
+  "trace-query",
+  "trace-inspect",
 ]);

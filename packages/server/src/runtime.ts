@@ -18,6 +18,7 @@ import type {
   RunnerStartReport,
   RuntimeMcpServer,
 } from "@workspace/agent";
+import { generateSpanId, generateTraceId } from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalJudgeEventPayload,
@@ -104,6 +105,7 @@ import {
   createHostAssembly,
   createModelTargetResolver,
 } from "./session/host-assembly";
+import { createTraceQueryService } from "./session/trace-query";
 import { createAllowRuleRepository } from "./storage/allow-rule.repository";
 import type { AllowRuleScopeRef } from "./storage/allow-rule.repository";
 import { AutomationStore } from "./storage/automation-store";
@@ -239,7 +241,121 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       deliverableStore.listForkDeliverableReferences(sessionId),
     onMemoryLifecycleEvent: (event) => memoryLifecycle.onEvent?.(event),
   });
+  /** Walk `parentSessionId` to find the root session id for Subagent-owned spans. */
+  const resolveRootSessionId = async (sessionId: string): Promise<string> => {
+    const visited = new Set<string>([sessionId]);
+    let current = sessionId;
+    while (true) {
+      const row = await store.findSessionRow(current);
+      if (!row?.parentSessionId || visited.has(row.parentSessionId)) {
+        return current;
+      }
+      visited.add(row.parentSessionId);
+      current = row.parentSessionId;
+    }
+  };
+
   const jobs = new JobRegistry();
+  const jobSpanIds = new Map<
+    string,
+    { traceId: string; spanId: string; rootSessionId: string }
+  >();
+  jobs.events.subscribe({ owners: "all" }, (event) => {
+    if (event.type === "registered") {
+      const { owner } = event.job;
+      if (!owner) {
+        return;
+      }
+      const traceId = generateTraceId();
+      const spanId = generateSpanId();
+      const entry = { traceId, spanId, rootSessionId: owner };
+      jobSpanIds.set(event.job.id, entry);
+      const liveBase = {
+        traceId,
+        spanId,
+        parentSpanId: null,
+        sessionId: owner,
+        rootSessionId: owner,
+        kind: "activity.job",
+        name: event.job.label || event.job.kind,
+        actionCategory: "shell" as const,
+        entityKind: "job",
+        entityId: event.job.id,
+        status: "running" as const,
+        startedAt: event.job.startedAt,
+        summary: event.job.command ?? event.job.label,
+      };
+      store.liveSpans.startSpan(liveBase);
+      void resolveRootSessionId(owner)
+        .then((resolvedRoot) => {
+          entry.rootSessionId = resolvedRoot;
+          if (resolvedRoot !== owner && jobSpanIds.has(event.job.id)) {
+            store.liveSpans.startSpan({
+              ...liveBase,
+              rootSessionId: resolvedRoot,
+            });
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    if (event.type === "settled") {
+      const { owner } = event.job;
+      const ids = jobSpanIds.get(event.job.id);
+      jobSpanIds.delete(event.job.id);
+      if (!owner) {
+        return;
+      }
+      const traceId = ids?.traceId ?? generateTraceId();
+      const spanId = ids?.spanId ?? generateSpanId();
+      store.liveSpans.endSpan(owner, spanId);
+      const endedAt = event.job.finishedAt ?? Date.now();
+      const status =
+        event.job.status === "failed"
+          ? "error"
+          : event.job.status === "killed"
+            ? "canceled"
+            : "done";
+      void (async () => {
+        const rootSessionId =
+          ids?.rootSessionId && ids.rootSessionId !== owner
+            ? ids.rootSessionId
+            : await resolveRootSessionId(owner);
+        await store.recordTraceSpan({
+          sessionId: owner,
+          at: endedAt,
+          payload: {
+            traceId,
+            spanId,
+            parentSpanId: null,
+            rootSessionId,
+            kind: "activity.job",
+            name: event.job.label || event.job.kind,
+            actionCategory: "shell",
+            entityKind: "job",
+            entityId: event.job.id,
+            status,
+            startedAt: event.job.startedAt,
+            endedAt,
+            durationMs: Math.max(0, endedAt - event.job.startedAt),
+            outputBytes: event.job.output.total,
+            summary: event.job.command ?? event.job.label,
+            ...(status === "error" && event.job.detail
+              ? { errorText: event.job.detail }
+              : {}),
+            attrs: {
+              jobKind: event.job.kind,
+              settleCause: event.cause,
+              ...(event.job.detail ? { detail: event.job.detail } : {}),
+            },
+          },
+        });
+      })().catch((error: unknown) => {
+        logger.warn("[trace] failed to persist background job span", error);
+      });
+    }
+  });
   const sandboxes = createSandboxRegistry({ env });
   /**
    * The Bot management port, bound after the Bot service exists.
@@ -868,6 +984,21 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
   });
   memoryLifecycle.onEvent = (event) => memoryAdapter.onLifecycleEvent(event);
+  const traceQueryService = createTraceQueryService({
+    db: options.db,
+    store,
+    paths,
+    memoryAdapter,
+    pluginModelContext,
+    resolveDelegatedBotLabel: async (botId) => {
+      const row = await botRepo.findRowById(botId);
+      if (row === null) {
+        return null;
+      }
+      const bot = normalizeBotRow(row);
+      return { name: bot.name, avatarPath: bot.avatarPath };
+    },
+  });
   const { resolveSessionHost, resolveSubagentHost } = createHostAssembly({
     bots: botRepo,
     settings: settingsService,
@@ -913,6 +1044,27 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     automationTools: () => automationTools.port,
     loadAllowRules,
     onJudgeEvent,
+    traceSink: {
+      startLiveSpan: (span) => store.liveSpans.startSpan(span),
+      endLiveSpan: (sessionId, spanId) =>
+        store.liveSpans.endSpan(sessionId, spanId),
+      recordSpan: async (input) => {
+        store.liveSpans.endSpan(input.sessionId, input.payload.spanId);
+        if (
+          (input.payload.kind === "approval.wait" ||
+            input.payload.kind === "tool") &&
+          input.payload.entityId !== undefined
+        ) {
+          store.liveSpans.endMatching({
+            sessionId: input.sessionId,
+            kind: input.payload.kind,
+            entityId: input.payload.entityId,
+          });
+        }
+        await store.recordTraceSpan(input);
+      },
+    },
+    traceQuery: traceQueryService,
   });
   /**
    * A Delegated Bot's display facts, for Activity rows and Completion Notices.
@@ -990,6 +1142,37 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
     onFired: (fired) => {
       agentRunner.notifyTimersFired(fired);
+      for (const timer of fired) {
+        void (async () => {
+          const rootSessionId = await resolveRootSessionId(timer.sessionId);
+          await store.recordTraceSpan({
+            sessionId: timer.sessionId,
+            at: timer.firedAt,
+            payload: {
+              traceId: generateTraceId(),
+              spanId: generateSpanId(),
+              parentSpanId: null,
+              rootSessionId,
+              kind: "activity.timer",
+              name: "timer-fired",
+              actionCategory: "automation",
+              entityKind: "timer",
+              entityId: timer.id,
+              status: "done",
+              startedAt: timer.createdAt,
+              endedAt: timer.firedAt,
+              durationMs: Math.max(0, timer.firedAt - timer.createdAt),
+              summary: timer.note,
+              attrs: {
+                dueAt: timer.dueAt,
+                toolCallId: timer.toolCallId,
+              },
+            },
+          });
+        })().catch((error: unknown) => {
+          logger.warn("[trace] failed to persist timer span", error);
+        });
+      }
     },
     ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
   });
@@ -1023,6 +1206,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       botsChanged.emit({ action: "updated", botId });
     },
     onSessionDeleted: (sessionId) => {
+      store.liveSpans.clearSession(sessionId);
       pluginCanvasService.deleteSession(sessionId);
       pluginCanvasAiService.deleteSession(sessionId);
       pluginRenderAuthority.deleteSession(sessionId);
@@ -1322,6 +1506,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveSessionHost,
     resolveSubagentHost,
     resolveDelegatedBotLabel,
+    traceQueryService,
     start,
     stop,
   };

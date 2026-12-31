@@ -86,6 +86,8 @@ type AssistantMessageProps = {
   /** The Bot that owns the session; its face stands beside every answer. */
   bot?: BotIdentity | null;
   onFork?: (turnId: string) => void;
+  /** Opens the session's Trace View focused on this turn. */
+  onOpenTrace?: (turnId: string) => void;
   /** Opens a presented Output (`Deliverable`) in the session workbench panel. */
   onOpenDeliverable?: (target: {
     readonly deliverableId: string;
@@ -217,6 +219,7 @@ export const AssistantMessage = ({
   onLoadTurnSteps,
   onFork,
   onOpenDeliverable,
+  onOpenTrace,
   onRespondToolApproval,
   questionnairePlacement = "inline",
   sessionId,
@@ -606,6 +609,7 @@ export const AssistantMessage = ({
             {showUsage && (
               <TurnUsagePopover
                 onOpenChange={setUsageOpen}
+                onViewTrace={onOpenTrace}
                 open={usageOpen}
                 turn={turn}
               />

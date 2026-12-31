@@ -222,6 +222,12 @@ export function Session({
       void queryClient.invalidateQueries({
         queryKey: ["listSideSessions", sessionId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["traceOverview", sessionId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["traceSpans", sessionId],
+      });
       void invalidateDeliverables(queryClient, { sessionId });
     }
   }, [sessionId]);
@@ -586,6 +592,7 @@ export function Session({
                   });
                 }}
                 onOpenFile={panel.openFile}
+                onOpenTrace={panel.openTrace}
                 onRowSaved={markRowSaved}
                 onSettled={handleSettled}
                 projectId={

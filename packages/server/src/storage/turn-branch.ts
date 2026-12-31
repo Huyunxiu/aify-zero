@@ -12,6 +12,7 @@ import type {
   BranchMetrics,
   TurnMetrics,
   TurnSummary,
+  ViewProjection,
 } from "@workspace/agent-client";
 import {
   compactDetail,
@@ -34,29 +35,12 @@ import { desc, eq } from "drizzle-orm";
 
 import type { SessionEventLog } from "./event-log/types";
 import { SessionStore } from "./session-store";
+import { queryProjectedStepSeqs, turnSegmentKey } from "./step-index-store";
 import { readStepChains, readTargetedStepChains } from "./step-store";
 
 const DEFAULT_TRANSCRIPT_PAGE_SIZE = 50;
 /** Maximum turns returned per IM transcript page. */
 export const MAX_TRANSCRIPT_PAGE_SIZE = 100;
-
-function surfacedStepSeqsOf(turn: TurnModel): number[] {
-  if (turn.type === "user" || turn.type === "compaction") {
-    return [0];
-  }
-  const summary = (turn.summary as TurnSummary | null) ?? emptyTurnSummary();
-  const seqs = new Set<number>();
-  if (summary.answerStepSeq !== undefined) {
-    seqs.add(summary.answerStepSeq);
-  }
-  for (const seq of summary.subagentStepSeqs) {
-    seqs.add(seq);
-  }
-  for (const seq of summary.pendingStepSeqs) {
-    seqs.add(seq);
-  }
-  return [...seqs].toSorted((a, b) => a - b);
-}
 
 /** One turn of a branch, and the session that owns it. */
 type BranchEntry = {
@@ -290,6 +274,27 @@ export class TurnBranch implements Pick<
       )
     );
   }
+  /**
+   * Resolve the ordered `(sessionId, turnIds)` segments along one session's
+   * Fork lineage without filtering soft-deleted ancestors.
+   */
+  async resolveBranchSegments(
+    sessionId: string
+  ): Promise<{ sessionId: string; turnIds: string[] }[]> {
+    const segments = await this.#walkBranch(
+      sessionId,
+      async (ownerSessionId) =>
+        await this.#db
+          .select({ turnId: turn_table.turnId, parentId: turn_table.parentId })
+          .from(turn_table)
+          .where(eq(turn_table.sessionId, ownerSessionId))
+    );
+    return segments.map((segment) => ({
+      sessionId: segment.sessionId,
+      turnIds: segment.turns.map((turn) => turn.turnId),
+    }));
+  }
+
   async findTurnOwnerSessionId(
     sessionId: string,
     turnId: string
@@ -316,11 +321,13 @@ export class TurnBranch implements Pick<
     beforeTurnId,
     limit,
     activeStreamId,
+    projection,
   }: {
     sessionId: string;
     beforeTurnId?: string;
     limit?: number;
     activeStreamId?: string;
+    projection?: ViewProjection;
   }): Promise<TranscriptPage> {
     const branch = await this.#loadBranchEntries(sessionId);
     if (branch.length === 0) {
@@ -351,6 +358,21 @@ export class TurnBranch implements Pick<
       ? branchMetricsOfEntries(branch.slice(0, start))
       : undefined;
 
+    const segmentTurnIds = new Map<string, string[]>();
+    for (const entry of pageEntries) {
+      const ids = segmentTurnIds.get(entry.sessionId) ?? [];
+      ids.push(entry.turn.turnId);
+      segmentTurnIds.set(entry.sessionId, ids);
+    }
+
+    const projected = await queryProjectedStepSeqs(this.#db, {
+      segments: [...segmentTurnIds.entries()].map(([ownerId, turnIds]) => ({
+        sessionId: ownerId,
+        turnIds,
+      })),
+      projection,
+    });
+
     const stepsBySession = new Map<
       string,
       Map<string, RecordedStep<AgentToolSet>[]>
@@ -360,15 +382,29 @@ export class TurnBranch implements Pick<
       { turnId: string; stepSeqs: number[] }[]
     >();
     const unindexedTurnIdsBySession = new Map<string, Set<string>>();
+
     for (const entry of pageEntries) {
-      const list = targetsBySession.get(entry.sessionId) ?? [];
-      list.push({
-        turnId: entry.turn.turnId,
-        stepSeqs: surfacedStepSeqsOf(entry.turn),
-      });
-      targetsBySession.set(entry.sessionId, list);
+      const key = turnSegmentKey(entry.sessionId, entry.turn.turnId);
+      const hasStepIndex = projected.indexedKeys.has(key);
 
       if (entry.turn.type === "assistant" && entry.turn.summary === null) {
+        const unindexed =
+          unindexedTurnIdsBySession.get(entry.sessionId) ?? new Set<string>();
+        unindexed.add(entry.turn.turnId);
+        unindexedTurnIdsBySession.set(entry.sessionId, unindexed);
+      } else if (hasStepIndex) {
+        const seqs = projected.stepSeqsByKey.get(key) ?? [];
+        const list = targetsBySession.get(entry.sessionId) ?? [];
+        list.push({ turnId: entry.turn.turnId, stepSeqs: seqs });
+        targetsBySession.set(entry.sessionId, list);
+      } else if (
+        entry.turn.type === "user" ||
+        entry.turn.type === "compaction"
+      ) {
+        const list = targetsBySession.get(entry.sessionId) ?? [];
+        list.push({ turnId: entry.turn.turnId, stepSeqs: [0] });
+        targetsBySession.set(entry.sessionId, list);
+      } else {
         const unindexed =
           unindexedTurnIdsBySession.get(entry.sessionId) ?? new Set<string>();
         unindexed.add(entry.turn.turnId);
@@ -383,23 +419,22 @@ export class TurnBranch implements Pick<
       );
     }
 
-    // A turn written before the summary writer filled the column has no
-    // `stepSeq` pointers. Read its whole chain: an unindexed turn must still
-    // show its answer, and a turn with no surfaced step would show nothing.
+    // Any turn written without `step_index` rows falls back to reading its chain.
     const wholeChainsByTurn = new Map<string, RecordedStep<AgentToolSet>[]>();
     for (const [ownerSessionId, turnIds] of unindexedTurnIdsBySession) {
       const chains = await readStepChains(this.#events, ownerSessionId, [
         ...turnIds,
       ]);
       for (const [turnId, chain] of chains) {
-        wholeChainsByTurn.set(turnId, chain);
+        wholeChainsByTurn.set(turnSegmentKey(ownerSessionId, turnId), chain);
       }
     }
 
     const subagentIds = new Set<string>();
     const items: TranscriptTurnItem[] = pageEntries.map((entry) => {
+      const key = turnSegmentKey(entry.sessionId, entry.turn.turnId);
       const rawSteps =
-        wholeChainsByTurn.get(entry.turn.turnId) ??
+        wholeChainsByTurn.get(key) ??
         stepsBySession.get(entry.sessionId)?.get(entry.turn.turnId) ??
         [];
       const visibleSteps = visibleStepsForTurn(
@@ -414,20 +449,20 @@ export class TurnBranch implements Pick<
         })
       );
 
-      // Recompute the index from the chain when the row has none, so the
-      // counts and pointers match the steps the reader gets. The pointers use
-      // the recorded positions, the same ones `surfacedSteps` carries.
       const unindexed =
         unindexedTurnIdsBySession
           .get(entry.sessionId)
           ?.has(entry.turn.turnId) ?? false;
-      const summary = unindexed
-        ? summarizeNumberedSteps(surfacedSteps)
-        : ((entry.turn.summary as TurnSummary | null) ?? emptyTurnSummary());
+      const summary =
+        unindexed && entry.turn.summary === null
+          ? summarizeNumberedSteps(surfacedSteps)
+          : ((entry.turn.summary as TurnSummary | null) ?? emptyTurnSummary());
 
       for (const id of summary.startedSubagentIds) {
         subagentIds.add(id);
       }
+
+      const hasEarlierSteps = projected.hasEarlierByKey.has(key);
 
       return {
         id: entry.turn.turnId,
@@ -442,6 +477,7 @@ export class TurnBranch implements Pick<
         detail: compactDetail(entry.turn.detail),
         summary,
         surfacedSteps,
+        ...(hasEarlierSteps ? { hasEarlierSteps: true } : {}),
       };
     });
 

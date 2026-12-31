@@ -101,3 +101,8 @@ and the other contexts use the same word.
   persists overrides across Global settings, Bots, and Automations (`packages/db` aligns via
   comments); the UI renders localized interruption status and budget inputs with the same
   terms.
+- **packages/agent ↔ packages/agent-client ↔ packages/server → packages/ui**: `Trace`,
+  `Span`, and `View Projection` are defined in `packages/agent/GLOSSARY.md`, and `Trace View`
+  is defined in `packages/ui/GLOSSARY.md`. The Session Event Log remains the only truth;
+  `packages/server` maintains derived SQLite span, step-facet, and step-tag indexes and serves
+  both the UI `Trace View` and read-only Assistant trace tools from one query service.

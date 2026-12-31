@@ -42,6 +42,7 @@ import { RunLifecycle } from "../runtime/run-lifecycle";
 import type { RunHandle, SessionEventRegistry } from "../session-events";
 import type { AgentStore, TurnBranchRead } from "../storage";
 import type { SessionEndStatus, SessionRecord } from "../storage/types";
+import type { TraceLineage } from "../trace";
 import type { AgentToolSet } from "../types";
 import {
   buildPromptTurn,
@@ -190,6 +191,7 @@ type ChildRunOwner = {
   readonly botId?: string;
   readonly projectId?: string;
   readonly approvalPolicy: ApprovalPolicy;
+  readonly traceLineage?: TraceLineage;
 };
 
 /**
@@ -205,26 +207,54 @@ const ownerOf = (input: {
     readonly modelEffort?: ModelEffort;
     readonly botId?: string;
     readonly projectId?: string;
+    readonly trace?: {
+      readonly traceId: string;
+      readonly rootSessionId: string;
+      toolSpanIdOf(toolCallId: string | undefined): string | null;
+      readonly stepSpanId: string | null;
+      readonly turnSpanId: string | null;
+      readonly runSpanId: string | null;
+    };
   };
   approvalPolicy: ApprovalPolicy;
-}): ChildRunOwner => ({
-  parentSessionId: input.parentSessionId,
-  model: input.context.model,
-  ...(input.context.modelEffort === undefined
-    ? {}
-    : { modelEffort: input.context.modelEffort }),
-  ...(input.context.botId === undefined ? {} : { botId: input.context.botId }),
-  ...(input.context.projectId === undefined
-    ? {}
-    : { projectId: input.context.projectId }),
-  approvalPolicy: input.approvalPolicy,
-});
+  toolCallId?: string;
+}): ChildRunOwner => {
+  const { trace } = input.context;
+  const traceLineage: TraceLineage | undefined =
+    trace === undefined
+      ? undefined
+      : {
+          traceId: trace.traceId,
+          rootSessionId: trace.rootSessionId,
+          parentSpanId:
+            trace.toolSpanIdOf(input.toolCallId) ??
+            trace.stepSpanId ??
+            trace.turnSpanId ??
+            trace.runSpanId,
+        };
+  return {
+    parentSessionId: input.parentSessionId,
+    model: input.context.model,
+    ...(input.context.modelEffort === undefined
+      ? {}
+      : { modelEffort: input.context.modelEffort }),
+    ...(input.context.botId === undefined
+      ? {}
+      : { botId: input.context.botId }),
+    ...(input.context.projectId === undefined
+      ? {}
+      : { projectId: input.context.projectId }),
+    approvalPolicy: input.approvalPolicy,
+    ...(traceLineage === undefined ? {} : { traceLineage }),
+  };
+};
 
-const ownerOfAgent = (agent: Agent): ChildRunOwner =>
+const ownerOfAgent = (agent: Agent, toolCallId?: string): ChildRunOwner =>
   ownerOf({
     approvalPolicy: agent.approvalPolicy,
     context: agent.context,
     parentSessionId: agent.sessionId,
+    ...(toolCallId === undefined ? {} : { toolCallId }),
   });
 
 const ownerOfHost = (
@@ -436,8 +466,9 @@ export class SubagentSupervisor {
 
           await this.#runChild({
             child: { sessionId, name, definition, delegateBotId },
-            owner: ownerOfAgent(agent),
+            owner: ownerOfAgent(agent, request.toolCallId),
             parentAgent: agent,
+            parentToolCallId: request.toolCallId,
             turns,
           });
 
@@ -1421,6 +1452,8 @@ export class SubagentSupervisor {
     continuation?: ContinuationHost;
     /** The live parent agent; a child it starts keeps a hold on it. */
     parentAgent?: Agent;
+    /** Optional parent tool call id for trace parent-span linkage. */
+    parentToolCallId?: string;
     /** What opened this run; a run behind an answer opens as `approval`. */
     trigger?: "subagent" | "approval";
     /**
@@ -1480,6 +1513,9 @@ export class SubagentSupervisor {
           turns: base,
           store: this.#store,
           isCurrentRun,
+          ...(input.parentToolCallId === undefined
+            ? {}
+            : { parentToolCallId: input.parentToolCallId }),
         });
       } else {
         childAgent = await this.#buildDelegatedBot(owner, {
@@ -1617,7 +1653,10 @@ export class SubagentSupervisor {
     });
 
     return await this.#createDelegatedAgent({
-      host: resolution.host,
+      host:
+        owner.traceLineage === undefined
+          ? resolution.host
+          : { ...resolution.host, traceLineage: owner.traceLineage },
       model: resolution.model,
       approvalPolicy: resolution.approvalPolicy,
       sessionId: child.sessionId,

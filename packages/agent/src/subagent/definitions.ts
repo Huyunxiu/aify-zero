@@ -42,6 +42,9 @@ const READ_ONLY_TOOLS = [
   "memory-read",
   "search-transcripts",
   "read-transcript",
+  "trace-overview",
+  "trace-query",
+  "trace-inspect",
 ] as const;
 
 const SUBAGENT_PREAMBLE = `You are a subagent launched by a parent agent to carry out one self-contained task.

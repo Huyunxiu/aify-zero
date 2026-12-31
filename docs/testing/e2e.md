@@ -183,6 +183,7 @@ Use these cases as a starting point for a change to one surface:
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Sign-in gate (refused stored token, ticket redemption)    | `sign-in-gate.e2e.ts`                                                                |
 | Session panel collapse and layout                         | `session-panel-collapse.e2e.ts`                                                      |
+| Trace View in the Session Panel                           | `trace-view.e2e.ts`                                                                  |
 | Side Session (open, reload, redirect, promote)            | `side-session.e2e.ts`                                                                |
 | Subagent view and approvals                               | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts`                                   |
 | Outputs and interactive Artifacts                         | `artifacts-and-deliverables.e2e.ts`                                                  |
@@ -351,6 +352,16 @@ asserts that the view loses its own buttons. Without the second, the view would 
 Approve for a call that no longer waits.
 
 The case budget is 120 seconds per case; each scene takes about 20 seconds.
+
+### Trace View (`trace-view.e2e.ts`)
+
+One finished run uses the default scene. The case sends one message that edits one file.
+
+1. Open the Session Panel and add a new tab. The New tab page offers `Trace`.
+2. Select `Trace`. The Trace View shows the `edit-file` span and its parent spans.
+3. Select `Self` and the `Tools` filter. The `edit-file` span stays in the list.
+4. Search for a value that matches no span. The page shows `No matching spans`. Select `Clear filters`.
+5. Select the `edit-file` span. The inspector opens. The `Request` tab shows `Input`. The `Response` tab shows `Output`.
 
 ### Timer (`timer.e2e.ts`)
 

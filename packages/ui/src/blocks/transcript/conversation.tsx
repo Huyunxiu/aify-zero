@@ -158,6 +158,8 @@ export type ConversationProps = {
     readonly deliverableId: string;
     readonly revisionNumber?: number;
   }) => void;
+  /** Opens the Trace View tab in the session panel, optionally focused on one turn. */
+  onOpenTrace?: (target?: { readonly focusTurnId?: string }) => void;
   /** Docks a Plugin View into the Session Panel. */
   onDockPluginView?: (uiRef: PluginViewUiRef) => void;
   /** Shares the Composer prefill entry point with the Session Panel. */
@@ -195,6 +197,7 @@ export function Conversation({
   onFork,
   onOpenDeliverable,
   onOpenFile,
+  onOpenTrace,
   onRowSaved,
   onSettled,
   projectId,
@@ -733,6 +736,13 @@ export function Conversation({
                   {...(onOpenDeliverable === undefined
                     ? {}
                     : { onOpenDeliverable })}
+                  {...(onOpenTrace === undefined
+                    ? {}
+                    : {
+                        onOpenTrace: (turnId: string) => {
+                          onOpenTrace({ focusTurnId: turnId });
+                        },
+                      })}
                   onLoadOlderTurns={
                     sessionId === undefined ? undefined : handleLoadOlderTurns
                   }
@@ -845,6 +855,13 @@ export function Conversation({
                   }}
                   onModelChange={configuration.onModelChange}
                   onModelEffortChange={configuration.onModelEffortChange}
+                  {...(onOpenTrace === undefined
+                    ? {}
+                    : {
+                        onOpenTrace: () => {
+                          onOpenTrace();
+                        },
+                      })}
                   onProjectChange={configuration.onProjectChange}
                   onQueueCancel={handleQueueCancel}
                   onQueueClear={handleQueueClear}

@@ -301,6 +301,9 @@ describe("the built-in subagents", () => {
         "memory-read",
         "search-transcripts",
         "read-transcript",
+        "trace-overview",
+        "trace-query",
+        "trace-inspect",
       ]);
     }
   });
