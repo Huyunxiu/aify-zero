@@ -209,7 +209,7 @@ export function PluginUninstallDialog({
           </div>
         )}
 
-        <DialogFooter>
+        <DialogFooter showDivider>
           <DialogClose render={<Button type="button" variant="outline" />}>
             {t("bots.actions.cancel")}
           </DialogClose>

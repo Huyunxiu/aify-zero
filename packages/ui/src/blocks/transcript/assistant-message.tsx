@@ -583,7 +583,7 @@ export const AssistantMessage = ({
           >
             {answerPart !== undefined && (
               <Tooltip>
-                <TooltipTrigger render={<div />}>
+                <TooltipTrigger render={<div className="flex items-center" />}>
                   <CopyButton
                     className="text-muted-foreground"
                     label="Copy"

@@ -149,7 +149,7 @@ export const UserMessage = ({ turn }: UserMessageProps) => {
           )}
         >
           <Tooltip>
-            <TooltipTrigger render={<div />}>
+            <TooltipTrigger render={<div className="flex items-center" />}>
               <CopyButton
                 className="text-muted-foreground"
                 size="icon-sm"
