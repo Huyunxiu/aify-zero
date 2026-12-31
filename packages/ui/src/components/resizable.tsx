@@ -1,5 +1,10 @@
 import { cn } from "cn"
+import * as React from "react"
 import * as ResizablePrimitive from "react-resizable-panels"
+
+import "./resizable.css"
+
+const DEFAULT_GRIP_LENGTH = 96
 
 // 面板尺寸写在外层元素的内联 flex-grow 上（className 落在内层 div），
 // 过渡只能从组挂到后代上。邻栏必须跟着重排，没有 transform 等价物。
@@ -37,14 +42,23 @@ function ResizablePanel({ ...props }: ResizablePrimitive.PanelProps) {
 function ResizableHandle({
   variant = "line",
   withHandle,
+  gripLength = DEFAULT_GRIP_LENGTH,
   className,
   ...props
 }: ResizablePrimitive.SeparatorProps & {
   variant?: "line" | "gutter"
   withHandle?: boolean
+  /** Length of the moving grip along the gutter, in pixels. */
+  gripLength?: number
 }) {
   if (variant === "gutter") {
-    return <ResizableGutterHandle className={className} {...props} />
+    return (
+      <ResizableGutterHandle
+        className={className}
+        gripLength={gripLength}
+        {...props}
+      />
+    )
   }
 
   return (
@@ -64,17 +78,51 @@ function ResizableHandle({
 }
 
 /**
- * 侧栏式分隔条：画出来的线只有 1px，命中区要比它宽。
+ * A sidebar-style separator with a wide hit area and a moving grip.
  *
- * 命中区靠 `after` 这个透明白块向两侧各外扩 3px 凑成 7px，并且不占布局宽度：
- * 1px 的线几乎点不中，鼠标稍微偏一点就落到旁边的面板上，悬停和拖动都失效。
- * 线本身、亮线和命中区都跟着同一个元素，所以 `group-hover` / `group-active`
- * 从命中区任意位置都能命中。
+ * The hit area uses an `after` pseudo-element that extends 3px to each side.
+ * The static line, the moving grip, and the hit area all belong to the same
+ * element, so group-hover and group-active hit from anywhere in the hit area.
  */
 function ResizableGutterHandle({
   className,
+  gripLength = DEFAULT_GRIP_LENGTH,
+  onPointerDown,
+  onPointerEnter,
+  onPointerMove,
+  style,
   ...props
-}: ResizablePrimitive.SeparatorProps) {
+}: ResizablePrimitive.SeparatorProps & {
+  gripLength?: number
+}) {
+  const gripRef = React.useRef<HTMLSpanElement>(null)
+  const length = Math.max(0, gripLength)
+
+  const recordGripPosition = (
+    event: React.PointerEvent<HTMLDivElement>
+  ): void => {
+    const grip = gripRef.current
+    if (grip === null) {
+      return
+    }
+
+    const handle = event.currentTarget
+    const horizontal = handle.getAttribute("aria-orientation") === "horizontal"
+    const rect = handle.getBoundingClientRect()
+    const size = horizontal ? rect.width : rect.height
+    if (size <= 0) {
+      return
+    }
+
+    const pointer = horizontal
+      ? event.clientX - rect.left
+      : event.clientY - rect.top
+    grip.style.setProperty(
+      "--resizable-gutter-position",
+      `${(pointer / size) * 100}%`
+    )
+  }
+
   return (
     <ResizablePrimitive.Separator
       data-slot="resizable-handle"
@@ -86,6 +134,25 @@ function ResizableGutterHandle({
         "aria-[orientation=horizontal]:after:inset-x-0 aria-[orientation=horizontal]:after:-inset-y-[3px]",
         className
       )}
+      onPointerDown={(event) => {
+        recordGripPosition(event)
+        onPointerDown?.(event)
+      }}
+      onPointerEnter={(event) => {
+        recordGripPosition(event)
+        onPointerEnter?.(event)
+      }}
+      onPointerMove={(event) => {
+        recordGripPosition(event)
+        onPointerMove?.(event)
+      }}
+      style={
+        {
+          "--resizable-gutter-grip-length": `${length}px`,
+          "--resizable-gutter-position": "50%",
+          ...style,
+        } as React.CSSProperties
+      }
       {...props}
     >
       <span
@@ -95,13 +162,16 @@ function ResizableGutterHandle({
         )}
       />
       <span
+        aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute top-0 bottom-0 w-px group-aria-[orientation=vertical]/handle:bg-linear-to-b group-aria-[orientation=horizontal]/handle:bg-linear-to-r from-background via-foreground to-background opacity-0 transition-opacity duration-150 ease-out",
-          "group-aria-[orientation=horizontal]/handle:h-px group-aria-[orientation=horizontal]/handle:w-full",
+          "resizable-gutter-grip pointer-events-none absolute z-10 h-[var(--resizable-gutter-grip-length)] w-px max-h-full -translate-x-1/2 -translate-y-1/2 rounded-[50%] bg-linear-to-b from-background via-foreground to-background opacity-0 transition-opacity duration-150 ease-out",
+          "group-aria-[orientation=horizontal]/handle:h-px group-aria-[orientation=horizontal]/handle:w-[var(--resizable-gutter-grip-length)] group-aria-[orientation=horizontal]/handle:max-h-none group-aria-[orientation=horizontal]/handle:max-w-full group-aria-[orientation=horizontal]/handle:bg-linear-to-r",
           "group-hover/handle:opacity-100 group-focus-visible/handle:opacity-100 group-active/handle:opacity-100",
-          // 拖动中指针可能已经离开命中区，但状态还在，亮线不能跟着灭。
+          // The pointer can leave the hit area while a drag is active.
           "group-data-[separator=active]/handle:opacity-100"
         )}
+        data-slot="resizable-grip"
+        ref={gripRef}
       />
     </ResizablePrimitive.Separator>
   )
