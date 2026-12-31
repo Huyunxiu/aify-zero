@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import { postRpc, startStack } from "../../../e2e/harness";
 import type { Stack } from "../../../e2e/harness";
+import { openSidebarSection } from "../../../e2e/sidebar";
 import { configurePlaywrightEnv } from "../../../scripts/playwright-env.js";
 
 configurePlaywrightEnv();
@@ -340,6 +341,7 @@ const main = async (): Promise<number> => {
     };
 
     await p.goto(stack.loginUrl);
+    await openSidebarSection(p, "Projects");
     await expect(p.getByText("No projects", { exact: true })).toBeVisible();
     await p.getByRole("button", { name: "New project" }).click();
     await p.getByPlaceholder("My project").fill(PROJECT_NAME);

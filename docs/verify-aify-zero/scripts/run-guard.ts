@@ -21,6 +21,7 @@ import type { Scenario } from "@workspace/agent/testing";
 
 import { postRpc, startStack } from "../../../e2e/harness";
 import type { Stack } from "../../../e2e/harness";
+import { openSidebarSection } from "../../../e2e/sidebar";
 import { configurePlaywrightEnv } from "../../../scripts/playwright-env.js";
 
 configurePlaywrightEnv();
@@ -147,6 +148,7 @@ const newPage = async (
 
 const openApp = async (page: Page, stack: Stack): Promise<void> => {
   await page.goto(stack.loginUrl);
+  await openSidebarSection(page, "Projects");
   await expect(page.getByText("No projects", { exact: true })).toBeVisible({
     timeout: 90_000,
   });
@@ -157,6 +159,7 @@ const createProjectAndSession = async (
   stack: Stack
 ): Promise<void> => {
   await page.goto(appUrl(stack, "/"));
+  await openSidebarSection(page, "Projects");
   await expect(page.getByRole("button", { name: "New project" })).toBeVisible({
     timeout: 30_000,
   });

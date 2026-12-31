@@ -194,13 +194,19 @@ Use these cases as a starting point for a change to one surface:
 | Outbox notifications and hidden-page Read Mark            | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`                                              |
 | Bot delete (settings, sidebar, hidden Session)            | `bot-delete.e2e.ts`                                                                  |
 | Plugin detail and plugin pages                            | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
+| Main flow (project, session, message, changes)            | `journey.e2e.ts`                                                                     |
+| Composer model picker                                     | `model-select.e2e.ts`                                                                |
+| Bot avatar                                                | `bots-avatar.e2e.ts`                                                                 |
+| Session panel context breakdown                           | `context-breakdown.e2e.ts`                                                           |
+| Background job completion notice                          | `job-notice.e2e.ts`                                                                  |
+| Timer and inbox                                           | `timer.e2e.ts`                                                                       |
 | Storybook stories with a `play` function                  | `storybook-play-stories.e2e.ts`                                                      |
 
 ## What the cases do
 
 ### Main flow (`journey.e2e.ts`)
 
-1. Open `/?token=…`. The sidebar appears. The project group shows `No projects`.
+1. Open `/?token=…`. The sidebar appears on Bots. Select Projects; the project group shows `No projects`.
 2. Create a project. Point the main directory at a temporary Git repository.
 3. Hover the project row. Create a session in the project.
 4. Type one message and send it.
