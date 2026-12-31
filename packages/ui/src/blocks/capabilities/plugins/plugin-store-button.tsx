@@ -50,9 +50,7 @@ export function PluginStoreButton({
   const installedCanonicalIds = useMemo(
     () =>
       new Set(
-        (pluginsQuery.data?.items ?? []).map(
-          (item) => item.record.canonicalId
-        )
+        (pluginsQuery.data?.items ?? []).map((item) => item.record.canonicalId)
       ),
     [pluginsQuery.data?.items]
   );
