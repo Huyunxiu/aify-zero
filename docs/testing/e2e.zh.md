@@ -187,6 +187,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 会话面板上下文拆分                                          | `context-breakdown.e2e.ts`                                                           |
 | 后台任务完成通知                                            | `job-notice.e2e.ts`                                                                  |
 | 定时器与收件箱                                              | `timer.e2e.ts`                                                                       |
+| Storybook 桌面更新与过滤栏                                  | `storybook-desktop-update.e2e.ts`、`storybook-filter-bar.e2e.ts`                     |
 | 带 `play` 函数的 Storybook 故事                             | `storybook-play-stories.e2e.ts`                                                      |
 
 ## 用例做什么

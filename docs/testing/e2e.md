@@ -200,6 +200,7 @@ Use these cases as a starting point for a change to one surface:
 | Session panel context breakdown                           | `context-breakdown.e2e.ts`                                                           |
 | Background job completion notice                          | `job-notice.e2e.ts`                                                                  |
 | Timer and inbox                                           | `timer.e2e.ts`                                                                       |
+| Storybook desktop update and filter bar                   | `storybook-desktop-update.e2e.ts`, `storybook-filter-bar.e2e.ts`                     |
 | Storybook stories with a `play` function                  | `storybook-play-stories.e2e.ts`                                                      |
 
 ## What the cases do
