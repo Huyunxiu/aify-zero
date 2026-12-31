@@ -13,5 +13,6 @@ export * from "./questionnaire";
 export * from "./read-file";
 export * from "./send-message";
 export * from "./stop-agent";
+export * from "./trace";
 export * from "./web-fetch";
 export * from "./write-file";

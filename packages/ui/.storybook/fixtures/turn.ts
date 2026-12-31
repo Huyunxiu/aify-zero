@@ -751,6 +751,52 @@ export const everyStepParts = (): StepPart[] => [
       output: "3 results",
     }
   ),
+  finishedToolPart(
+    "trace-overview",
+    {},
+    {
+      code: "ok",
+      output: { recentSessions: [] },
+    }
+  ),
+  finishedToolPart(
+    "trace-query",
+    { kinds: ["tool"], limit: 10 },
+    {
+      code: "ok",
+      output: { spans: [], totalCount: 0, hasMore: false },
+    }
+  ),
+  finishedToolPart(
+    "trace-inspect",
+    { spanId: "span-fixture-1" },
+    {
+      code: "ok",
+      output: {
+        span: {
+          spanId: "span-fixture-1",
+          traceId: "00000000000000000000000000000001",
+          parentSpanId: null,
+          sessionId: "session-1",
+          rootSessionId: "session-1",
+          kind: "tool",
+          name: "read-file",
+          status: "done",
+          startedAt: at(7),
+          endedAt: at(7) + 42,
+          durationMs: 42,
+          waitMs: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          reasoningTokens: 0,
+          totalTokens: 0,
+          eventSeq: 1,
+        },
+      },
+    }
+  ),
   {
     type: "dynamic-tool",
     toolName: "mcp__github__get_issue",

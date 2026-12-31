@@ -15,4 +15,5 @@ export * from "./subagent";
 export * from "./timers-tools";
 export * from "./title";
 export * from "./tool-catalog";
+export * from "./trace-tools";
 export * from "./web-tools";

@@ -12,6 +12,8 @@ import type { AgentContext } from "../agent-context";
 import type { AgentSession } from "../agent-session";
 import type { HookContext, HooksManager } from "../hooks-manager";
 import type { AgentStore } from "../storage";
+import { usageFromLanguageModel } from "../trace";
+import type { ActiveSpanHandle } from "../trace";
 import type { AgentToolSet } from "../types";
 import { convertStepToModelMessages } from "../utils/convert-to-model-message";
 import { generateStepId, generateTurnId } from "../utils/id-util";
@@ -89,12 +91,70 @@ export class TurnRunner {
     let currentTurnId = input.turnId;
     let currentParentId = input.parentId;
     const settledTurnIds = new Set<string>();
+    const { trace } = this.#deps.context;
+    let turnSpan: ActiveSpanHandle | undefined;
+
+    const openTurnSpan = (turnId: string): void => {
+      if (!trace) {
+        return;
+      }
+      trace.turnId = turnId;
+      turnSpan = trace.startSpan({
+        parentSpanId: trace.runSpanId,
+        turnId,
+        stepId: null,
+        kind: "turn",
+        name: "assistant-turn",
+        entityKind: "turn",
+        entityId: turnId,
+      });
+      trace.turnSpanId = turnSpan.spanId;
+    };
+
+    const closeTurnSpan = async (
+      turnStatus: AgentTurnStatus,
+      turnId: string
+    ): Promise<void> => {
+      if (!turnSpan) {
+        return;
+      }
+      const turn = session.turns.find((candidate) => candidate.id === turnId);
+      const metrics = turn ? turnMetricsOf(turn) : undefined;
+      const mappedStatus =
+        turnStatus.status === "error"
+          ? "error"
+          : turnStatus.status === "aborted"
+            ? "canceled"
+            : turnStatus.status === "interrupted"
+              ? "interrupted"
+              : "done";
+      await turnSpan.end({
+        status: mappedStatus,
+        ...(metrics?.performance?.waitTimeMs
+          ? { waitMs: metrics.performance.waitTimeMs }
+          : {}),
+        ...(metrics?.usage
+          ? { usage: usageFromLanguageModel(metrics.usage) }
+          : {}),
+        ...(metrics?.contextTokens === undefined
+          ? {}
+          : { contextTokens: metrics.contextTokens }),
+        ...(turnStatus.status === "error"
+          ? { errorText: getErrorMessage(turnStatus.error) }
+          : {}),
+      });
+      turnSpan = undefined;
+      if (trace) {
+        trace.turnSpanId = null;
+      }
+    };
 
     await this.#openAssistantTurn({
       turnId: currentTurnId,
       type: input.turnType,
       parentId: currentParentId,
     });
+    openTurnSpan(currentTurnId);
 
     let status: AgentTurnStatus = { status: "done" };
     let ending: AgentTurnStatus | undefined;
@@ -106,138 +166,149 @@ export class TurnRunner {
     /** Backoff info when the next step is a retry. */
     let retry: StepRetryInput | undefined;
     const runGuard = this.#deps.createRunGuard();
-    while (true) {
-      // A retry re-sends the exact same request: never compact or claim steering before it.
-      if (!firstStep && !retry) {
-        await compaction.maybeCompact({
-          trigger: "pressure",
-          mode: "end",
-          turnId: currentTurnId,
-        });
-      }
+    try {
+      while (true) {
+        // A retry re-sends the exact same request: never compact or claim steering before it.
+        if (!firstStep && !retry) {
+          await compaction.maybeCompact({
+            trigger: "pressure",
+            mode: "end",
+            turnId: currentTurnId,
+          });
+        }
 
-      if (!firstStep && !retry && steeringAllowed) {
-        const next = await this.#applySteering(currentTurnId, settledTurnIds);
-        if (next) {
-          currentTurnId = next.nextTurnId;
-          currentParentId = next.nextParentId;
-          ending = undefined;
-          steeringAllowed = false;
-          retriesUsed = 0;
-          compaction.resetTurn();
-          if (next.deniedReason !== undefined) {
-            input.onPromptDenied?.();
-            const { controller } = this.#deps.context;
-            if (controller) {
-              await writeDeniedAssistantStep({
-                turnId: currentTurnId,
-                reason: next.deniedReason,
-                model: this.#deps.context.model,
-                approvalPolicy: this.#deps.approvalPolicy(),
-                write: (event) => controller.write(event),
-              });
+        if (!firstStep && !retry && steeringAllowed) {
+          const next = await this.#applySteering(currentTurnId, settledTurnIds);
+          if (next) {
+            await closeTurnSpan({ status: "done" }, currentTurnId);
+            currentTurnId = next.nextTurnId;
+            currentParentId = next.nextParentId;
+            openTurnSpan(currentTurnId);
+            ending = undefined;
+            steeringAllowed = false;
+            retriesUsed = 0;
+            compaction.resetTurn();
+            if (next.deniedReason !== undefined) {
+              input.onPromptDenied?.();
+              const { controller } = this.#deps.context;
+              if (controller) {
+                await writeDeniedAssistantStep({
+                  turnId: currentTurnId,
+                  reason: next.deniedReason,
+                  model: this.#deps.context.model,
+                  approvalPolicy: this.#deps.approvalPolicy(),
+                  write: (event) => controller.write(event),
+                });
+              }
+              status = { status: "done" };
+              break;
             }
-            status = { status: "done" };
+          } else if (ending) {
+            status = ending;
             break;
           }
         } else if (ending) {
           status = ending;
           break;
         }
-      } else if (ending) {
-        status = ending;
-        break;
-      }
 
-      firstStep = false;
+        firstStep = false;
 
-      const stepId = generateStepId();
-      const pendingRetry = retry;
-      retry = undefined;
+        const stepId = generateStepId();
+        const pendingRetry = retry;
+        retry = undefined;
 
-      const outcome = await stepRunner.run({
-        turnId: currentTurnId,
-        stepId,
-        stepType: "assistant",
-        ...(pendingRetry ? { retry: pendingRetry } : {}),
-        runGuard,
-      });
+        const outcome = await stepRunner.run({
+          turnId: currentTurnId,
+          stepId,
+          stepType: "assistant",
+          ...(pendingRetry ? { retry: pendingRetry } : {}),
+          runGuard,
+        });
 
-      if (!outcome.ok) {
-        if (outcome.reason === "aborted") {
-          status = { status: "aborted" };
+        if (!outcome.ok) {
+          if (outcome.reason === "aborted") {
+            status = { status: "aborted" };
+            break;
+          }
+
+          // Check retry budget before failing the turn.
+          if (
+            shouldRetry({
+              error: outcome.error,
+              overflowRecovered: outcome.overflowRecovered,
+              retriesUsed,
+            })
+          ) {
+            // Settle the failed step's open parts in place so it does not stay streaming.
+            session.assembler?.settleStep(currentTurnId, stepId);
+
+            retriesUsed += 1;
+            retry = {
+              index: retriesUsed,
+              maxRetries: MAX_RETRIES_PER_TURN,
+              reason: retryReason(outcome.error),
+              delayMs: delayForRetry(retriesUsed, outcome.error),
+            };
+            continue;
+          }
+
+          status = { status: "error", error: outcome.error };
+          status.error =
+            status.error instanceof APICallError
+              ? status.error.responseBody
+              : getErrorMessage(status.error);
           break;
         }
 
-        // Check retry budget before failing the turn.
-        if (
-          shouldRetry({
-            error: outcome.error,
-            overflowRecovered: outcome.overflowRecovered,
-            retriesUsed,
-          })
-        ) {
-          // Settle the failed step's open parts in place so it does not stay streaming.
-          session.assembler?.settleStep(currentTurnId, stepId);
+        session.finishStep(outcome.result);
 
-          retriesUsed += 1;
-          retry = {
-            index: retriesUsed,
-            maxRetries: MAX_RETRIES_PER_TURN,
-            reason: retryReason(outcome.error),
-            delayMs: delayForRetry(retriesUsed, outcome.error),
-          };
+        // The step asked the user for something, so the turn stops here rather
+        // than with it: a step is what the loop continues from, and it cannot
+        // continue past a call nobody has answered yet.
+        if (outcome.result.awaitingApproval) {
+          ending = { status: "wait_review" };
+          steeringAllowed = false;
           continue;
         }
 
-        status = { status: "error", error: outcome.error };
-        status.error =
-          status.error instanceof APICallError
-            ? status.error.responseBody
-            : getErrorMessage(status.error);
-        break;
-      }
+        if (outcome.result.interrupted) {
+          ending = {
+            status: "interrupted",
+            interruptReason: outcome.result.interrupted.reason,
+            interruptDetail: outcome.result.interrupted.detail,
+          };
+          steeringAllowed = false;
+          continue;
+        }
 
-      session.finishStep(outcome.result);
+        // Incomplete tool call history cannot be followed by a user message.
+        if (outcome.result.unresolvedToolCalls) {
+          ending = { status: "done" };
+          steeringAllowed = false;
+          continue;
+        }
 
-      // The step asked the user for something, so the turn stops here rather
-      // than with it: a step is what the loop continues from, and it cannot
-      // continue past a call nobody has answered yet.
-      if (outcome.result.awaitingApproval) {
-        ending = { status: "wait_review" };
-        steeringAllowed = false;
-        continue;
-      }
+        // All tool calls resolved; check steering at the next step boundary.
+        if (outcome.result.toolCallsResolved) {
+          steeringAllowed = true;
+          continue;
+        }
 
-      if (outcome.result.interrupted) {
-        ending = {
-          status: "interrupted",
-          interruptReason: outcome.result.interrupted.reason,
-          interruptDetail: outcome.result.interrupted.detail,
-        };
-        steeringAllowed = false;
-        continue;
-      }
-
-      // Incomplete tool call history cannot be followed by a user message.
-      if (outcome.result.unresolvedToolCalls) {
+        // Text-only step finishes unless a steering item opens the next turn.
         ending = { status: "done" };
-        steeringAllowed = false;
-        continue;
-      }
-
-      // All tool calls resolved; check steering at the next step boundary.
-      if (outcome.result.toolCallsResolved) {
         steeringAllowed = true;
-        continue;
       }
 
-      // Text-only step finishes unless a steering item opens the next turn.
-      ending = { status: "done" };
-      steeringAllowed = true;
+      await this.#finishTurn(currentTurnId, status, Date.now());
+      await closeTurnSpan(status, currentTurnId);
+    } catch (error) {
+      await closeTurnSpan(
+        { status: "error", error: getErrorMessage(error) },
+        currentTurnId
+      );
+      throw error;
     }
-
-    await this.#finishTurn(currentTurnId, status, Date.now());
 
     // Settle the final assistant turn header and return it as the run's outcome turn.
     return await journal.settleTurn({

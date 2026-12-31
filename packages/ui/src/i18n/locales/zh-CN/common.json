@@ -450,7 +450,8 @@
     "turn": {
       "label": "本轮 Token 用量",
       "steps_one": "{{count}} 步",
-      "steps_other": "{{count}} 步"
+      "steps_other": "{{count}} 步",
+      "viewInTrace": "在 Trace 中查看"
     },
     "context": {
       "label": "上下文窗口占用",
@@ -518,7 +519,9 @@
       "output": "输出",
       "modelTime": "模型用时",
       "toolTime": "工具用时",
+      "waitTime": "审批等待",
       "averageTtft": "平均首 token",
+      "openTrace": "打开 Trace",
       "chart": "近期回合的输出速度与缓存命中率",
       "legendSpeed": "速度 (t/秒)",
       "legendCache": "缓存命中 (%)"
@@ -535,6 +538,8 @@
     },
     "performance": {
       "duration": "总耗时",
+      "activeDuration": "AI 活跃",
+      "waitTime": "审批等待",
       "model": "模型",
       "tools": "工具",
       "firstOutput": "首次输出",
@@ -691,7 +696,8 @@
       "review": "改动",
       "subagent": "子会话",
       "activity": "活动",
-      "side": "侧边会话"
+      "side": "侧边会话",
+      "trace": "Trace"
     }
   },
   "files": {
@@ -1684,5 +1690,155 @@
     "aiConsentAllow": "允许 AI",
     "aiGrantStatus": "已开启 AI（{{used}}/{{max}} 次）",
     "revokeAi": "撤销授权"
+  },
+  "trace": {
+    "loading": "正在加载 Trace…",
+    "summary": {
+      "ariaLabel": "Trace 概览"
+    },
+    "scope": {
+      "label": "统计口径",
+      "self": "当前会话",
+      "total": "含子代理"
+    },
+    "ledger": {
+      "ai": "AI",
+      "wait": "等待",
+      "wall": "总耗时"
+    },
+    "segments": {
+      "model": "模型",
+      "tools": "工具",
+      "hooks": "钩子与审批",
+      "sidecar": "后台辅助",
+      "subagent": "子代理",
+      "other": "调度",
+      "wait": "审批等待"
+    },
+    "tokens": {
+      "title": "Tokens",
+      "input": "输入",
+      "output": "输出",
+      "cacheRead": "缓存读取",
+      "cacheWrite": "缓存写入",
+      "reasoning": "推理",
+      "cacheHit": "缓存命中",
+      "avgTtft": "平均 TTFT"
+    },
+    "quickFacts": {
+      "slowest": "最慢工具",
+      "slowestAria": "定位最慢工具 {{name}}（{{duration}}）",
+      "largest": "最大输出",
+      "largestAria": "定位最大输出 {{name}}（{{bytes}}）"
+    },
+    "search": {
+      "placeholder": "搜索 Span"
+    },
+    "filters": {
+      "ariaLabel": "Span 类型",
+      "all": "全部",
+      "llm": "模型",
+      "tools": "工具",
+      "subagents": "子代理",
+      "jobs": "后台任务",
+      "sidecars": "后台辅助",
+      "errors": "错误"
+    },
+    "sort": {
+      "ariaLabel": "排序方式",
+      "timeline": "时间线",
+      "duration": "耗时",
+      "size": "体积"
+    },
+    "waterfall": {
+      "ariaLabel": "Trace 时间线",
+      "spanColumn": "Span",
+      "durationColumn": "耗时",
+      "timeline": "时间轴",
+      "barLabel": "{{label}}，开始于 {{start}}，持续 {{duration}}"
+    },
+    "empty": {
+      "noSpans": "当前会话还没有记录 Trace Span。",
+      "filtered": "没有匹配的 Span",
+      "clearFilters": "清除筛选",
+      "unavailable": "当前会话暂无法加载 Trace 数据。"
+    },
+    "footer": {
+      "spans_one": "{{count}} 个 Span",
+      "spans_other": "{{count}} 个 Span",
+      "failed": "{{count}} 个失败",
+      "tokens": "{{tokens}} tokens"
+    },
+    "status": {
+      "done": "完成",
+      "running": "运行中",
+      "error": "错误",
+      "denied": "已拒绝",
+      "canceled": "已取消",
+      "interrupted": "已中断"
+    },
+    "kinds": {
+      "run": "运行",
+      "turn": "回合",
+      "llm": "模型调用",
+      "llmRetry": "模型重试",
+      "tool": "工具调用",
+      "toolExec": "工具执行",
+      "hookPre": "前置钩子",
+      "hookPost": "后置钩子",
+      "approvalJudge": "审批裁判",
+      "approvalWait": "人工审批等待",
+      "subagent": "子代理",
+      "job": "后台任务",
+      "timer": "定时器",
+      "sidecar": "后台辅助",
+      "span": "Span"
+    },
+    "inspector": {
+      "close": "关闭详情",
+      "selectPrompt": "选择一个 Span 查看详情",
+      "sections": "Span 详情分区",
+      "resizeHandle": "调整 Span 列表与详情区域大小",
+      "loading": "正在加载 Span 详情…",
+      "noRequest": "该 Span 没有记录请求内容。",
+      "noResponse": "该 Span 没有记录返回内容。",
+      "tabs": {
+        "request": "请求",
+        "response": "响应",
+        "timing": "耗时",
+        "retries": "重试"
+      }
+    },
+    "detail": {
+      "started": "开始时间",
+      "duration": "耗时",
+      "wait": "等待",
+      "ttft": "TTFT",
+      "tpot": "TPOT",
+      "retryAttempt": "重试次数",
+      "retryDelay": "退避延迟",
+      "inputSize": "输入体积",
+      "outputSize": "输出体积",
+      "model": "模型",
+      "decision": "判定",
+      "stages": "阶段耗时",
+      "input": "输入",
+      "output": "输出",
+      "error": "错误",
+      "live": "实时",
+      "preview": "预览",
+      "prompt": "Prompt",
+      "deduped": "已去重",
+      "messages_one": "{{count}} 条消息",
+      "messages_other": "{{count}} 条消息",
+      "sections_one": "{{count}} 个片段",
+      "sections_other": "{{count}} 个片段",
+      "toolsCount_one": "{{count}} 个工具",
+      "toolsCount_other": "{{count}} 个工具"
+    },
+    "units": {
+      "tokens": "{{value}} tok",
+      "msPerToken": "{{value}} ms/tok"
+    }
   }
 }

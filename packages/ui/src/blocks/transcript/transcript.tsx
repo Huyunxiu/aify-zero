@@ -95,6 +95,8 @@ export type TranscriptProps = {
   ) => void;
   /** Forks the session at one of its answers. Left out for a read-only one. */
   readonly onFork?: (turnId: string) => void;
+  /** Opens the session's Trace View focused on one turn. */
+  readonly onOpenTrace?: (turnId: string) => void;
   /** Opens an Output (`Deliverable`) from a turn card inside the session workbench panel. */
   readonly onOpenDeliverable?: (target: {
     readonly deliverableId: string;
@@ -180,6 +182,7 @@ export function Transcript({
   onLoadOlderTurns,
   onLoadTurnSteps,
   onOpenDeliverable,
+  onOpenTrace,
   onRespondToolApproval,
   outline,
   questionnairePlacement,
@@ -246,6 +249,7 @@ export function Transcript({
                             onFork={onFork}
                             onLoadTurnSteps={onLoadTurnSteps}
                             onOpenDeliverable={onOpenDeliverable}
+                            onOpenTrace={onOpenTrace}
                             onRespondToolApproval={onRespondToolApproval}
                             questionnairePlacement={questionnairePlacement}
                             sessionId={sessionId}
@@ -323,6 +327,7 @@ type TurnProps = {
   readonly onRespondToolApproval?: TranscriptProps["onRespondToolApproval"];
   readonly onFork?: (turnId: string) => void;
   readonly onOpenDeliverable?: TranscriptProps["onOpenDeliverable"];
+  readonly onOpenTrace?: TranscriptProps["onOpenTrace"];
   readonly questionnairePlacement?: QuestionnairePlacement;
   readonly sessionId?: string;
 };
@@ -333,6 +338,7 @@ function Turn({
   onFork,
   onLoadTurnSteps,
   onOpenDeliverable,
+  onOpenTrace,
   onRespondToolApproval,
   questionnairePlacement,
   sessionId,
@@ -360,6 +366,7 @@ function Turn({
         onFork={onFork}
         onLoadTurnSteps={onLoadTurnSteps}
         onOpenDeliverable={onOpenDeliverable}
+        onOpenTrace={onOpenTrace}
         onRespondToolApproval={onRespondToolApproval}
         questionnairePlacement={questionnairePlacement}
         sessionId={sessionId}

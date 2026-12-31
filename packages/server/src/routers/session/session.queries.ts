@@ -129,6 +129,9 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
         beforeTurnId: input.beforeTurnId,
         limit: input.limit,
         activeStreamId: session.activeStreamId ?? undefined,
+        ...(input.projection === undefined
+          ? {}
+          : { projection: input.projection }),
       });
     });
 

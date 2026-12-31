@@ -22,7 +22,7 @@ const makeAssistantStep = (
 });
 
 describe("TurnSummary incremental delta and reduction", () => {
-  test("plain-text reply has hasChain false and points answerStepSeq to step 0", () => {
+  test("plain-text reply has hasChain false and records step and text counts", () => {
     const turn: AgentTurn = {
       id: "a1",
       type: "assistant",
@@ -44,9 +44,6 @@ describe("TurnSummary incremental delta and reduction", () => {
       changedFiles: [],
       textPartCount: 1,
       chainPartCount: 0,
-      answerStepSeq: 0,
-      subagentStepSeqs: [],
-      pendingStepSeqs: [],
       startedSubagentIds: [],
       startedJobIds: [],
     });
@@ -135,8 +132,6 @@ describe("TurnSummary incremental delta and reduction", () => {
       changedFiles: ["src/app.ts", "src/new.ts"],
       textPartCount: 0,
       chainPartCount: 5,
-      subagentStepSeqs: [1],
-      pendingStepSeqs: [1],
       startedSubagentIds: ["sub-1"],
       startedJobIds: [],
     });
@@ -163,9 +158,6 @@ describe("TurnSummary incremental delta and reduction", () => {
       changedFiles: ["src/app.ts", "src/new.ts"],
       textPartCount: 1,
       chainPartCount: 5,
-      answerStepSeq: 2,
-      subagentStepSeqs: [1],
-      pendingStepSeqs: [],
       startedSubagentIds: ["sub-1"],
       startedJobIds: [],
     });
@@ -189,7 +181,6 @@ describe("TurnSummary incremental delta and reduction", () => {
 
     const summary = summarizeTurn(turn);
     expect(summary.hasChain).toBeTruthy();
-    expect(summary.answerStepSeq).toBe(1);
     expect(summary.textPartCount).toBe(2);
   });
 });

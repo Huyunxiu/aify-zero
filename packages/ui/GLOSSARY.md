@@ -388,3 +388,8 @@ _Avoid_: Highlight theme, Shiki theme, code skin
 The sixteen ANSI colors (0 through 15) supplied to the terminal through `--aify-terminal-0`
 to `--aify-terminal-15` for a `Theme` in one `Mode`.
 _Avoid_: ANSI table, console colors, term colors
+
+**Trace View**:
+A view in the session panel that displays a session's **Trace** as an expandable waterfall
+timeline, a Self vs Total summary ledger, filters, and a **Span** detail inspector.
+_Avoid_: Trace panel, telemetry tab, debug timeline

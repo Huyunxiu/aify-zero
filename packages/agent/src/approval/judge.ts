@@ -10,6 +10,8 @@ import { z } from "zod";
 
 import type { ToolCallHookEvent, ToolStartDecision } from "../hooks-manager.js";
 import type { ModelGateway } from "../kernel/model-gateway.js";
+import { usageFromLanguageModel } from "../trace/index.js";
+import type { TraceRecorder } from "../trace/index.js";
 
 /** How long the judge may take before the call fails closed. */
 const JUDGE_TIMEOUT_MS = 30_000;
@@ -225,6 +227,7 @@ export type ApprovalJudgeDeps = {
    */
   timeoutMs?: number;
   onJudgeEvent?: (event: ApprovalJudgeEventPayload) => Promise<void> | void;
+  trace?: TraceRecorder;
 };
 
 /**
@@ -251,9 +254,24 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
       projectDirs: deps.projectDirs,
       sandboxDescription: deps.sandboxDescription,
     });
+    const judgeStartedAt = Date.now();
+    const judgeSpan = deps.trace?.startSpan({
+      parentSpanId:
+        deps.trace.toolSpanIdOf(request.toolCallId) ?? deps.trace.stepSpanId,
+      turnId: request.turnId,
+      stepId: request.stepId,
+      kind: "approval.judge",
+      name: request.toolName,
+      entityKind: "tool_call",
+      entityId: request.toolCallId,
+      startedAt: judgeStartedAt,
+      providerId: model.providerId,
+      modelId: model.modelId,
+    });
 
     let verdict: { decision: "allow" | "deny"; reason: string } | null = null;
     let usage: ApprovalJudgeEventPayload["usage"];
+    let rawUsage: ReturnType<typeof usageFromLanguageModel>;
     let errorMessage: string | undefined;
 
     try {
@@ -268,6 +286,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
         abortSignal: AbortSignal.timeout(deps.timeoutMs ?? JUDGE_TIMEOUT_MS),
       });
       usage = judgeUsage(result.usage);
+      rawUsage = usageFromLanguageModel(result.usage);
       verdict = result.output ?? null;
       if (!verdict) {
         errorMessage = "Approval Judge returned an unreadable response.";
@@ -277,11 +296,37 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
       usage = NoObjectGeneratedError.isInstance(error)
         ? judgeUsage(error.usage)
         : undefined;
+      rawUsage = NoObjectGeneratedError.isInstance(error)
+        ? usageFromLanguageModel(error.usage)
+        : undefined;
       errorMessage = describeJudgeError(error);
     }
 
+    const recordJudgeSpan = async (
+      decision: "allow" | "deny" | "ask",
+      reason: string,
+      escalation?: "circuit-breaker" | "error"
+    ): Promise<void> => {
+      await judgeSpan?.end({
+        status:
+          escalation === "error"
+            ? "error"
+            : decision === "deny"
+              ? "denied"
+              : "done",
+        ...(rawUsage ? { usage: rawUsage } : usage ? { usage } : {}),
+        summary: reason,
+        ...(escalation === "error" ? { errorText: reason } : {}),
+        attrs: {
+          decision,
+          ...(escalation ? { escalation } : {}),
+        },
+      });
+    };
+
     if (!verdict || errorMessage) {
       const reason = errorMessage ?? "Approval Judge unavailable.";
+      await recordJudgeSpan("ask", reason, "error");
       await emitJudgeEvent(deps.onJudgeEvent, {
         callId: request.toolCallId,
         toolName: request.toolName,
@@ -309,6 +354,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
     if (verdict.decision === "allow") {
       counters.consecutive = 0;
       turnCounters.set(request.turnId, counters);
+      await recordJudgeSpan("allow", verdict.reason);
       await emitJudgeEvent(deps.onJudgeEvent, {
         callId: request.toolCallId,
         toolName: request.toolName,
@@ -328,6 +374,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
       counters.consecutive >= MAX_CONSECUTIVE_REFUSALS ||
       counters.total >= MAX_TOTAL_REFUSALS
     ) {
+      await recordJudgeSpan("ask", verdict.reason, "circuit-breaker");
       await emitJudgeEvent(deps.onJudgeEvent, {
         callId: request.toolCallId,
         toolName: request.toolName,
@@ -347,6 +394,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
       };
     }
 
+    await recordJudgeSpan("deny", verdict.reason);
     await emitJudgeEvent(deps.onJudgeEvent, {
       callId: request.toolCallId,
       toolName: request.toolName,

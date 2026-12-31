@@ -11,6 +11,7 @@ import type {
   RunTrigger,
   SessionEventInput,
   SessionEventRecord,
+  ViewProjection,
 } from "@workspace/agent-client";
 
 import type { AgentToolSet } from "../types";
@@ -208,6 +209,7 @@ export interface AgentStore {
     beforeTurnId?: string;
     limit?: number;
     activeStreamId?: string;
+    projection?: ViewProjection;
   }): Promise<TranscriptPage>;
 
   /**

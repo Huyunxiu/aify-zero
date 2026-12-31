@@ -21,6 +21,7 @@ import {
   forkSessionSchema,
   sideSessionHostSchema,
 } from "./session.schema";
+import { createSessionTraceProcedures } from "./session.trace";
 
 /** Create session lifecycle and query procedures bound to one server runtime. */
 export function createSessionRouter(runtime: ServerRuntime) {
@@ -37,6 +38,12 @@ export function createSessionRouter(runtime: ServerRuntime) {
   const { streamSessionEvents } = createSessionEventProcedures(runtime);
   const { listInboxItems, enqueueInboxItem, cancelInboxItem, clearInboxItems } =
     createSessionInboxProcedures(runtime);
+  const {
+    getTraceOverview,
+    queryTraceSpans,
+    getTraceSpanDetail,
+    listRecentTraceSessions,
+  } = createSessionTraceProcedures(runtime);
   const {
     markSessionRead,
     listSessions,
@@ -263,6 +270,10 @@ export function createSessionRouter(runtime: ServerRuntime) {
     listTurnSteps,
     listSessionResources,
     getContextBreakdown,
+    getTraceOverview,
+    queryTraceSpans,
+    getTraceSpanDetail,
+    listRecentTraceSessions,
     compactSession,
     forkSession,
     createSideSession,

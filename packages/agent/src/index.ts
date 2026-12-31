@@ -6,6 +6,7 @@ export * from "./deliverables";
 export * from "./compaction";
 export * from "./context-breakdown";
 export * from "./context-files";
+export { readRequestObject } from "./requests/store";
 export * from "./extensions";
 export * from "./inbox";
 export * from "./outbox";
@@ -45,6 +46,7 @@ export type { RunHandle, StartedTurns } from "./session-events";
 export * from "./subagent";
 export * from "./automations";
 export * from "./timers";
+export * from "./trace";
 export {
   hostTimeZone,
   isTimeZone,

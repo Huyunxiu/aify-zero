@@ -40,6 +40,7 @@ import { useSubagentIdentities } from "./subagent-identities";
 import { SubagentView } from "./subagent-view";
 import type { PanelTab } from "./tabs";
 import { TerminalView } from "./terminal-view";
+import { TraceView } from "./trace-view/trace-view";
 import type { PanelController } from "./use-panel-controller";
 import { describeTab } from "./views";
 
@@ -88,6 +89,13 @@ export function SessionPanel({
   const { open, state } = controller;
   const { activeId, tabs } = state;
   const identities = useSubagentIdentities(client, tabs);
+  const clientStatus = React.useSyncExternalStore(
+    client.subscribe,
+    client.getStatus,
+    client.getStatus
+  );
+  const isSessionStreaming =
+    clientStatus === "streaming" || clientStatus === "submitted";
   // The + button does nothing when a new-tab page is already open, so it hides.
   const hasNewTab = tabs.some((tab) => tab.view === null);
   const pluginViewsQuery = useQuery({
@@ -174,6 +182,7 @@ export function SessionPanel({
           contextWindow={contextWindow}
           controller={controller}
           hostCovered={hostCovered}
+          isSessionStreaming={isSessionStreaming}
           onPrefillComposer={onPrefillComposer}
           onModelContextUpdated={onModelContextUpdated}
           hostModel={hostModel}
@@ -202,6 +211,7 @@ type TabContentProps = {
   readonly contextWindow: number;
   readonly controller: PanelController;
   readonly hostCovered: boolean;
+  readonly isSessionStreaming: boolean;
   readonly onPrefillComposer?: (text: string) => void;
   readonly onModelContextUpdated?: () => void;
   readonly hostModel: ModelRef | undefined;
@@ -223,6 +233,7 @@ function TabContent({
   hostCovered,
   hostModel,
   hostModelEffort,
+  isSessionStreaming,
   onPrefillComposer,
   onModelContextUpdated,
   identity,
@@ -394,6 +405,22 @@ function TabContent({
       return (
         <TabsContent className={className} keepMounted value={tab.id}>
           <TerminalView active={active} sessionId={sessionId} />
+        </TabsContent>
+      );
+    }
+    case "trace": {
+      return (
+        <TabsContent className={className} keepMounted value={tab.id}>
+          <TraceView
+            active={active}
+            focusSpanId={tab.trace.focusSpanId}
+            focusTurnId={tab.trace.focusTurnId}
+            isSessionStreaming={isSessionStreaming}
+            onFocusConsumed={() => {
+              controller.clearTraceFocus(tab.id);
+            }}
+            sessionId={sessionId}
+          />
         </TabsContent>
       );
     }

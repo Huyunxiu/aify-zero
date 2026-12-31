@@ -11,6 +11,7 @@ import type { ModelRef } from "@workspace/shared/model";
 import type { ToolCallHookEvent } from "../hooks-manager.js";
 import type { ModelGateway } from "../kernel/model-gateway.js";
 import type { McpServerOrigin } from "../mcp/runtime.js";
+import type { TraceRecorder } from "../trace/index.js";
 import { matchesAnyAllowRule, suggestAllowRule } from "./allow-rules.js";
 import type { ApprovalClass } from "./classes.js";
 import { classifyTool } from "./classes.js";
@@ -61,6 +62,7 @@ export type ApprovalPatternOptions = {
   gateway: ModelGateway;
   resolveJudgeModel: () => ModelRef;
   onJudgeEvent?: (event: ApprovalJudgeEventPayload) => Promise<void> | void;
+  trace?: TraceRecorder;
 };
 
 /**
@@ -80,6 +82,7 @@ export function createApprovalPattern(
     projectDirs: input.projectDirs,
     sandboxDescription: input.sandbox.describe().backend,
     ...(input.onJudgeEvent ? { onJudgeEvent: input.onJudgeEvent } : {}),
+    ...(input.trace ? { trace: input.trace } : {}),
   });
 
   const resolveClass = (toolName: string): ApprovalClass =>

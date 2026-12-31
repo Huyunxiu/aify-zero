@@ -463,6 +463,23 @@ export class RunController {
       let promptDenied = promptDeniedReason !== undefined;
       let streamError: unknown;
       let hasStreamError = false;
+      const { trace } = context;
+      trace?.beginRootRun(this.#streamId ?? "run");
+      const runSpan = trace?.startSpan({
+        parentSpanId: trace.rootParentSpanId,
+        runId: this.#streamId ?? null,
+        turnId: null,
+        stepId: null,
+        kind: context.isSubagent ? "activity.subagent" : "run",
+        name: this.#deps.name,
+        entityKind: context.isSubagent ? "subagent" : "run",
+        entityId: context.isSubagent
+          ? this.#deps.sessionId
+          : (this.#streamId ?? this.#deps.sessionId),
+      });
+      if (trace && runSpan) {
+        trace.runSpanId = runSpan.spanId;
+      }
 
       try {
         context.controller = {
@@ -561,6 +578,22 @@ export class RunController {
         } catch (error) {
           logger.warn("[agent] failed to settle the turn", error);
         } finally {
+          await runSpan?.end({
+            status:
+              outcome === "error"
+                ? "error"
+                : outcome === "canceled"
+                  ? "canceled"
+                  : outcome === "interrupted"
+                    ? "interrupted"
+                    : "done",
+            ...(hasStreamError
+              ? { errorText: getErrorMessage(streamError) }
+              : {}),
+          });
+          if (trace) {
+            trace.runSpanId = null;
+          }
           this.#running = false;
           if (hasStreamError) {
             fail(streamError);

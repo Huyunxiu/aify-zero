@@ -43,6 +43,10 @@ const BUILTIN_TOOLS = {
   "web-fetch": { class: "unknown" },
   "search-tools": { class: "read" },
   "call-tool": { class: "unknown" },
+  // Trace self-analysis tools are strictly read-only.
+  "trace-overview": { class: "read" },
+  "trace-query": { class: "read" },
+  "trace-inspect": { class: "read" },
   // Skills, deliverables, and the questionnaire.
   "load-skill": { class: "read" },
   "present-deliverable": { class: "read" },

@@ -30,6 +30,7 @@ import type { RunGuardFactory } from "../kernel/run-guard";
 import type { AgentStore, SessionKind } from "../storage";
 import type { SubagentDefinition } from "../subagent/definitions";
 import type { SessionTimers } from "../timers/types";
+import type { TraceRecorder } from "../trace";
 import type { AgentToolSet } from "../types";
 import type { ExtensionTaskScope } from "./lifecycle";
 
@@ -417,6 +418,8 @@ export const Capabilities = {
   compaction: capability<CompactionStrategy>("compaction"),
   /** Optional Run Guard factory overriding the kernel default (ADR-0092). */
   runGuard: capability<RunGuardFactory>("runGuard"),
+  /** Optional per-session trace recorder for sidecar extensions (ADR-0096). */
+  trace: capability<TraceRecorder>("trace"),
   /**
    * 工具目录里搜不到的服务器。
    *

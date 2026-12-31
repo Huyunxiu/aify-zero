@@ -330,3 +330,8 @@ _Avoid_: 高亮主题、Shiki 主题、代码皮肤
 **终端色板 (Terminal Palette)**:
 一个**主题**在某一模式下通过 `--aify-terminal-0` 到 `--aify-terminal-15` 提供给终端的十六个 ANSI 颜色（0 到 15）。
 _Avoid_: ANSI 表、控制台颜色、终端色
+
+**追踪视图 (Trace View)**:
+会话面板中的一个视图，以可展开的瀑布图时间轴、Self 与 Total 汇总账本、筛选栏和**跨度**详情
+检查器展示会话的**追踪**记录。
+_Avoid_: Trace 面板、遥测标签页、调试时间轴

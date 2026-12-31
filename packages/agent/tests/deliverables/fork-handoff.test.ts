@@ -19,8 +19,6 @@ function emptySummary(): TurnSummary {
     changedFiles: [],
     textPartCount: 1,
     chainPartCount: 0,
-    subagentStepSeqs: [],
-    pendingStepSeqs: [],
     startedSubagentIds: [],
     startedJobIds: [],
   };

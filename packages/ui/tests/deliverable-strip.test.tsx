@@ -30,8 +30,6 @@ function emptySummary(
     changedFiles: [],
     textPartCount: 1,
     chainPartCount: 1,
-    subagentStepSeqs: [],
-    pendingStepSeqs: [],
     startedSubagentIds: [],
     startedJobIds: [],
     ...(deliverables === undefined ? {} : { deliverables }),
