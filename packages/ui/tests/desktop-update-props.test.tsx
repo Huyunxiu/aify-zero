@@ -180,7 +180,7 @@ describe("update views with an explicit updater", () => {
       )
     ).toStrictEqual([
       "Update to 0.0.2-beta.1",
-      "Bot",
+      "Bots",
       "Projects",
       "Automations",
       "Settings",
