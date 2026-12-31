@@ -59,6 +59,8 @@
   border-radius: var(--radius-md);
   scroll-margin-top: 36px;
   transition: background-color 120ms ease-out;
+  cursor: pointer;
+  user-select: none;
 }
 
 .trace-waterfall [data-slot="waterfall-row"]:hover {
@@ -226,12 +228,8 @@
   transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.trace-prompt-section[open] .trace-prompt-chevron {
+.trace-prompt-section[data-open] .trace-prompt-chevron {
   transform: rotate(90deg);
-}
-
-.trace-prompt-section > summary::-webkit-details-marker {
-  display: none;
 }
 
 [data-part="trace-view"] [data-slot="resizable-handle"] {

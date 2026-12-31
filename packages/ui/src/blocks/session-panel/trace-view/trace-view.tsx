@@ -4,7 +4,6 @@ import {
   ResizableHandle,
   ResizablePanel,
 } from "@ui-sdk/react/resizable";
-import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import {
   createWaterfallController,
   visibleWaterfallRows,
@@ -22,7 +21,12 @@ import type {
   TraceSpanDetail,
   TraceSpanRecord,
 } from "@workspace/agent-client";
+import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
 import { ScrollArea } from "@workspace/ui/components/scroll-area";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@workspace/ui/components/segmented-control";
 import {
   Select,
   SelectContent,
@@ -76,9 +80,6 @@ import type { TraceKindFilter, TraceSortMode } from "./trace-tree";
 import "./trace-view.css";
 
 const SPLIT_MIN_WIDTH = 680;
-
-const filterPillClass =
-  "inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground data-pressed:border-border data-pressed:bg-card data-pressed:text-foreground data-pressed:shadow-2xs dark:data-pressed:bg-input";
 
 function useElementWidth<T extends HTMLElement>(): readonly [
   React.RefObject<T | null>,
@@ -263,6 +264,23 @@ export function TraceWorkbench({
     }
   };
 
+  const closeSelectedSpan = (
+    id: string,
+    event: React.MouseEvent<HTMLElement>
+  ): void => {
+    if (selectedId !== id || !inspectorOpen) {
+      return;
+    }
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[data-slot="waterfall-indicator"]') !== null
+    ) {
+      return;
+    }
+    setInspectorOpen(false);
+    setSelectedId(null);
+  };
+
   const closeInspector = (): void => {
     setInspectorOpen(false);
     setSelectedId(null);
@@ -319,31 +337,29 @@ export function TraceWorkbench({
   const filterTray = (
     <div
       className={cn(
-        "no-scrollbar min-w-0 overflow-x-auto rounded-full bg-muted p-1",
+        "no-scrollbar min-w-0 overflow-x-auto",
         wide ? "flex-1" : "w-full"
       )}
     >
-      <ToggleGroup
+      <SegmentedControl<TraceKindFilter>
         aria-label={t("trace.filters.ariaLabel")}
-        className="flex w-max items-center"
-        deselectable={false}
+        className="w-max"
         onValueChange={(next) => {
-          const [selected] = next;
-          if (selected !== undefined) {
-            setFilter(selected);
+          if (next !== null) {
+            setFilter(next);
           }
         }}
-        value={[filter]}
+        value={filter}
       >
         {TRACE_KIND_FILTERS.map((kind) => (
-          <Toggle className={filterPillClass} key={kind} value={kind}>
-            <span>{t(`trace.filters.${kind}`)}</span>
-            <span className="font-mono tabular-nums opacity-55">
+          <SegmentedControlItem key={kind} value={kind}>
+            {t(`trace.filters.${kind}`)}
+            <span className="text-muted-foreground text-xs tabular-nums">
               {filterCounts[kind]}
             </span>
-          </Toggle>
+          </SegmentedControlItem>
         ))}
-      </ToggleGroup>
+      </SegmentedControl>
     </div>
   );
 
@@ -426,6 +442,7 @@ export function TraceWorkbench({
                   data-kind={span.kind}
                   data-status={span.status}
                   key={item.value}
+                  onClick={(event) => closeSelectedSpan(item.value, event)}
                   value={item.value}
                 >
                   <WaterfallRowHeader className="h-8">
@@ -569,9 +586,13 @@ export function TraceWorkbench({
 
       <div className="flex min-h-0 flex-1 flex-col">
         {spans.length === 0 ? (
-          <div className="flex h-full min-h-40 items-center justify-center px-4 text-center text-xs text-muted-foreground">
-            {t("trace.empty.noSpans")}
-          </div>
+          <Empty className="min-h-40 border-0 p-4">
+            <EmptyHeader>
+              <EmptyTitle className="font-normal text-muted-foreground text-xs">
+                {t("trace.empty.noSpans")}
+              </EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : tree.length === 0 ? (
           <TraceEmptyState onClear={clearFilters} />
         ) : inspectorOpen ? (
@@ -712,12 +733,13 @@ export function TraceView({
 
   if (overviewQuery.isError || spansQuery.isError || !overviewQuery.data) {
     return (
-      <div
-        className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground"
-        data-part="trace-view"
-      >
-        {t("trace.empty.unavailable")}
-      </div>
+      <Empty className="h-full border-0 p-4" data-part="trace-view">
+        <EmptyHeader>
+          <EmptyTitle className="font-normal text-muted-foreground text-xs">
+            {t("trace.empty.unavailable")}
+          </EmptyTitle>
+        </EmptyHeader>
+      </Empty>
     );
   }
 

@@ -17,6 +17,17 @@ import {
   CodeBlockTitle,
 } from "@workspace/ui/components/code-block";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@workspace/ui/components/collapsible";
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyTitle,
+} from "@workspace/ui/components/empty";
+import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
@@ -360,12 +371,18 @@ export function TraceEmptyState({ onClear }: { readonly onClear: () => void }) {
   const { t } = useTranslation();
 
   return (
-    <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-      <span>{t("trace.empty.filtered")}</span>
-      <Button onClick={onClear} size="xs" type="button" variant="outline">
-        {t("trace.empty.clearFilters")}
-      </Button>
-    </div>
+    <Empty className="min-h-40 gap-2 border-0 p-4">
+      <EmptyHeader>
+        <EmptyTitle className="font-normal text-muted-foreground text-xs">
+          {t("trace.empty.filtered")}
+        </EmptyTitle>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={onClear} size="xs" type="button" variant="outline">
+          {t("trace.empty.clearFilters")}
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }
 
@@ -424,18 +441,16 @@ export function SpanTokens({ span }: { readonly span: TraceSpanRecord }) {
           {formatExactTokens(tokens.total)}
         </span>
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5">
+      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5">
         {formatTokenEntries(tokens).map((entry) => (
-          <div className="min-w-0" key={entry.key}>
-            <div className="text-xs leading-4 text-muted-foreground">
-              {t(`trace.tokens.${entry.key}`)}
-            </div>
-            <div className="font-mono text-xs leading-4 tabular-nums">
-              {entry.value}
-            </div>
-          </div>
+          <Metric
+            key={entry.key}
+            label={t(`trace.tokens.${entry.key}`)}
+            mono
+            value={entry.value}
+          />
         ))}
-      </div>
+      </dl>
       <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
         <span>{t("trace.tokens.cacheHit")}</span>
         <span className="font-mono tabular-nums text-foreground">
@@ -531,8 +546,8 @@ function PromptSectionRow({
   readonly section: TracePromptSectionDetail;
 }) {
   return (
-    <details className="trace-prompt-section border-b border-border last:border-b-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-2 py-1.5 text-xs transition-colors hover:bg-accent focus-visible:bg-accent">
+    <Collapsible className="trace-prompt-section border-b border-border last:border-b-0">
+      <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent focus-visible:bg-accent">
         <ChevronRightIcon
           aria-hidden="true"
           className="trace-prompt-chevron size-3 shrink-0 text-muted-foreground"
@@ -546,19 +561,21 @@ function PromptSectionRow({
             {formatBytes(section.bytes)}
           </span>
         ) : null}
-      </summary>
+      </CollapsibleTrigger>
       {section.content === undefined ? null : (
-        <CodeBlock className="mt-0 rounded-none border-0 border-t border-border bg-muted/40">
-          <CodeBlockContent
-            className="px-2.5 py-2 text-xs leading-4"
-            viewportClassName="max-h-44"
-            wrap
-          >
-            {section.content}
-          </CodeBlockContent>
-        </CodeBlock>
+        <CollapsibleContent>
+          <CodeBlock className="mt-0 rounded-none border-0 border-t border-border bg-muted/40">
+            <CodeBlockContent
+              className="px-2.5 py-2 text-xs leading-4"
+              viewportClassName="max-h-44"
+              wrap
+            >
+              {section.content}
+            </CodeBlockContent>
+          </CodeBlock>
+        </CollapsibleContent>
       )}
-    </details>
+    </Collapsible>
   );
 }
 

@@ -1,4 +1,5 @@
 import type { TraceSpanDetail, TraceSpanStatus } from "@workspace/agent-client";
+import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { ScrollArea } from "@workspace/ui/components/scroll-area";
 import {
@@ -147,11 +148,12 @@ function InspectorStatus({ status }: { readonly status: TraceSpanStatus }) {
   const { t } = useTranslation();
 
   return (
-    <span
+    <Badge
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium",
+        "h-6 shrink-0 gap-1 px-2 font-medium",
         STATUS_STYLES[status]
       )}
+      variant="secondary"
     >
       <span
         aria-hidden="true"
@@ -161,7 +163,7 @@ function InspectorStatus({ status }: { readonly status: TraceSpanStatus }) {
         )}
       />
       {t(`trace.status.${status}`)}
-    </span>
+    </Badge>
   );
 }
 
