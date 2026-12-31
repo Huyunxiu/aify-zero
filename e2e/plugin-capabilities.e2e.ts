@@ -485,6 +485,11 @@ test("Capabilities Page plugin store install, detail config/secrets, upgrade/rol
 
     await page.getByRole("radio", { name: "MCP Servers", exact: true }).click();
     await expect(page).toHaveURL(/\/capabilities\/mcp$/u);
+    await page.getByRole("radio", { name: "Card", exact: true }).click();
+    await expect(
+      page.locator("article").filter({ hasText: "demo-suite-demo" }).first()
+    ).toBeVisible();
+    await page.getByRole("radio", { name: "List", exact: true }).click();
     const directSwitch = page.getByRole("switch", {
       name: "Expose demo-suite-demo directly to the model",
     });
