@@ -117,7 +117,7 @@ function AutomationFolderItem({ folder }: { folder: AutomationFolder }) {
             <SidebarMenuButton className="group/folder-row cursor-pointer transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none" />
           }
         >
-          <CalendarClockIcon className="size-5!" />
+          <CalendarClockIcon className="size-4.5!" />
           <span className="truncate">{name}</span>
           {folder.waitReview > 0 ? (
             <span

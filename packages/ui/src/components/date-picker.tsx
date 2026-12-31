@@ -47,7 +47,7 @@ function DatePicker({
       <DatePickerInput
         aria-invalid={invalid}
         aria-label={inputLabel}
-        className="h-full w-full min-w-0 rounded-lg border-0 bg-transparent py-1 pr-8 pl-2.5 text-sm tabular-nums outline-none placeholder:text-muted-foreground focus-visible:outline-none"
+        className="h-full w-full min-w-0 rounded-lg border-0 bg-transparent py-1 pr-8 pl-2.5 text-sm tabular-nums outline-none placeholder:text-muted-foreground/60 focus-visible:outline-none"
       />
       <DatePickerTrigger
         aria-label={triggerLabel}

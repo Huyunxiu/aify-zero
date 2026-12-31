@@ -1,6 +1,10 @@
 import { useId } from "react";
 import type { ComponentProps, CSSProperties } from "react";
 
+import {
+  FolderIcon as KubaiFolder,
+  FolderOpenIcon as KubaiFolderOpen,
+} from "../icons";
 import { cn } from "../lib/utils";
 
 const FOLDER_BODY_PATH =
@@ -215,5 +219,36 @@ export function FolderIcon({
         />
       </span>
     </span>
+  );
+}
+
+export type KubaiFolderIconProps = Omit<
+  ComponentProps<typeof KubaiFolder>,
+  "children"
+> & {
+  /**
+   * Accessible name for the icon. Omit it when the icon is decorative and sits
+   * next to a visible label — it is then hidden from assistive technology.
+   */
+  label?: string;
+  /** Shows the open folder glyph. */
+  open?: boolean;
+};
+
+/**
+ * Folder icon that uses the Kubai `folder` and `folder-open` glyphs.
+ */
+export function KubaiFolderIcon({
+  label,
+  open = false,
+  ...props
+}: KubaiFolderIconProps) {
+  const Icon = open ? KubaiFolderOpen : KubaiFolder;
+  return (
+    <Icon
+      aria-hidden={label === undefined || label.length === 0 ? true : undefined}
+      aria-label={label}
+      {...props}
+    />
   );
 }

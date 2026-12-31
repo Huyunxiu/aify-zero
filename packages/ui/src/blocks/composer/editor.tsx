@@ -299,7 +299,7 @@ export const ComposerEditor = ({
         ...(invalid ? { "aria-invalid": "true" } : {}),
         "data-slot": "input-group-control",
         class:
-          "w-full outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 rounded-none border-0 bg-transparent shadow-none disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent",
+          "w-full outline-none placeholder:text-muted-foreground/60 disabled:cursor-not-allowed disabled:opacity-50 rounded-none border-0 bg-transparent shadow-none disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent",
         role: "textbox",
       },
       handleKeyDown: (_view, event) => handleKeyDownRef.current(event),

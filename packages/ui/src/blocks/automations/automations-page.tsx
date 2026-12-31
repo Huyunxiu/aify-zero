@@ -33,10 +33,6 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
-import {
-  SidebarTriggerSlot,
-  useSidebar,
-} from "@workspace/ui/components/sidebar";
 import { Switch } from "@workspace/ui/components/switch";
 import {
   Table,
@@ -60,12 +56,14 @@ import {
   Table2Icon,
   TrashIcon,
 } from "@workspace/ui/icons";
-import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { client } from "../../lib/transport/orpc";
+import { PageContent } from "../page/page-content";
+import { PageTitleHeader } from "../page/page-header";
+import { PageLayout } from "../page/page-layout";
 import {
   AUTOMATION_RUN_NOW_NOTICES,
   invalidateAutomationReads,
@@ -237,7 +235,7 @@ function AutomationTableRow({ item }: { readonly item: AutomationItem }) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             className={cn(
-              "text-left font-medium text-sm hover:underline focus-visible:outline-1 focus-visible:outline-primary",
+              "text-left font-medium text-sm focus-visible:outline-1 focus-visible:outline-primary",
               item.focused && "text-primary"
             )}
             onClick={item.onOpen}
@@ -401,10 +399,6 @@ function EmptyNoMatches({ onClear }: { readonly onClear: () => void }) {
  */
 export function AutomationsPage() {
   const { t, i18n } = useTranslation();
-  const { state: sidebarState } = useSidebar();
-  const sidebarCollapsed = sidebarState === "collapsed";
-  const clearsWindowControls = isDesktopShell && sidebarCollapsed;
-  const showsSidebarTrigger = !isDesktopShell || sidebarCollapsed;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const search: Record<string, unknown> = useSearch({ strict: false });
@@ -668,169 +662,161 @@ export function AutomationsPage() {
   const visibleItems = visibleFor(view);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="scroll-fade h-full min-h-0 overflow-y-auto">
-        <header
-          className={cn(
-            "flex flex-col px-4 pt-4 pb-3 motion-safe:transition-[padding-left] motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] sm:flex-row sm:items-center sm:justify-between sm:gap-3",
-            clearsWindowControls
-              ? "pl-20 motion-safe:duration-[200ms]"
-              : "motion-safe:duration-[250ms]"
-          )}
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <SidebarTriggerSlot shown={showsSidebarTrigger} />
-            <h1 className="font-normal text-base">{t("automations.title")}</h1>
-          </div>
-
-          <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:mt-0">
-            <Button onClick={openCreate} size="sm" type="button">
-              <PlusIcon />
-              {t("automations.newAutomation")}
-            </Button>
-          </div>
-        </header>
-
-        <div className="mx-auto flex w-full max-w-6xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pt-5 pb-10">
-          {listQuery.isLoading ? (
-            <p className="p-6 text-muted-foreground text-sm">
-              {t("automations.loading")}
-            </p>
-          ) : automations.length === 0 ? (
-            <EmptyAutomations onCreate={openCreate} />
-          ) : (
-            <>
-              {waitingRuns > 0 ? (
-                <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/20 bg-info/10 px-4 py-3 text-info">
-                  <InfoIcon aria-hidden className="size-4 shrink-0" />
-                  <p className="min-w-0 flex-1 text-sm">
-                    {t("automations.badgeWaitReview", {
-                      count: waitingRuns,
-                    })}
-                  </p>
-                  {view === "review" ? null : (
-                    <Button
-                      className="text-info hover:bg-info/10 hover:text-info"
-                      onClick={showReview}
-                      size="xs"
-                      type="button"
-                      variant="ghost"
-                    >
-                      {t("automations.show")}
-                    </Button>
-                  )}
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pb-2">
-                <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
-                  <SegmentedControl
-                    onValueChange={(next) => {
-                      if (next !== null) {
-                        setView(next);
-                      }
-                    }}
-                    value={view}
+    <PageLayout
+      header={
+        <PageTitleHeader
+          actions={
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <Button onClick={openCreate} size="sm" type="button">
+                <PlusIcon />
+                {t("automations.newAutomation")}
+              </Button>
+            </div>
+          }
+          title={t("automations.title")}
+        />
+      }
+      scrollHeader
+    >
+      <PageContent size="list">
+        {listQuery.isLoading ? (
+          <p className="p-6 text-muted-foreground text-sm">
+            {t("automations.loading")}
+          </p>
+        ) : automations.length === 0 ? (
+          <EmptyAutomations onCreate={openCreate} />
+        ) : (
+          <>
+            {waitingRuns > 0 ? (
+              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/20 bg-info/10 px-4 py-3 text-info">
+                <InfoIcon aria-hidden className="size-4 shrink-0" />
+                <p className="min-w-0 flex-1 text-sm">
+                  {t("automations.badgeWaitReview", {
+                    count: waitingRuns,
+                  })}
+                </p>
+                {view === "review" ? null : (
+                  <Button
+                    className="text-info hover:bg-info/10 hover:text-info"
+                    onClick={showReview}
+                    size="xs"
+                    type="button"
+                    variant="ghost"
                   >
-                    <SegmentedControlItem
-                      className="h-7 font-normal sm:h-7"
-                      value="all"
-                    >
-                      {t("automations.title")}
-                      <span className="text-muted-foreground text-xs tabular-nums">
-                        {automations.length}
-                      </span>
-                    </SegmentedControlItem>
-                    <SegmentedControlItem
-                      className="h-7 font-normal sm:h-7"
-                      value="review"
-                    >
-                      {t("automations.reviewTab")}
-                      <span className="text-muted-foreground text-xs tabular-nums">
-                        {waitingAutomations}
-                      </span>
-                    </SegmentedControlItem>
-                    <SegmentedControlItem
-                      className="h-7 font-normal sm:h-7"
-                      value="paused"
-                    >
-                      {t("automations.paused")}
-                      <span className="text-muted-foreground text-xs tabular-nums">
-                        {pausedCount}
-                      </span>
-                    </SegmentedControlItem>
-                  </SegmentedControl>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-48 lg:w-56">
-                    <SearchIcon
-                      aria-hidden
-                      className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                    />
-                    <Input
-                      aria-label={t("automations.search")}
-                      className="h-8 pl-8 text-sm"
-                      onChange={(event) => {
-                        setQuery(event.target.value);
-                      }}
-                      placeholder={t("automations.search")}
-                      value={query}
-                    />
-                  </div>
-
-                  <SegmentedControl
-                    onValueChange={(next) => {
-                      if (next !== null) {
-                        setLayout(next);
-                      }
-                    }}
-                    value={layout}
-                  >
-                    <SegmentedControlItem
-                      aria-label={t("automations.gridView")}
-                      className="h-7 sm:h-7"
-                      title={t("automations.gridView")}
-                      value="cards"
-                    >
-                      <LayoutGridIcon aria-hidden className="size-4" />
-                    </SegmentedControlItem>
-                    <SegmentedControlItem
-                      aria-label={t("automations.tableView")}
-                      className="h-7 sm:h-7"
-                      title={t("automations.tableView")}
-                      value="table"
-                    >
-                      <Table2Icon aria-hidden className="size-4" />
-                    </SegmentedControlItem>
-                  </SegmentedControl>
-                </div>
-              </div>
-
-              <div className="pt-2">
-                {visibleItems.length === 0 ? (
-                  <EmptyNoMatches onClear={clearFilters} />
-                ) : layout === "cards" ? (
-                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {visibleItems.map((item) => (
-                      <li
-                        aria-current={item.focused ? "true" : undefined}
-                        className="min-w-0"
-                        id={`automation-row-${item.automation.id}`}
-                        key={item.automation.id}
-                      >
-                        <AutomationCard item={item} />
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <AutomationTable items={visibleItems} />
+                    {t("automations.show")}
+                  </Button>
                 )}
               </div>
-            </>
-          )}
-        </div>
-      </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pb-2">
+              <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
+                <SegmentedControl
+                  onValueChange={(next) => {
+                    if (next !== null) {
+                      setView(next);
+                    }
+                  }}
+                  value={view}
+                >
+                  <SegmentedControlItem
+                    className="h-7 font-normal sm:h-7"
+                    value="all"
+                  >
+                    {t("automations.title")}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {automations.length}
+                    </span>
+                  </SegmentedControlItem>
+                  <SegmentedControlItem
+                    className="h-7 font-normal sm:h-7"
+                    value="review"
+                  >
+                    {t("automations.reviewTab")}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {waitingAutomations}
+                    </span>
+                  </SegmentedControlItem>
+                  <SegmentedControlItem
+                    className="h-7 font-normal sm:h-7"
+                    value="paused"
+                  >
+                    {t("automations.paused")}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {pausedCount}
+                    </span>
+                  </SegmentedControlItem>
+                </SegmentedControl>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-48 lg:w-56">
+                  <SearchIcon
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    aria-label={t("automations.search")}
+                    className="h-8 pl-8 text-sm"
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                    }}
+                    placeholder={t("automations.search")}
+                    value={query}
+                  />
+                </div>
+
+                <SegmentedControl
+                  onValueChange={(next) => {
+                    if (next !== null) {
+                      setLayout(next);
+                    }
+                  }}
+                  value={layout}
+                >
+                  <SegmentedControlItem
+                    aria-label={t("automations.gridView")}
+                    className="h-7 sm:h-7"
+                    title={t("automations.gridView")}
+                    value="cards"
+                  >
+                    <LayoutGridIcon aria-hidden className="size-4" />
+                  </SegmentedControlItem>
+                  <SegmentedControlItem
+                    aria-label={t("automations.tableView")}
+                    className="h-7 sm:h-7"
+                    title={t("automations.tableView")}
+                    value="table"
+                  >
+                    <Table2Icon aria-hidden className="size-4" />
+                  </SegmentedControlItem>
+                </SegmentedControl>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              {visibleItems.length === 0 ? (
+                <EmptyNoMatches onClear={clearFilters} />
+              ) : layout === "cards" ? (
+                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {visibleItems.map((item) => (
+                    <li
+                      aria-current={item.focused ? "true" : undefined}
+                      className="min-w-0"
+                      id={`automation-row-${item.automation.id}`}
+                      key={item.automation.id}
+                    >
+                      <AutomationCard item={item} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <AutomationTable items={visibleItems} />
+              )}
+            </div>
+          </>
+        )}
+      </PageContent>
 
       <AlertDialog
         onOpenChange={(open) => {
@@ -871,6 +857,6 @@ export function AutomationsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </PageLayout>
   );
 }

@@ -25,6 +25,7 @@ import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { PageLayout } from "../page/page-layout";
 import {
   AUTOMATION_RUN_NOW_NOTICES,
   invalidateAutomationReads,
@@ -269,8 +270,12 @@ export function AutomationDetailPage({
     return (
       <IslandGroup orientation="horizontal">
         <Island className="overflow-hidden" defaultSize="100%">
-          <div className="flex h-full flex-col">
-            <AutomationPageHeader title={t("automations.detail.notFound")} />
+          <PageLayout
+            header={
+              <AutomationPageHeader title={t("automations.detail.notFound")} />
+            }
+            scroll={false}
+          >
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
               <p className="font-medium text-sm">
                 {t("automations.detail.notFound")}
@@ -279,7 +284,7 @@ export function AutomationDetailPage({
                 {t("automations.detail.notFoundHint")}
               </p>
             </div>
-          </div>
+          </PageLayout>
         </Island>
       </IslandGroup>
     );
@@ -326,43 +331,46 @@ export function AutomationDetailPage({
     );
 
   const automationPane = (
-    <div className="flex h-full min-h-0 flex-col" data-slot="automation-detail">
-      <AutomationPageHeader title={name} />
-
-      <div className="flex h-14 shrink-0 items-center justify-between gap-3 px-4 py-2 sm:px-5">
-        <SegmentedControl
-          aria-label={name}
-          onValueChange={(next) => {
-            if (next !== null) {
-              if (next === "overview") {
-                setNarrowSessionOpen(false);
+    <PageLayout
+      data-slot="automation-detail"
+      header={<AutomationPageHeader title={name} />}
+      scroll={false}
+      toolbar={
+        <div className="flex h-12 shrink-0 items-center justify-between gap-3 px-3 py-2 sm:px-4">
+          <SegmentedControl
+            aria-label={name}
+            onValueChange={(next) => {
+              if (next !== null) {
+                if (next === "overview") {
+                  setNarrowSessionOpen(false);
+                }
+                setDetailSearch(next, selectedRunId);
               }
-              setDetailSearch(next, selectedRunId);
-            }
-          }}
-          value={tab}
-        >
-          <SegmentedControlItem value="overview">
-            {t("automations.detail.overview")}
-          </SegmentedControlItem>
-          <SegmentedControlItem value="runs">
-            {t("automations.detail.runs")}
-          </SegmentedControlItem>
-        </SegmentedControl>
-        <Button
-          loading={runNowMutation.isPending}
-          onClick={() => {
-            runNowMutation.mutate();
-          }}
-          size="sm"
-          type="button"
-          variant="default"
-        >
-          <PlayIcon />
-          {t("automations.runNow")}
-        </Button>
-      </div>
-
+            }}
+            value={tab}
+          >
+            <SegmentedControlItem value="overview">
+              {t("automations.detail.overview")}
+            </SegmentedControlItem>
+            <SegmentedControlItem value="runs">
+              {t("automations.detail.runs")}
+            </SegmentedControlItem>
+          </SegmentedControl>
+          <Button
+            loading={runNowMutation.isPending}
+            onClick={() => {
+              runNowMutation.mutate();
+            }}
+            size="sm"
+            type="button"
+            variant="default"
+          >
+            <PlayIcon />
+            {t("automations.runNow")}
+          </Button>
+        </div>
+      }
+    >
       <section
         aria-label={t("automations.detail.overview")}
         className="min-h-0 flex-1 overflow-y-auto"
@@ -383,7 +391,7 @@ export function AutomationDetailPage({
           {runBody}
         </section>
       ) : null}
-    </div>
+    </PageLayout>
   );
 
   return (

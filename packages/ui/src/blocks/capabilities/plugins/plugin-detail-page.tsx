@@ -19,10 +19,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@workspace/ui/components/popover";
-import {
-  SidebarTriggerSlot,
-  useSidebar,
-} from "@workspace/ui/components/sidebar";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import {
@@ -46,13 +42,15 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "@workspace/ui/icons";
-import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/transport/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PageContent } from "../../page/page-content";
+import { PageBreadcrumbHeader } from "../../page/page-header";
+import { PageLayout } from "../../page/page-layout";
 import type { CapabilityAssignmentBot } from "../bot-assignment";
 import {
   computeNextBotPluginsConfig,
@@ -230,19 +228,20 @@ function PluginPageHeader({
   readonly title: string;
 }) {
   const { t } = useTranslation();
-  const { state: sidebarState } = useSidebar();
-  const sidebarCollapsed = sidebarState === "collapsed";
-  const clearsWindowControls = isDesktopShell && sidebarCollapsed;
-  const showsSidebarTrigger = !isDesktopShell || sidebarCollapsed;
 
   return (
-    <header
-      className={cn(
-        "flex h-14 shrink-0 items-center gap-2 px-4 sm:px-5",
-        clearsWindowControls ? "pl-20" : undefined
-      )}
+    <PageBreadcrumbHeader
+      actions={
+        enable === undefined ? undefined : (
+          <Switch
+            aria-label={enable.ariaLabel}
+            checked={enable.checked}
+            disabled={enable.disabled}
+            onCheckedChange={enable.onCheckedChange}
+          />
+        )
+      }
     >
-      <SidebarTriggerSlot shown={showsSidebarTrigger} />
       <Breadcrumb className="min-w-0 flex-1">
         <BreadcrumbList className="flex-nowrap gap-1">
           <BreadcrumbItem className="shrink-0">
@@ -270,15 +269,7 @@ function PluginPageHeader({
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      {enable === undefined ? null : (
-        <Switch
-          aria-label={enable.ariaLabel}
-          checked={enable.checked}
-          disabled={enable.disabled}
-          onCheckedChange={enable.onCheckedChange}
-        />
-      )}
-    </header>
+    </PageBreadcrumbHeader>
   );
 }
 
@@ -311,12 +302,9 @@ function PluginPageFrame({
 }) {
   return (
     <PluginIsland>
-      <div className="flex h-full min-h-0 flex-col">
-        <PluginPageHeader enable={enable} title={title} />
-        <div className="scroll-fade min-h-0 flex-1 overflow-y-auto">
-          {children}
-        </div>
-      </div>
+      <PageLayout header={<PluginPageHeader enable={enable} title={title} />}>
+        {children}
+      </PageLayout>
     </PluginIsland>
   );
 }
@@ -525,7 +513,7 @@ function PluginDetailContent({
         }}
         title={name}
       >
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-[clamp(0.75rem,3vw,2.5rem)] pt-6 pb-16">
+        <PageContent size="detail">
           <section className="flex flex-col gap-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
@@ -768,7 +756,7 @@ function PluginDetailContent({
               plugin={plugin}
             />
           </section>
-        </div>
+        </PageContent>
       </PluginPageFrame>
 
       <PluginUpgradeDialog
@@ -904,7 +892,7 @@ export function RepoLocalPluginPage({
 
   return (
     <PluginPageFrame title={canonicalId}>
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-[clamp(0.75rem,3vw,2.5rem)] pt-6 pb-16">
+      <PageContent size="detail">
         <section className="flex flex-col gap-3">
           <div className="flex items-center gap-3">
             <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
@@ -939,7 +927,7 @@ export function RepoLocalPluginPage({
             scope={scope}
           />
         </section>
-      </div>
+      </PageContent>
     </PluginPageFrame>
   );
 }

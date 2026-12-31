@@ -30,8 +30,9 @@ const SidebarFrame = ({
   <SidebarProvider className="min-h-0 w-auto">
     <div className="flex h-40 w-(--sidebar-width) flex-col justify-end bg-sidebar p-2 text-sidebar-foreground">
       <NavBottomContent
+        activeSection="bots"
         onOpenSettings={noop}
-        settingsActive={false}
+        onSectionChange={noop}
         updater={createStaticDesktopUpdateUpdater(snapshot)}
       />
     </div>

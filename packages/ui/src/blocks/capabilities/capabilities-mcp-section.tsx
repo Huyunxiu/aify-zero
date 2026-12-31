@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { mcpAuthType } from "@workspace/agent-client";
 import type { McpServerStatus } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import {
   Dialog,
@@ -12,6 +12,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
 import { Input } from "@workspace/ui/components/input";
 import {
   SegmentedControl,
@@ -21,10 +27,14 @@ import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
 import {
   ArrowUpRightIcon,
+  ChevronDown,
   ExternalLinkIcon,
   KeyRound,
+  LayoutGridIcon,
+  ListIcon,
   LogOut,
   PencilIcon,
+  PlusIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -32,26 +42,20 @@ import {
   Trash2Icon,
 } from "@workspace/ui/icons";
 import { client } from "@workspace/ui/lib/transport/orpc";
-import { cn } from "@workspace/ui/lib/utils";
-import { Fragment, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  McpServerManager,
+  McpServerDeleteDialog,
+  McpServerDialog,
+} from "../mcp/mcp-server-dialog";
+import {
   STATUS_DOT,
   STATUS_LABEL_KEY,
+  filterMcpServers,
 } from "../mcp/mcp-server-manager";
 import type { McpServerRow } from "../mcp/mcp-server-manager";
-import {
-  SettingGroup,
-  SettingGroupHeader,
-  SettingGroupTitle,
-  SettingItem,
-  SettingItemActions,
-  SettingItemContent,
-  SettingItemTitle,
-  SettingSeparator,
-} from "../settings/setting-frame";
+import { SettingGroup } from "../settings/setting-frame";
 import {
   computeNextBotMcpConfig,
   computeNextBotPluginsConfig,
@@ -62,12 +66,14 @@ import {
   BotAssignmentPopover,
   useCapabilityBotToggle,
 } from "./bot-assignment-popover";
-import { CapabilityOriginBadge } from "./plugins/plugin-badges";
+import { McpOverviewCards, McpOverviewList } from "./mcp-overview-views";
+import type { McpOverviewItem, McpOverviewLayout } from "./mcp-overview-views";
 import {
   invalidatePluginQueries,
   pluginDisplayName,
 } from "./plugins/plugin-queries";
 import type { PluginOverviewItem } from "./plugins/plugin-queries";
+import { PluginStoreButton } from "./plugins/plugin-store-button";
 import { PluginUninstallDialog } from "./plugins/plugin-uninstall-dialog";
 import { PluginUpgradeDialog } from "./plugins/plugin-upgrade-dialog";
 
@@ -143,6 +149,15 @@ export function CapabilitiesMcpSection() {
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [originFilter, setOriginFilter] = useState<McpOriginFilter>("all");
+  const [layout, setLayout] = useState<McpOverviewLayout>("list");
+  const [hostDialog, setHostDialog] = useState<
+    | { readonly mode: "create" }
+    | { readonly mode: "edit"; readonly server: McpServerRow }
+    | null
+  >(null);
+  const [deleteHostTarget, setDeleteHostTarget] = useState<McpServerRow | null>(
+    null
+  );
   const [upgradeTarget, setUpgradeTarget] = useState<PluginOverviewItem | null>(
     null
   );
@@ -183,6 +198,9 @@ export function CapabilitiesMcpSection() {
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
       void queryClient.invalidateQueries({ queryKey: ["mcp-status"] });
       void queryClient.invalidateQueries({ queryKey: ["bot-mcp-status"] });
+    },
+    onError: (error: unknown) => {
+      toast({ description: getErrorMessage(error), type: "error" });
     },
   });
 
@@ -288,6 +306,10 @@ export function CapabilitiesMcpSection() {
     () => filterManagedMcpRows(managedRows, originFilter, searchQuery),
     [managedRows, originFilter, searchQuery]
   );
+  const visibleHosts =
+    originFilter === "all" || originFilter === "host"
+      ? filterMcpServers(servers, searchQuery)
+      : [];
 
   const counts: Record<McpOriginFilter, number> = {
     all: servers.length + managedRows.length,
@@ -295,6 +317,8 @@ export function CapabilitiesMcpSection() {
     registry: managedRows.filter((row) => row.origin === "registry").length,
     plugin: managedRows.filter((row) => row.origin === "plugin").length,
   };
+
+  const statusOf = (id: string) => statuses.find((row) => row.id === id);
 
   const { busyBotIds: busyHostBotIds, toggle: toggleBot } =
     useCapabilityBotToggle({
@@ -331,11 +355,450 @@ export function CapabilitiesMcpSection() {
       },
     });
 
-  const showHost = originFilter === "all" || originFilter === "host";
-  const showManaged = originFilter !== "host";
+  const removeHost = async (serverId: string) => {
+    try {
+      await saveMutation.mutateAsync(
+        servers.filter((server) => server.id !== serverId)
+      );
+      setDeleteHostTarget(null);
+    } catch {
+      // The save mutation shows the error toast.
+    }
+  };
+
+  const renderDirectExposure = (row: ManagedMcpRow, compact: boolean) => (
+    <label
+      className={
+        compact
+          ? "inline-flex items-center gap-1.5"
+          : "inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-xs"
+      }
+      title={compact ? t("capabilities.mcp.exposure.toggleDirect") : undefined}
+    >
+      <span
+        className={
+          compact ? "text-muted-foreground text-xs" : "text-muted-foreground"
+        }
+      >
+        {t("capabilities.mcp.exposure.toggleDirect")}
+      </span>
+      <Switch
+        aria-label={t("capabilities.mcp.exposure.toggleDirectLabel", {
+          name: row.runtimeName,
+        })}
+        checked={row.exposure === "direct"}
+        disabled={toggleDirectExposureMutation.isPending}
+        onCheckedChange={(direct) => {
+          toggleDirectExposureMutation.mutate({
+            serverId: row.serverId,
+            direct,
+          });
+        }}
+      />
+    </label>
+  );
+
+  const renderHostAuthentication = (server: McpServerRow, compact: boolean) => {
+    if (mcpAuthType(server) !== "oauth") {
+      return null;
+    }
+
+    const status = statusOf(server.id);
+    const label: McpServerStatus = status?.status ?? "idle";
+    const authLabel = t("settings.mcp.authMenu");
+
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              aria-label={compact ? authLabel : undefined}
+              className={
+                compact ? undefined : "h-7 gap-1 px-2 text-muted-foreground"
+              }
+              size={compact ? "icon-sm" : "sm"}
+              title={compact ? authLabel : undefined}
+              type="button"
+              variant="ghost"
+            />
+          }
+        >
+          {compact ? (
+            <KeyRound aria-hidden className="size-3.5" />
+          ) : (
+            <>
+              {authLabel}
+              <ChevronDown aria-hidden className="size-3.5" />
+            </>
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-auto min-w-44">
+          <DropdownMenuItem
+            disabled={authorizeMutation.isPending}
+            onClick={() => {
+              authorizeMutation.mutate(server.id);
+            }}
+          >
+            <KeyRound />
+            {label === "needs-auth" || !status?.authorized
+              ? t("settings.mcp.authorize")
+              : t("settings.mcp.reauthorize")}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!status?.authorized || revokeMutation.isPending}
+            onClick={() => {
+              revokeMutation.mutate(server.id);
+            }}
+          >
+            <LogOut />
+            {t("settings.mcp.revoke")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
+
+  const renderHostActions = (server: McpServerRow, compact: boolean) => {
+    const editLabel = `${t("edit")} ${server.name}`;
+    const deleteLabel = `${t("settings.mcp.delete")} ${server.name}`;
+
+    return (
+      <>
+        {renderHostAuthentication(server, compact)}
+        <Button
+          aria-label={editLabel}
+          disabled={saveMutation.isPending}
+          onClick={() => {
+            setHostDialog({ mode: "edit", server });
+          }}
+          size="icon-sm"
+          title={compact ? editLabel : undefined}
+          type="button"
+          variant="ghost"
+        >
+          <PencilIcon aria-hidden className="size-3.5" />
+        </Button>
+        <Button
+          aria-label={deleteLabel}
+          disabled={saveMutation.isPending}
+          onClick={() => {
+            setDeleteHostTarget(server);
+          }}
+          size="icon-sm"
+          title={compact ? deleteLabel : undefined}
+          type="button"
+          variant="ghost"
+        >
+          <Trash2Icon aria-hidden className="size-3.5" />
+        </Button>
+        <Switch
+          aria-label={`${t("settings.mcp.enabled")} ${server.name}`}
+          checked={server.enabled ?? true}
+          disabled={saveMutation.isPending}
+          onCheckedChange={(enabled) => {
+            saveMutation.mutate(
+              servers.map((row) =>
+                row.id === server.id ? { ...row, enabled } : row
+              )
+            );
+          }}
+        />
+      </>
+    );
+  };
+
+  const renderManagedActions = (
+    row: ManagedMcpRow,
+    compact: boolean,
+    includeDirectExposure: boolean
+  ) => {
+    const status = statusOf(row.serverId);
+    const statusKey: McpServerStatus = status?.status ?? "idle";
+    const retryAllowed =
+      statusKey === "circuit-open" ||
+      statusKey === "failed" ||
+      statusKey === "degraded";
+    const authorizeLabel = `${t("settings.mcp.authorize")} ${row.runtimeName}`;
+    const revokeLabel = `${t("settings.mcp.revoke")} ${row.runtimeName}`;
+    const retryLabel = `${t("capabilities.mcp.retry")} ${row.runtimeName}`;
+    const rollbackLabel = `${t("capabilities.plugins.actions.rollback")} ${row.runtimeName}`;
+    const openLabel = `${t("capabilities.mcp.openPlugin")} ${row.runtimeName}`;
+    const renameLabel = `${t("capabilities.mcp.renameRuntimeName")} ${row.runtimeName}`;
+    const upgradeLabel = `${t("capabilities.plugins.actions.upgrade")} ${row.runtimeName}`;
+    const configureLabel = `${t("capabilities.plugins.actions.configure")} ${row.runtimeName}`;
+    const uninstallLabel = `${t("capabilities.plugins.actions.uninstall")} ${row.runtimeName}`;
+
+    return (
+      <>
+        {statusKey === "needs-auth" ? (
+          <Button
+            aria-label={compact ? authorizeLabel : undefined}
+            disabled={authorizeMutation.isPending}
+            onClick={() => {
+              authorizeMutation.mutate(row.serverId);
+            }}
+            size={compact ? "icon-sm" : "sm"}
+            title={compact ? authorizeLabel : undefined}
+            type="button"
+            variant={compact ? "ghost" : "outline"}
+          >
+            <KeyRound aria-hidden className="size-3.5" />
+            {compact ? null : t("settings.mcp.authorize")}
+          </Button>
+        ) : status?.authorized ? (
+          <Button
+            aria-label={compact ? revokeLabel : undefined}
+            disabled={revokeMutation.isPending}
+            onClick={() => {
+              revokeMutation.mutate(row.serverId);
+            }}
+            size={compact ? "icon-sm" : "sm"}
+            title={compact ? revokeLabel : undefined}
+            type="button"
+            variant="ghost"
+          >
+            <LogOut aria-hidden className="size-3.5" />
+            {compact ? null : t("settings.mcp.revoke")}
+          </Button>
+        ) : null}
+
+        {retryAllowed ? (
+          <>
+            <Button
+              aria-label={compact ? retryLabel : undefined}
+              disabled={retryMutation.isPending}
+              onClick={() => {
+                retryMutation.mutate(row.serverId);
+              }}
+              size={compact ? "icon-sm" : "sm"}
+              title={compact ? retryLabel : undefined}
+              type="button"
+              variant={compact ? "ghost" : "outline"}
+            >
+              <RefreshCwIcon aria-hidden className="size-3.5" />
+              {compact ? null : t("capabilities.mcp.retry")}
+            </Button>
+            {row.plugin.record.installMode === "managed-copy" &&
+            row.plugin.record.previousRevision !== null ? (
+              <Button
+                aria-label={compact ? rollbackLabel : undefined}
+                disabled={rollbackMutation.isPending}
+                onClick={() => {
+                  rollbackMutation.mutate(row.plugin.record.installId);
+                }}
+                size={compact ? "icon-sm" : "sm"}
+                title={compact ? rollbackLabel : undefined}
+                type="button"
+                variant={compact ? "ghost" : "outline"}
+              >
+                <RotateCcwIcon aria-hidden className="size-3.5" />
+                {compact ? null : t("capabilities.plugins.actions.rollback")}
+              </Button>
+            ) : null}
+          </>
+        ) : null}
+
+        {includeDirectExposure ? renderDirectExposure(row, compact) : null}
+
+        {row.origin === "plugin" ? (
+          <Button
+            aria-label={compact ? openLabel : undefined}
+            onClick={() => {
+              void navigate({
+                params: {
+                  installId: row.plugin.record.installId,
+                },
+                search: { tab: "components" },
+                to: "/capabilities/plugins/$installId",
+              });
+            }}
+            size={compact ? "icon-sm" : "sm"}
+            title={compact ? openLabel : undefined}
+            type="button"
+            variant={compact ? "ghost" : "outline"}
+          >
+            <ExternalLinkIcon aria-hidden className="size-3.5" />
+            {compact ? null : t("capabilities.mcp.openPlugin")}
+          </Button>
+        ) : (
+          <>
+            <Button
+              aria-label={compact ? renameLabel : undefined}
+              onClick={() => {
+                setRenameTarget({
+                  installId: row.plugin.record.installId,
+                  currentName: row.runtimeName,
+                });
+                setRenameDraft(row.runtimeName);
+              }}
+              size={compact ? "icon-sm" : "sm"}
+              title={compact ? renameLabel : undefined}
+              type="button"
+              variant="ghost"
+            >
+              <PencilIcon aria-hidden className="size-3.5" />
+              {compact ? null : t("capabilities.mcp.renameRuntimeName")}
+            </Button>
+            {row.plugin.record.installMode === "managed-copy" ? (
+              <Button
+                aria-label={compact ? upgradeLabel : undefined}
+                onClick={() => {
+                  setUpgradeTarget(row.plugin);
+                }}
+                size={compact ? "icon-sm" : "sm"}
+                title={compact ? upgradeLabel : undefined}
+                type="button"
+                variant={compact ? "ghost" : "outline"}
+              >
+                <ArrowUpRightIcon aria-hidden className="size-3.5" />
+                {compact ? null : t("capabilities.plugins.actions.upgrade")}
+              </Button>
+            ) : null}
+            <Button
+              aria-label={compact ? configureLabel : undefined}
+              onClick={() => {
+                void navigate({
+                  params: {
+                    installId: row.plugin.record.installId,
+                  },
+                  search: { tab: "config" },
+                  to: "/capabilities/plugins/$installId",
+                });
+              }}
+              size={compact ? "icon-sm" : "sm"}
+              title={compact ? configureLabel : undefined}
+              type="button"
+              variant="ghost"
+            >
+              <Settings2Icon aria-hidden className="size-3.5" />
+              {compact ? null : t("capabilities.plugins.actions.configure")}
+            </Button>
+            <Button
+              aria-label={uninstallLabel}
+              onClick={() => {
+                setUninstallTarget(row.plugin);
+              }}
+              size="icon-sm"
+              title={compact ? uninstallLabel : undefined}
+              type="button"
+              variant="ghost"
+            >
+              <Trash2Icon aria-hidden className="size-3.5" />
+            </Button>
+          </>
+        )}
+
+        <Switch
+          aria-label={t("capabilities.plugins.enableLabel", {
+            name: row.runtimeName,
+          })}
+          checked={row.plugin.record.enabled}
+          disabled={togglePluginMutation.isPending}
+          onCheckedChange={(enabled) => {
+            togglePluginMutation.mutate({
+              installId: row.plugin.record.installId,
+              enabled,
+            });
+          }}
+        />
+      </>
+    );
+  };
+
+  const hostItems: McpOverviewItem[] = visibleHosts.map((server) => {
+    const status = statusOf(server.id);
+    const statusKey: McpServerStatus = status?.status ?? "idle";
+
+    return {
+      key: server.id,
+      name: server.name,
+      enabled: server.enabled ?? true,
+      origin: "host",
+      transportType: server.transport.type,
+      statusLabel: t(STATUS_LABEL_KEY[statusKey]),
+      statusDot: STATUS_DOT[statusKey] ?? STATUS_DOT.idle,
+      ...(status?.toolCount ? { toolCount: status.toolCount } : {}),
+      ...(status?.error ? { error: status.error } : {}),
+      onOpen: () => {
+        setHostDialog({ mode: "edit", server });
+      },
+      botAssignment: (
+        <BotAssignmentPopover
+          bots={bots}
+          busyBotIds={busyHostBotIds}
+          isAllMode={(bot) => bot.mcp.globalMode === "all"}
+          isUsing={(bot) => isBotUsingGlobalMcp(bot.mcp, server.id)}
+          label={`${t("capabilities.bots.assignTitle")} ${server.name}`}
+          onToggle={(bot, checked) => {
+            void toggleBot(server.id, bot, checked);
+          }}
+        />
+      ),
+      cardActions: renderHostActions(server, true),
+      listActions: renderHostActions(server, false),
+    };
+  });
+
+  const managedItems: McpOverviewItem[] = visibleManagedRows.map((row) => {
+    const status = statusOf(row.serverId);
+    const statusKey: McpServerStatus = status?.status ?? "idle";
+    const isDirect = row.exposure === "direct";
+
+    return {
+      key: row.serverId,
+      name: row.runtimeName,
+      enabled: row.plugin.record.enabled,
+      origin: row.origin,
+      transportType: row.transportType,
+      isLocalDev: row.isLocalDev,
+      recommendedDirect: row.recommendedExposure === "direct" && !isDirect,
+      ...(row.origin === "plugin" ? { ownerName: row.ownerName } : {}),
+      statusLabel: t(STATUS_LABEL_KEY[statusKey]),
+      statusDot: STATUS_DOT[statusKey] ?? STATUS_DOT.idle,
+      ...(status?.toolCount ? { toolCount: status.toolCount } : {}),
+      ...(status?.error ? { error: status.error } : {}),
+      onOpen: () => {
+        void navigate({
+          params: {
+            installId: row.plugin.record.installId,
+          },
+          search: {
+            tab: row.origin === "registry" ? "config" : "components",
+          },
+          to: "/capabilities/plugins/$installId",
+        });
+      },
+      cardExtra: renderDirectExposure(row, true),
+      botAssignment: (
+        <BotAssignmentPopover
+          bots={bots}
+          busyBotIds={busyPluginBotIds}
+          isAllMode={(bot) => bot.plugins?.mode === "all"}
+          isUsing={(bot) =>
+            isBotUsingPlugin(
+              bot.plugins,
+              row.plugin.record.installId,
+              row.plugin.record.defaultForAllBots,
+              row.plugin.record.installedBy
+            )
+          }
+          label={`${t("capabilities.bots.assignTitle")} ${row.runtimeName}`}
+          onToggle={(bot, checked) => {
+            void togglePluginBot(row.plugin.record.installId, bot, checked);
+          }}
+        />
+      ),
+      cardActions: renderManagedActions(row, true, false),
+      listActions: renderManagedActions(row, false, true),
+    };
+  });
+
+  const visibleItems = [...hostItems, ...managedItems];
+  const isLoading = settingsQuery.isLoading || pluginsQuery.isLoading;
+  const totalItemCount = servers.length + managedRows.length;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
           <SegmentedControl
@@ -349,7 +812,6 @@ export function CapabilitiesMcpSection() {
                 setOriginFilter(next);
               }
             }}
-            size="sm"
             value={originFilter}
           >
             {(["all", "host", "registry", "plugin"] as const).map((filter) => (
@@ -378,345 +840,67 @@ export function CapabilitiesMcpSection() {
             value={searchQuery}
           />
         </div>
+
+        <Button
+          onClick={() => {
+            setHostDialog({ mode: "create" });
+          }}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <PlusIcon aria-hidden className="size-3.5" />
+          {t("settings.mcp.addServer")}
+        </Button>
+
+        <PluginStoreButton initialKind="mcp-server" />
+
+        <SegmentedControl
+          onValueChange={(next) => {
+            if (next === "cards" || next === "list") {
+              setLayout(next);
+            }
+          }}
+          value={layout}
+        >
+          <SegmentedControlItem
+            aria-label={t("capabilities.mcp.views.cards")}
+            className="h-7 sm:h-7"
+            title={t("capabilities.mcp.views.cards")}
+            value="cards"
+          >
+            <LayoutGridIcon aria-hidden className="size-4" />
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            aria-label={t("capabilities.mcp.views.list")}
+            className="h-7 sm:h-7"
+            title={t("capabilities.mcp.views.list")}
+            value="list"
+          >
+            <ListIcon aria-hidden className="size-4" />
+          </SegmentedControlItem>
+        </SegmentedControl>
       </div>
 
-      {showHost ? (
-        <McpServerManager
-          headerStart={
-            <div className="flex items-center gap-2">
-              <SettingGroupTitle className="text-base">
-                {t("capabilities.origin.host")}
-              </SettingGroupTitle>
-            </div>
-          }
-          isAuthorizing={authorizeMutation.isPending}
-          isRevoking={revokeMutation.isPending}
-          isSaving={saveMutation.isPending}
-          onAuthorize={async (id) => await authorizeMutation.mutateAsync(id)}
-          onRevoke={async (id) => await revokeMutation.mutateAsync(id)}
-          onSaveServers={async (nextServers) => {
-            await saveMutation.mutateAsync(nextServers);
-          }}
-          onTestServer={async (server) => await client.mcp.test(server)}
-          renderServerExtra={(server) => (
-            <BotAssignmentPopover
-              bots={bots}
-              busyBotIds={busyHostBotIds}
-              isAllMode={(bot) => bot.mcp.globalMode === "all"}
-              isUsing={(bot) => isBotUsingGlobalMcp(bot.mcp, server.id)}
-              label={`${t("capabilities.bots.assignTitle")} ${server.name}`}
-              onToggle={(bot, checked) => {
-                void toggleBot(server.id, bot, checked);
-              }}
-            />
-          )}
-          searchQuery={searchQuery}
-          servers={servers}
-          statuses={statuses}
-          title={t("capabilities.sections.mcp")}
-        />
-      ) : null}
-
-      {showManaged && (managedRows.length > 0 || !showHost) ? (
-        <div className="flex flex-col">
-          <SettingGroupHeader className="flex-row items-center justify-between gap-2">
-            <SettingGroupTitle className="text-base">
-              {originFilter === "registry"
-                ? t("capabilities.origin.registry")
-                : originFilter === "plugin"
-                  ? t("capabilities.origin.plugin")
-                  : `${t("capabilities.origin.registry")} / ${t("capabilities.origin.plugin")}`}
-            </SettingGroupTitle>
-          </SettingGroupHeader>
-
-          <SettingGroup>
-            {visibleManagedRows.length === 0 ? (
-              <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
-                {managedRows.length === 0
-                  ? t("settings.mcp.empty")
-                  : t("capabilities.noMatches")}
-              </div>
-            ) : (
-              visibleManagedRows.map((row, index) => {
-                const status = statuses.find((s) => s.id === row.serverId);
-                const statusKey: McpServerStatus = status?.status ?? "idle";
-                const isDirect = row.exposure === "direct";
-
-                return (
-                  <Fragment key={row.serverId}>
-                    {index > 0 ? <SettingSeparator /> : null}
-                    <SettingItem variant="muted">
-                      <SettingItemContent>
-                        <SettingItemTitle className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={cn(
-                              "size-2 shrink-0 rounded-full",
-                              STATUS_DOT[statusKey] ?? STATUS_DOT.idle
-                            )}
-                          />
-                          <span className="font-medium font-mono">
-                            {row.runtimeName}
-                          </span>
-                          <CapabilityOriginBadge
-                            isLocalDev={row.isLocalDev}
-                            origin={row.origin}
-                          />
-                          <Badge className="font-normal" variant="secondary">
-                            {row.transportType}
-                          </Badge>
-                          {row.recommendedExposure === "direct" && !isDirect ? (
-                            <Badge
-                              className="border-info/30 bg-info/10 font-normal text-info"
-                              variant="outline"
-                            >
-                              {t("capabilities.mcp.exposure.recommendedDirect")}
-                            </Badge>
-                          ) : null}
-                          {row.origin === "plugin" ? (
-                            <Badge className="font-normal" variant="outline">
-                              {t("capabilities.mcp.fromPlugin", {
-                                plugin: row.ownerName,
-                              })}
-                            </Badge>
-                          ) : null}
-                        </SettingItemTitle>
-                        <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                          <span>{t(STATUS_LABEL_KEY[statusKey])}</span>
-                          {status?.toolCount ? (
-                            <span>
-                              ·{" "}
-                              {t("settings.mcp.toolCount", {
-                                count: status.toolCount,
-                              })}
-                            </span>
-                          ) : null}
-                          {status?.error ? (
-                            <span className="truncate text-destructive">
-                              · {status.error}
-                            </span>
-                          ) : null}
-                        </div>
-                      </SettingItemContent>
-
-                      <SettingItemActions className="flex shrink-0 flex-wrap items-center gap-1.5">
-                        {statusKey === "needs-auth" ? (
-                          <Button
-                            disabled={authorizeMutation.isPending}
-                            onClick={() => {
-                              authorizeMutation.mutate(row.serverId);
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="outline"
-                          >
-                            <KeyRound aria-hidden className="size-3.5" />
-                            {t("settings.mcp.authorize")}
-                          </Button>
-                        ) : status?.authorized ? (
-                          <Button
-                            disabled={revokeMutation.isPending}
-                            onClick={() => {
-                              revokeMutation.mutate(row.serverId);
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="ghost"
-                          >
-                            <LogOut aria-hidden className="size-3.5" />
-                            {t("settings.mcp.revoke")}
-                          </Button>
-                        ) : null}
-
-                        {statusKey === "circuit-open" ||
-                        statusKey === "failed" ||
-                        statusKey === "degraded" ? (
-                          <>
-                            <Button
-                              disabled={retryMutation.isPending}
-                              onClick={() => {
-                                retryMutation.mutate(row.serverId);
-                              }}
-                              size="sm"
-                              type="button"
-                              variant="outline"
-                            >
-                              <RefreshCwIcon aria-hidden className="size-3.5" />
-                              {t("capabilities.mcp.retry")}
-                            </Button>
-                            {row.plugin.record.installMode === "managed-copy" &&
-                            row.plugin.record.previousRevision !== null ? (
-                              <Button
-                                disabled={rollbackMutation.isPending}
-                                onClick={() => {
-                                  rollbackMutation.mutate(
-                                    row.plugin.record.installId
-                                  );
-                                }}
-                                size="sm"
-                                type="button"
-                                variant="outline"
-                              >
-                                <RotateCcwIcon
-                                  aria-hidden
-                                  className="size-3.5"
-                                />
-                                {t("capabilities.plugins.actions.rollback")}
-                              </Button>
-                            ) : null}
-                          </>
-                        ) : null}
-
-                        <label className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-xs">
-                          <span className="text-muted-foreground">
-                            {t("capabilities.mcp.exposure.toggleDirect")}
-                          </span>
-                          <Switch
-                            aria-label={t(
-                              "capabilities.mcp.exposure.toggleDirectLabel",
-                              { name: row.runtimeName }
-                            )}
-                            checked={isDirect}
-                            disabled={toggleDirectExposureMutation.isPending}
-                            onCheckedChange={(direct) => {
-                              toggleDirectExposureMutation.mutate({
-                                serverId: row.serverId,
-                                direct,
-                              });
-                            }}
-                          />
-                        </label>
-
-                        {row.origin === "plugin" ? (
-                          <Button
-                            onClick={() => {
-                              void navigate({
-                                params: {
-                                  installId: row.plugin.record.installId,
-                                },
-                                search: { tab: "components" },
-                                to: "/capabilities/plugins/$installId",
-                              });
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="outline"
-                          >
-                            <ExternalLinkIcon
-                              aria-hidden
-                              className="size-3.5"
-                            />
-                            {t("capabilities.mcp.openPlugin")}
-                          </Button>
-                        ) : (
-                          <>
-                            <Button
-                              onClick={() => {
-                                setRenameTarget({
-                                  installId: row.plugin.record.installId,
-                                  currentName: row.runtimeName,
-                                });
-                                setRenameDraft(row.runtimeName);
-                              }}
-                              size="sm"
-                              type="button"
-                              variant="ghost"
-                            >
-                              <PencilIcon aria-hidden className="size-3.5" />
-                              {t("capabilities.mcp.renameRuntimeName")}
-                            </Button>
-                            {row.plugin.record.installMode ===
-                            "managed-copy" ? (
-                              <Button
-                                onClick={() => {
-                                  setUpgradeTarget(row.plugin);
-                                }}
-                                size="sm"
-                                type="button"
-                                variant="outline"
-                              >
-                                <ArrowUpRightIcon
-                                  aria-hidden
-                                  className="size-3.5"
-                                />
-                                {t("capabilities.plugins.actions.upgrade")}
-                              </Button>
-                            ) : null}
-                            <Button
-                              onClick={() => {
-                                void navigate({
-                                  params: {
-                                    installId: row.plugin.record.installId,
-                                  },
-                                  search: { tab: "config" },
-                                  to: "/capabilities/plugins/$installId",
-                                });
-                              }}
-                              size="sm"
-                              type="button"
-                              variant="ghost"
-                            >
-                              <Settings2Icon aria-hidden className="size-3.5" />
-                              {t("capabilities.plugins.actions.configure")}
-                            </Button>
-                            <Button
-                              aria-label={`${t("capabilities.plugins.actions.uninstall")} ${row.runtimeName}`}
-                              onClick={() => {
-                                setUninstallTarget(row.plugin);
-                              }}
-                              size="icon-sm"
-                              type="button"
-                              variant="ghost"
-                            >
-                              <Trash2Icon className="size-3.5" />
-                            </Button>
-                            <BotAssignmentPopover
-                              bots={bots}
-                              busyBotIds={busyPluginBotIds}
-                              isAllMode={(bot) => bot.plugins?.mode === "all"}
-                              isUsing={(bot) =>
-                                isBotUsingPlugin(
-                                  bot.plugins,
-                                  row.plugin.record.installId,
-                                  row.plugin.record.defaultForAllBots,
-                                  row.plugin.record.installedBy
-                                )
-                              }
-                              label={`${t("capabilities.bots.assignTitle")} ${row.runtimeName}`}
-                              onToggle={(bot, checked) => {
-                                void togglePluginBot(
-                                  row.plugin.record.installId,
-                                  bot,
-                                  checked
-                                );
-                              }}
-                            />
-                            <Switch
-                              aria-label={t(
-                                "capabilities.plugins.enableLabel",
-                                {
-                                  name: row.runtimeName,
-                                }
-                              )}
-                              checked={row.plugin.record.enabled}
-                              disabled={togglePluginMutation.isPending}
-                              onCheckedChange={(enabled) => {
-                                togglePluginMutation.mutate({
-                                  installId: row.plugin.record.installId,
-                                  enabled,
-                                });
-                              }}
-                            />
-                          </>
-                        )}
-                      </SettingItemActions>
-                    </SettingItem>
-                  </Fragment>
-                );
-              })
-            )}
-          </SettingGroup>
-        </div>
-      ) : null}
+      {isLoading ? (
+        <SettingGroup>
+          <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
+            {t("capabilities.loading")}
+          </div>
+        </SettingGroup>
+      ) : visibleItems.length === 0 ? (
+        <SettingGroup>
+          <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
+            {totalItemCount === 0
+              ? t("settings.mcp.empty")
+              : t("capabilities.noMatches")}
+          </div>
+        </SettingGroup>
+      ) : layout === "cards" ? (
+        <McpOverviewCards items={visibleItems} />
+      ) : (
+        <McpOverviewList items={visibleItems} />
+      )}
 
       <Dialog
         onOpenChange={(open) => {
@@ -789,6 +973,40 @@ export function CapabilitiesMcpSection() {
         }}
         open={uninstallTarget !== null}
         plugin={uninstallTarget}
+      />
+
+      {hostDialog ? (
+        <McpServerDialog
+          editingServer={hostDialog.mode === "edit" ? hostDialog.server : null}
+          key={hostDialog.mode === "edit" ? hostDialog.server.id : "create"}
+          onOpenChange={(open) => {
+            if (!open) {
+              setHostDialog(null);
+            }
+          }}
+          onSaveServers={async (next) => {
+            await saveMutation.mutateAsync(next);
+          }}
+          onTestServer={async (server) => await client.mcp.test(server)}
+          open
+          servers={servers}
+        />
+      ) : null}
+
+      <McpServerDeleteDialog
+        isSaving={saveMutation.isPending}
+        onConfirm={() => {
+          if (deleteHostTarget !== null) {
+            void removeHost(deleteHostTarget.id);
+          }
+        }}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteHostTarget(null);
+          }
+        }}
+        open={deleteHostTarget !== null}
+        serverName={deleteHostTarget?.name}
       />
     </div>
   );

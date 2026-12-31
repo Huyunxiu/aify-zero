@@ -12,6 +12,7 @@ import {
   NavBottomContent,
   SidebarUpdateItem,
 } from "../src/blocks/sidebar/nav-bottom";
+import type { SidebarSection } from "../src/blocks/sidebar/nav-bottom";
 import { SidebarProvider } from "../src/components/sidebar";
 import type { UseDesktopUpdateResult } from "../src/hooks/use-desktop-update";
 import "../src/i18n";
@@ -153,31 +154,52 @@ describe("update views with an explicit updater", () => {
     await view.unmount();
   });
 
-  test("NavBottomContent keeps the Settings row below the update entry", async () => {
+  test("NavBottomContent keeps the Settings action below the update entry", async () => {
     const updater = makeUpdater(
       makeSnapshot({ state: "available", version: "0.0.2-beta.1" })
     );
     const onOpenSettings = vi.fn<() => void>();
+    const onSectionChange = vi.fn<(section: SidebarSection) => void>();
 
     const view = await mount(
       <SidebarProvider>
         <NavBottomContent
+          activeSection="bots"
           onOpenSettings={onOpenSettings}
-          settingsActive
+          onSectionChange={onSectionChange}
           updater={updater}
         />
       </SidebarProvider>
     );
     const buttons = [...view.container.querySelectorAll("button")];
 
-    expect(buttons.map((button) => button.textContent?.trim())).toStrictEqual([
+    expect(
+      buttons.map(
+        (button) =>
+          button.getAttribute("aria-label") ?? button.textContent?.trim()
+      )
+    ).toStrictEqual([
       "Update to 0.0.2-beta.1",
+      "Bot",
+      "Projects",
+      "Automations",
       "Settings",
     ]);
-    expect(buttons[1]?.dataset.active).toBe("");
+
+    const projects = buttons.find(
+      (button) => button.getAttribute("aria-label") === "Projects"
+    );
+    const settings = buttons.find(
+      (button) => button.getAttribute("aria-label") === "Settings"
+    );
 
     await flushAct(() => {
-      buttons[1]?.click();
+      projects?.click();
+    });
+    expect(onSectionChange).toHaveBeenCalledWith("projects");
+
+    await flushAct(() => {
+      settings?.click();
     });
     expect(onOpenSettings).toHaveBeenCalledOnce();
 

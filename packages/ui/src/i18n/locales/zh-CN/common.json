@@ -1330,7 +1330,11 @@
       "renameTitle": "修改运行时名称",
       "renamePlaceholder": "例如 mcp-github",
       "renameSave": "保存名称",
-      "retry": "重试"
+      "retry": "重试",
+      "views": {
+        "cards": "卡片",
+        "list": "列表"
+      }
     },
     "plugins": {
       "search": "搜索插件",
