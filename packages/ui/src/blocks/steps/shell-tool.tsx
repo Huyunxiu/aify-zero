@@ -1,8 +1,8 @@
-import { SquareTerminalIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -88,7 +88,7 @@ export const ShellToolStep = defineStepView<"tool-bash" | "tool-powershell">(
           </StepFrame>
         }
         duration={duration}
-        icon={<SquareTerminalIcon />}
+        icon={<StepIcon name="shell" />}
         label={label}
         onRespond={onRespond}
         status={status}

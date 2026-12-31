@@ -1,9 +1,9 @@
-import { Trash2Icon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -43,7 +43,7 @@ export const DeleteFileStep = defineStepView<"tool-delete-file">(
         </StepFrame>
       }
       duration={duration}
-      icon={<Trash2Icon />}
+      icon={<StepIcon name="delete" />}
       label={<StepLabel action={ACTION} detail={part.input?.path} />}
       onRespond={onRespond}
       status={status}

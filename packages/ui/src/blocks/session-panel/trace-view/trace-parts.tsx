@@ -38,7 +38,6 @@ import {
 } from "@workspace/ui/components/segmented-control";
 import {
   ActivityIcon,
-  BotIcon,
   ChevronRightIcon,
   ClockIcon,
   GaugeIcon,
@@ -48,15 +47,13 @@ import {
   SearchIcon,
   ShieldQuestionIcon,
   SparklesIcon,
-  SquareTerminalIcon,
-  TextIcon,
-  TriangleAlertIcon,
-  WrenchIcon,
 } from "@workspace/ui/icons";
 import { cn } from "@workspace/ui/lib/utils";
 import type * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { ModelLogo } from "../../model-logo";
+import { StepIcon, stepIconForTool } from "../../steps/step-icon";
 import {
   formatBytes,
   formatClock,
@@ -82,12 +79,14 @@ const TONE_FILL: Record<TraceSummarySegment["tone"], string> = {
 
 export type TraceScope = "self" | "total";
 
-export function KindIcon({
+function SemanticKindIcon({
   className,
   kind,
+  toolName,
 }: {
   readonly className?: string;
   readonly kind: string;
+  readonly toolName?: string;
 }): React.ReactElement {
   const shared = { "aria-hidden": true as const, className };
   switch (kind) {
@@ -99,13 +98,16 @@ export function KindIcon({
       return <SparklesIcon {...shared} />;
     }
     case "llm.retry": {
-      return <TriangleAlertIcon {...shared} />;
+      return <StepIcon className={className} name="retry" />;
     }
-    case "tool": {
-      return <WrenchIcon {...shared} />;
-    }
+    case "tool":
     case "tool.exec": {
-      return <SquareTerminalIcon {...shared} />;
+      return (
+        <StepIcon
+          className={className}
+          name={stepIconForTool(toolName ?? "")}
+        />
+      );
     }
     case "hook.pre":
     case "hook.post": {
@@ -118,19 +120,23 @@ export function KindIcon({
       return <ClockIcon {...shared} />;
     }
     case "activity.subagent": {
-      return <BotIcon {...shared} />;
+      return <StepIcon className={className} name="subagent" />;
     }
-    case "activity.job":
+    case "activity.job": {
+      return <StepIcon className={className} name="jobs" />;
+    }
     case "activity.timer": {
       return <LoaderCircleIcon {...shared} />;
     }
     case "sidecar.title": {
-      return <TextIcon {...shared} />;
+      return <StepIcon className={className} name="note" />;
     }
     case "sidecar.run_progress": {
       return <GaugeIcon {...shared} />;
     }
-    case "sidecar.compaction":
+    case "sidecar.compaction": {
+      return <StepIcon className={className} name="compact" />;
+    }
     case "sidecar.dreaming": {
       return <LayersIcon {...shared} />;
     }
@@ -138,6 +144,50 @@ export function KindIcon({
       return <ActivityIcon {...shared} />;
     }
   }
+}
+
+function isModelCallKind(kind: string): boolean {
+  return kind === "llm" || kind === "llm.retry";
+}
+
+function isModelBadgeKind(kind: string): boolean {
+  return kind === "approval.judge" || kind.startsWith("sidecar.");
+}
+
+export function KindIcon({
+  className,
+  kind,
+  modelId,
+  toolName,
+}: {
+  readonly className?: string;
+  readonly kind: string;
+  readonly modelId?: string;
+  readonly toolName?: string;
+}): React.ReactElement {
+  const model = modelId?.trim();
+  if (model !== undefined && model !== "") {
+    if (isModelCallKind(kind)) {
+      return <ModelLogo className="size-4" model={model} />;
+    }
+    if (isModelBadgeKind(kind)) {
+      return (
+        <span className="relative inline-flex size-5 shrink-0 items-center justify-center">
+          <ModelLogo className="size-4" model={model} />
+          <span
+            aria-hidden="true"
+            className="absolute right-0 bottom-0 flex size-2.5 items-center justify-center rounded-full bg-background text-muted-foreground ring-1 ring-border [&_svg]:size-2"
+          >
+            <SemanticKindIcon kind={kind} toolName={toolName} />
+          </span>
+        </span>
+      );
+    }
+  }
+
+  return (
+    <SemanticKindIcon className={className} kind={kind} toolName={toolName} />
+  );
 }
 
 export function TraceScopeSwitch({

@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { FilePenIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import {
@@ -16,6 +15,7 @@ import {
   ToolSection,
 } from "../transcript/tool-panels";
 import { StepFrame } from "./shell";
+import { StepIcon } from "./step-icon";
 
 /**
  * The frame a tool step opens: one raised card that repeats the row's facts,
@@ -174,7 +174,7 @@ export const InDialog: Story = {
         <AgentStepTrigger>
           <AgentStepRow duration="0.8s" status="complete">
             <AgentStepIcon>
-              <FilePenIcon />
+              <StepIcon name="edit" />
             </AgentStepIcon>
             <AgentStepTitle>Edit</AgentStepTitle>
           </AgentStepRow>

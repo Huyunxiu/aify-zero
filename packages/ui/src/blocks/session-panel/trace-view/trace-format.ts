@@ -46,6 +46,38 @@ export function formatAxisTime(ms: number): string {
   return formatDuration(ms);
 }
 
+/** Round tick offsets that cover an axis with at most `maxTicks` ticks. */
+export function buildAxisTicks(
+  durationMs: number,
+  maxTicks: number
+): readonly number[] {
+  if (!(durationMs > 0) || maxTicks < 1) {
+    return [0];
+  }
+
+  const rough = durationMs / (maxTicks + 1);
+  const power = 10 ** Math.floor(Math.log10(rough));
+  let step = 10 * power;
+  for (const factor of [1, 2, 5, 10]) {
+    if (factor * power >= rough) {
+      step = factor * power;
+      break;
+    }
+  }
+
+  const digits = Math.max(0, -Math.floor(Math.log10(step)));
+  const ticks: number[] = [];
+  for (
+    let tick = 0;
+    ticks.length < maxTicks && tick <= durationMs + step * 1e-9;
+    tick += step
+  ) {
+    ticks.push(Number(tick.toFixed(digits)));
+  }
+
+  return ticks;
+}
+
 /** Format an epoch timestamp as local wall clock `HH:MM:SS.mmm`. */
 export function formatClock(epochMs: number): string {
   const date = new Date(epochMs);

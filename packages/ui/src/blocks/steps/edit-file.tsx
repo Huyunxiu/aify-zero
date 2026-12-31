@@ -1,9 +1,9 @@
-import { FilePenIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels, RenderedSection } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -124,7 +124,7 @@ export const EditFileStep = defineStepView<"tool-edit-file">(
         </StepFrame>
       }
       duration={duration}
-      icon={<FilePenIcon />}
+      icon={<StepIcon name="edit" />}
       label={<StepLabel action={ACTION} detail={part.input?.path} />}
       onRespond={onRespond}
       status={status}

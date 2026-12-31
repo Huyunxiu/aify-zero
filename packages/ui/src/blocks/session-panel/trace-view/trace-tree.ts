@@ -1,6 +1,8 @@
 import type { WaterfallData } from "@ui-sdk/react/waterfall";
 import type { TraceSpanRecord } from "@workspace/agent-client";
 
+import { i18n } from "../../../i18n";
+
 export type TraceSpanCategory =
   | "model"
   | "tool"
@@ -53,6 +55,240 @@ export type FlatSpanNode = {
   readonly depth: number;
 };
 
+/** One idle interval that the timeline displays shorter than it happened. */
+export type TraceCompressedIdle = {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly displayStartMs: number;
+  readonly displayDurationMs: number;
+};
+
+/** How real offsets map to the compressed Waterfall axis. */
+export type TraceTimeScale = {
+  /** Width of the displayed axis after long idle gaps are compressed. */
+  readonly displayDurationMs: number;
+  /** Wait spans whose bars no longer represent real time. */
+  readonly compressedWaitIds: ReadonlySet<string>;
+  /** Long idle gaps that the display shortened. */
+  readonly compressedIdle: readonly TraceCompressedIdle[];
+  /** Map a real offset from the trace start to the displayed axis. */
+  readonly toDisplayMs: (offsetMs: number) => number;
+};
+
+const NO_COMPRESSED_WAITS: ReadonlySet<string> = new Set();
+const MIN_COMPRESSIBLE_IDLE_MS = 1000;
+
+type TimeInterval = {
+  readonly startMs: number;
+  readonly endMs: number;
+};
+
+type CompressedInterval = TimeInterval & {
+  readonly displayDurationMs: number;
+};
+
+function mergeIntervals(
+  intervals: readonly TimeInterval[]
+): readonly TimeInterval[] {
+  const sorted = intervals
+    .filter((interval) => interval.endMs > interval.startMs)
+    .toSorted((left, right) => left.startMs - right.startMs);
+  const merged: TimeInterval[] = [];
+
+  for (const interval of sorted) {
+    const last = merged.at(-1);
+    if (last === undefined || interval.startMs > last.endMs) {
+      merged.push(interval);
+    } else if (interval.endMs > last.endMs) {
+      merged[merged.length - 1] = {
+        endMs: interval.endMs,
+        startMs: last.startMs,
+      };
+    }
+  }
+
+  return merged;
+}
+
+function isWaitSpanKind(kind: string): boolean {
+  return kind === "approval.wait" || kind === "activity.timer";
+}
+
+function isStructureSpanKind(kind: string): boolean {
+  return kind === "run" || kind === "turn";
+}
+
+function identityTimeScale(displayDurationMs: number): TraceTimeScale {
+  return {
+    compressedIdle: [],
+    compressedWaitIds: NO_COMPRESSED_WAITS,
+    displayDurationMs,
+    toDisplayMs: (offsetMs) => offsetMs,
+  };
+}
+
+/**
+ * Compress long idle gaps.
+ *
+ * An idle gap is a time with no work outside its containers. A wait span, such
+ * as an approval wait or a timer, is one such gap. The space between two turns
+ * is another. A short gap keeps its real width. A long gap keeps a visible
+ * share, but gives the rest of its width to the active spans. The real duration
+ * stays in every label.
+ * @param spans - all spans in the trace.
+ * @param baseStartedAt - the earliest span start.
+ * @param axisDurationMs - the real duration of the trace.
+ * @returns the display scale, the bars it changed, and the gaps it shortened.
+ */
+export function buildTraceTimeScale(
+  spans: readonly TraceSpanRecord[],
+  baseStartedAt: number,
+  axisDurationMs: number
+): TraceTimeScale {
+  if (spans.length === 0 || axisDurationMs <= 0) {
+    return identityTimeScale(axisDurationMs);
+  }
+
+  const waits = spans.filter(
+    (span) => isWaitSpanKind(span.kind) && span.endedAt > span.startedAt
+  );
+  const childrenByParent = new Map<string, TimeInterval[]>();
+  for (const span of spans) {
+    if (span.parentSpanId === null) {
+      continue;
+    }
+    const startMs = span.startedAt - baseStartedAt;
+    const endMs = span.endedAt - baseStartedAt;
+    if (endMs <= startMs) {
+      continue;
+    }
+    const children = childrenByParent.get(span.parentSpanId) ?? [];
+    children.push({ endMs, startMs });
+    childrenByParent.set(span.parentSpanId, children);
+  }
+
+  const active: TimeInterval[] = [];
+  for (const span of spans) {
+    if (isWaitSpanKind(span.kind) || isStructureSpanKind(span.kind)) {
+      continue;
+    }
+    const startMs = span.startedAt - baseStartedAt;
+    const endMs = span.endedAt - baseStartedAt;
+    if (endMs <= startMs) {
+      continue;
+    }
+    const children = mergeIntervals(
+      (childrenByParent.get(span.spanId) ?? []).flatMap((child) => {
+        const childStartMs = Math.max(startMs, child.startMs);
+        const childEndMs = Math.min(endMs, child.endMs);
+        return childEndMs > childStartMs
+          ? [{ endMs: childEndMs, startMs: childStartMs }]
+          : [];
+      })
+    );
+    let cursorMs = startMs;
+    for (const child of children) {
+      if (child.startMs > cursorMs) {
+        active.push({ endMs: child.startMs, startMs: cursorMs });
+      }
+      if (child.endMs > cursorMs) {
+        cursorMs = child.endMs;
+      }
+    }
+    if (cursorMs < endMs) {
+      active.push({ endMs, startMs: cursorMs });
+    }
+  }
+
+  const activeIntervals = mergeIntervals(active);
+  const idle: TimeInterval[] = [];
+  let cursorMs = 0;
+  for (const interval of activeIntervals) {
+    if (interval.startMs > cursorMs) {
+      idle.push({ endMs: interval.startMs, startMs: cursorMs });
+    }
+    if (interval.endMs > cursorMs) {
+      cursorMs = interval.endMs;
+    }
+  }
+  if (cursorMs < axisDurationMs) {
+    idle.push({ endMs: axisDurationMs, startMs: cursorMs });
+  }
+
+  const compressibleIdle = idle.filter(
+    (interval) => interval.endMs - interval.startMs >= MIN_COMPRESSIBLE_IDLE_MS
+  );
+  const totalIdleMs = compressibleIdle.reduce(
+    (total, interval) => total + interval.endMs - interval.startMs,
+    0
+  );
+  const baseMs = Math.max(0, axisDurationMs - totalIdleMs);
+  // Keep all compressed idle within 20 percent of the displayed axis.
+  const idleBudgetMs = baseMs / 4;
+  if (
+    compressibleIdle.length === 0 ||
+    baseMs === 0 ||
+    totalIdleMs <= idleBudgetMs
+  ) {
+    return identityTimeScale(axisDurationMs);
+  }
+
+  const scale = idleBudgetMs / totalIdleMs;
+  const compressed: readonly CompressedInterval[] = compressibleIdle.map(
+    (interval) => ({
+      ...interval,
+      displayDurationMs: Math.max(
+        1,
+        (interval.endMs - interval.startMs) * scale
+      ),
+    })
+  );
+
+  const toDisplayMs = (offsetMs: number): number => {
+    let displayMs = offsetMs;
+    for (const interval of compressed) {
+      if (offsetMs <= interval.startMs) {
+        break;
+      }
+      if (offsetMs < interval.endMs) {
+        const elapsedMs = offsetMs - interval.startMs;
+        displayMs -=
+          elapsedMs -
+          elapsedMs *
+            (interval.displayDurationMs / (interval.endMs - interval.startMs));
+        break;
+      }
+      displayMs -=
+        interval.endMs - interval.startMs - interval.displayDurationMs;
+    }
+
+    return displayMs;
+  };
+
+  const compressedWaitIds = new Set<string>();
+  for (const wait of waits) {
+    const actualMs = wait.endedAt - wait.startedAt;
+    const displayedMs =
+      toDisplayMs(wait.endedAt - baseStartedAt) -
+      toDisplayMs(wait.startedAt - baseStartedAt);
+    if (displayedMs < actualMs - 1e-6) {
+      compressedWaitIds.add(wait.spanId);
+    }
+  }
+
+  return {
+    compressedIdle: compressed.map((interval) => ({
+      displayDurationMs: interval.displayDurationMs,
+      displayStartMs: toDisplayMs(interval.startMs),
+      endMs: interval.endMs,
+      startMs: interval.startMs,
+    })),
+    compressedWaitIds,
+    displayDurationMs: toDisplayMs(axisDurationMs),
+    toDisplayMs,
+  };
+}
+
 /** Whether a span ended in an error or denial state. */
 export function isErrorSpan(span: TraceSpanRecord): boolean {
   return span.status === "error" || span.status === "denied";
@@ -93,6 +329,12 @@ export function spanCategory(span: TraceSpanRecord): TraceSpanCategory {
 
 /** Concise row label for one span. */
 export function spanLabel(span: TraceSpanRecord, retryLabel = "retry"): string {
+  if (span.kind === "run") {
+    return i18n.t("trace.kinds.run");
+  }
+  if (span.kind === "turn") {
+    return i18n.t("trace.kinds.turn");
+  }
   if (span.kind === "llm.retry") {
     return span.errorCode === undefined
       ? retryLabel
@@ -300,6 +542,7 @@ function matchesQuery(span: TraceSpanRecord, query: string): boolean {
 
   return [
     spanLabel(span),
+    span.name,
     span.kind,
     span.summary ?? "",
     span.errorText ?? "",
@@ -421,15 +664,20 @@ export function querySpanForest(
 /** Convert a span forest into `@ui-sdk/react/waterfall` items. */
 export function toWaterfallData(
   nodes: readonly TraceSpanNode[],
-  retryLabel = "retry"
+  retryLabel = "retry",
+  toDisplayMs: (offsetMs: number) => number = (offsetMs) => offsetMs
 ): WaterfallData {
   return nodes.map((node) => {
-    const children = toWaterfallData(node.children, retryLabel);
+    const children = toWaterfallData(node.children, retryLabel, toDisplayMs);
+    const start = toDisplayMs(node.startOffsetMs);
+    const end = toDisplayMs(
+      node.startOffsetMs + Math.max(0, node.span.endedAt - node.span.startedAt)
+    );
     return {
       value: node.id,
       label: spanLabel(node.span, retryLabel),
-      start: node.startOffsetMs,
-      duration: Math.max(1, node.span.durationMs),
+      start,
+      duration: Math.max(1, end - start),
       ...(children.length > 0 ? { children } : {}),
     };
   });

@@ -1,10 +1,10 @@
-import { SparklesIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { summarizeFileRead } from "./read-file";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -44,7 +44,7 @@ export const LoadSkillStep = defineStepView<"tool-load-skill">(
         </StepFrame>
       }
       duration={duration}
-      icon={<SparklesIcon />}
+      icon={<StepIcon name="skill" />}
       label={<StepLabel action={ACTION} detail={part.input?.skill} />}
       onRespond={onRespond}
       status={status}

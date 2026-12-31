@@ -1,9 +1,9 @@
-import { LayersIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../i18n";
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { finishedOutput, pendingSummary } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -42,7 +42,7 @@ export const PresentDeliverableStep =
             </StepFrame>
           }
           duration={duration}
-          icon={<LayersIcon />}
+          icon={<StepIcon name="deliverable" />}
           label={<StepLabel action={t("outputs.stepAction")} detail={detail} />}
           onRespond={onRespond}
           status={status}

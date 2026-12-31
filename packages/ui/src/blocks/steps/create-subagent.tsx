@@ -2,7 +2,7 @@ import type {
   SessionStatus as ChildSessionStatus,
   SubagentDelegateBot,
 } from "@workspace/agent-client";
-import { ArrowUpRightIcon, BotIcon } from "@workspace/ui/icons";
+import { ArrowUpRightIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { subagentSessionIdOf } from "../../lib/session/subagent-call";
@@ -21,6 +21,7 @@ import type { AgentStepStatus } from "../transcript/chain-of-turn";
 import { ToolPanels } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -157,7 +158,7 @@ export const CreateSubagentStep = defineStepView<"tool-create-subagent">(
         >
           <AgentStepRow duration={duration} status={resolvedStatus}>
             <AgentStepIcon>
-              <BotIcon />
+              <StepIcon name="subagent" />
             </AgentStepIcon>
             <AgentStepTitle>{label}</AgentStepTitle>
             {summary && <AgentStepDescription>{summary}</AgentStepDescription>}
@@ -185,7 +186,7 @@ export const CreateSubagentStep = defineStepView<"tool-create-subagent">(
           </StepFrame>
         }
         duration={duration}
-        icon={<BotIcon />}
+        icon={<StepIcon name="subagent" />}
         label={label}
         onRespond={onRespond}
         status={status}

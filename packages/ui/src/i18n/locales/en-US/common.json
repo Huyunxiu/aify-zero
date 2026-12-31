@@ -1755,7 +1755,8 @@
       "spanColumn": "Span",
       "durationColumn": "Duration",
       "timeline": "Timeline",
-      "barLabel": "{{label}}, starts at {{start}}, lasts {{duration}}"
+      "barLabel": "{{label}}, starts at {{start}}, lasts {{duration}}",
+      "compressedWait": "Long wait shown shorter for readability"
     },
     "empty": {
       "noSpans": "No trace spans recorded for this session yet.",

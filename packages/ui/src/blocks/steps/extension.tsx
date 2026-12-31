@@ -1,8 +1,8 @@
-import { PuzzleIcon } from "@workspace/ui/icons";
 import type { ComponentType } from "react";
 
 import { RenderedSection } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import type { StepViewProps } from "./types";
 import { defineStepView } from "./view";
 
@@ -84,7 +84,7 @@ export const ExtensionFallbackStep = ({
         </StepFrame>
       }
       duration={duration}
-      icon={<PuzzleIcon />}
+      icon={<StepIcon name="extension" />}
       label={<StepLabel action={title} />}
       status={status}
       summary={text}

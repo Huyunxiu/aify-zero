@@ -1,9 +1,9 @@
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
-import { BookOpenIcon } from "@workspace/ui/icons";
 
 import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { pendingSummary } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -100,7 +100,7 @@ export const MemoryStep = defineStepView<MemoryToolPartName>(
           </StepFrame>
         }
         duration={duration}
-        icon={<BookOpenIcon />}
+        icon={<StepIcon name="memory" />}
         label={<StepLabel action={action} detail={detail} />}
         onRespond={onRespond}
         status={status}

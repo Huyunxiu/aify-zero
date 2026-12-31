@@ -1,6 +1,6 @@
 /* Waterfall rows use a two-column grid: the span header and the shared time axis. */
 .trace-waterfall {
-  --trace-waterfall-columns: minmax(0, 1.65fr) minmax(88px, 1fr);
+  --trace-waterfall-columns: minmax(0, 1fr) minmax(88px, 1fr);
 }
 
 .trace-waterfall [data-slot="waterfall-header-row"],
@@ -131,13 +131,39 @@
   content: "";
   position: absolute;
   top: 50%;
+  z-index: 1;
   inset-inline-start: var(--waterfall-start);
   width: max(var(--waterfall-size), 2px);
-  height: 8px;
+  height: 10px;
   transform: translateY(-50%);
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--trace-category-color, var(--aify-text-muted));
   opacity: 0.88;
+}
+
+.trace-waterfall .trace-gap-band {
+  position: absolute;
+  inset-block: -5px;
+  z-index: 0;
+  border-inline: 1px dashed var(--aify-border-strong);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--aify-border-strong) 0 1px,
+    transparent 1px 7px
+  );
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.trace-waterfall
+  [data-slot="waterfall-row"][data-compressed]
+  [data-slot="waterfall-bar"]::before {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--trace-category-color, var(--aify-text-muted)) 0 3px,
+    transparent 3px 7px
+  );
 }
 
 .trace-waterfall [data-slot="waterfall-bar"]:focus-visible {

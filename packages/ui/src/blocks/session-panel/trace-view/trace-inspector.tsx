@@ -180,7 +180,12 @@ function InspectorHeader({
   return (
     <header className="flex shrink-0 items-start gap-2.5 px-3 pt-3 pb-2.5">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-2xs">
-        <KindIcon className="size-4" kind={span.kind} />
+        <KindIcon
+          className="size-4"
+          kind={span.kind}
+          modelId={span.modelId}
+          toolName={span.name}
+        />
       </span>
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="flex min-w-0 items-center gap-2">

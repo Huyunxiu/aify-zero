@@ -1,4 +1,3 @@
-import { ListChecksIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import {
@@ -7,6 +6,7 @@ import {
 } from "../approval/questionnaire";
 import { ToolPartError } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { finishedOutput } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -64,7 +64,7 @@ export const QuestionnaireStep = defineStepView<"tool-questionnaire">(
           </StepFrame>
         }
         duration={duration}
-        icon={<ListChecksIcon />}
+        icon={<StepIcon name="questionnaire" />}
         label={
           <StepLabel
             action={ACTION}
