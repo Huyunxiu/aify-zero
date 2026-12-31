@@ -129,7 +129,9 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
 
     const settingsButton = page.getByRole("button", { name: "Settings" });
     await settingsButton.hover();
-    await expect(settingsButton.getByText("Ctrl+Alt+,")).toHaveCount(0);
+    await expect(page.getByRole("tooltip").getByText("Ctrl+Alt+,")).toHaveCount(
+      0
+    );
 
     const afterClear = page.url();
     await page.keyboard.press("Control+Alt+,");
