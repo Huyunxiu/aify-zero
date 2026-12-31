@@ -13,6 +13,7 @@ import { expect, test } from "@playwright/test";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The composer takes its accessible name from its own placeholder. */
 const COMPOSER_NAME = "What would you like to know?";
@@ -42,8 +43,10 @@ test("a Bot's uploaded avatar reaches every face of that Bot", async ({
   try {
     stack = await startStack({ scenario: "slow-answer" });
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page
@@ -65,6 +68,7 @@ test("a Bot's uploaded avatar reaches every face of that Bot", async ({
     await expect(page.getByText(ANSWER).first()).toBeVisible();
 
     // Open the Bot's settings through its own row menu, found without the name.
+    await openSidebarSection(page, "Bots");
     const botRow = page
       .getByRole("button", { name: "Bot actions" })
       .first()

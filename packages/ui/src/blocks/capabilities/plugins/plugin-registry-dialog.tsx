@@ -73,6 +73,8 @@ function parseAuthHeaderLines(raw: string): Record<string, string> | undefined {
 export type PluginRegistryDialogProps = {
   readonly open: boolean;
   readonly installedCanonicalIds: ReadonlySet<string>;
+  /** The item kind that the Store shows first. */
+  readonly initialKind?: "all" | RegistryItemKind;
   readonly onOpenChange: (open: boolean) => void;
   readonly onRequestInstall: (input: {
     readonly item: RegistryItemRef;
@@ -85,6 +87,7 @@ export type PluginRegistryDialogProps = {
 export function PluginRegistryDialog({
   open,
   installedCanonicalIds,
+  initialKind = "all",
   onOpenChange,
   onRequestInstall,
 }: PluginRegistryDialogProps) {
@@ -92,7 +95,9 @@ export function PluginRegistryDialog({
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"browse" | "sources">("browse");
   const [searchText, setSearchText] = useState("");
-  const [kindFilter, setKindFilter] = useState<"all" | RegistryItemKind>("all");
+  const [kindFilter, setKindFilter] = useState<"all" | RegistryItemKind>(
+    initialKind
+  );
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [selectedDistributions, setSelectedDistributions] = useState<
     Record<string, string>

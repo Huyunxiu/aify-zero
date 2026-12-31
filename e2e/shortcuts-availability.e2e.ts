@@ -32,7 +32,9 @@ test("A browser gives the new defaults to the page", async ({ page }) => {
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const newSessionButton = page.getByRole("button", {
       name: "New Session",
@@ -49,15 +51,15 @@ test("A browser gives the new defaults to the page", async ({ page }) => {
     });
     await expect(composer).toBeFocused();
 
-    // The Settings default also acts, and Settings shows both defaults.
+    // The Settings tooltip carries the current binding.
     const settingsButton = page.getByRole("button", { name: "Settings" });
-    await expect(settingsButton).not.toHaveAttribute("data-active", "");
     await settingsButton.hover();
-    await expect(settingsButton.getByText(MOD_ALT_COMMA)).toBeVisible();
+    await expect(
+      page.getByRole("tooltip").getByText(MOD_ALT_COMMA)
+    ).toBeVisible();
 
     await page.keyboard.press(`${MOD}+Alt+,`);
     await expect(page).toHaveURL(/\/settings\/general$/u);
-    await expect(settingsButton).toHaveAttribute("data-active", "");
 
     const settings = page.locator('[data-slot="dialog-content"]');
     await settings.getByRole("button", { name: "Shortcuts" }).click();
@@ -102,7 +104,9 @@ test("A browser hides a saved binding that it keeps", async ({ page }) => {
     expect(saved.status).toBe(200);
 
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     // The browser-owned saved binding shows no keys and adds no listener.
     const newSessionButton = page.getByRole("button", {
@@ -120,7 +124,7 @@ test("A browser hides a saved binding that it keeps", async ({ page }) => {
     // The saved binding that the browser gives to the page still acts.
     const settingsButton = page.getByRole("button", { name: "Settings" });
     await settingsButton.hover();
-    await expect(settingsButton.getByText(ALT_K)).toBeVisible();
+    await expect(page.getByRole("tooltip").getByText(ALT_K)).toBeVisible();
 
     await page.keyboard.press("Alt+k");
     await expect(page).toHaveURL(/\/settings\/general$/u);

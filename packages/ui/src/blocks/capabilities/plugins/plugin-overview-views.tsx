@@ -66,11 +66,11 @@ export function PluginCards({
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {items.map((item) => (
         <li className="min-w-0" key={item.plugin.record.installId}>
-          <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm">
+          <article className="relative flex h-full flex-col rounded-xl border border-border bg-card p-3 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm">
             <h2 className="min-w-0 break-words">
               <button
                 className={cn(
-                  "text-left font-medium text-sm hover:underline focus-visible:outline-1 focus-visible:outline-primary",
+                  "cursor-pointer text-left font-medium text-sm after:absolute after:inset-0 after:z-10 after:content-[''] focus-visible:outline-1 focus-visible:outline-primary",
                   item.plugin.record.enabled
                     ? "text-foreground"
                     : "text-muted-foreground"
@@ -87,7 +87,7 @@ export function PluginCards({
             <p className="mt-2 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
               {item.summary}
             </p>
-            <div className="mt-auto flex flex-wrap items-end gap-2 pt-4">
+            <div className="relative z-20 mt-auto flex flex-wrap items-center gap-2 pt-4">
               {renderBotAssignment(item)}
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
                 {renderActions(item)}

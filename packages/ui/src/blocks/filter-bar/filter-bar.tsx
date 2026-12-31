@@ -208,7 +208,7 @@ function FilterMenuContent({
           <CommandInput
             ref={searchInputRef}
             aria-label={t("filter.searchAria")}
-            className="h-full min-w-0 flex-1 border-0 bg-transparent px-2 text-sm shadow-none outline-none placeholder:text-muted-foreground"
+            className="h-full min-w-0 flex-1 border-0 bg-transparent px-2 text-sm shadow-none outline-none placeholder:text-muted-foreground/60"
             placeholder={t("filter.searchPlaceholder")}
           />
           {shortcut === undefined ? null : (

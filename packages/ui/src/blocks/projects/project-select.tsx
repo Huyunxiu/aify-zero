@@ -1,4 +1,4 @@
-import { FolderIcon } from "@workspace/ui/blocks/folder-icon";
+import { KubaiFolderIcon } from "@workspace/ui/blocks/folder-icon";
 import type { ProjectSummary } from "@workspace/ui/blocks/projects/project-dialog";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -140,7 +140,7 @@ export function ProjectSelect({
           />
         }
       >
-        <FolderIcon open={open} size={16} />
+        <KubaiFolderIcon open={open} size={16} />
         <span className="min-w-0 truncate">{value.name}</span>
       </SelectTransparentTrigger>
       <SelectContent

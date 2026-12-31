@@ -1336,7 +1336,11 @@
       "renameTitle": "Rename runtime server",
       "renamePlaceholder": "e.g. mcp-github",
       "renameSave": "Save name",
-      "retry": "Retry"
+      "retry": "Retry",
+      "views": {
+        "cards": "Card",
+        "list": "List"
+      }
     },
     "plugins": {
       "search": "Search plugins",

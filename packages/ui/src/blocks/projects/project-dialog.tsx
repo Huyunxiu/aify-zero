@@ -47,7 +47,7 @@ import {
   WorkspaceTrustBanner,
   WorkspaceTrustDialog,
 } from "../capabilities/plugins/workspace-trust-dialog";
-import { FolderIcon } from "../folder-icon";
+import { KubaiFolderIcon } from "../folder-icon";
 
 type DirRow = {
   id: string;
@@ -348,7 +348,7 @@ export function ProjectDialog({
       <DialogContent size="medium">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <FolderIcon open={Boolean(project)} size={20} />
+            <KubaiFolderIcon open={Boolean(project)} size={20} />
             {project
               ? t("projects.dialog.editTitle")
               : t("projects.dialog.title")}

@@ -112,7 +112,7 @@ export function AutomationCard({
   return (
     <article
       className={cn(
-        "relative flex h-full flex-col rounded-xl border border-border bg-card p-4 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm",
+        "relative flex h-full flex-col rounded-xl border border-border bg-card p-3 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm",
         onOpen !== undefined && "cursor-pointer"
       )}
     >
@@ -123,7 +123,7 @@ export function AutomationCard({
           ) : (
             <button
               className={cn(
-                "text-left font-medium text-sm after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-1 focus-visible:outline-primary",
+                "text-left font-medium text-sm after:absolute after:inset-0 after:content-[''] focus-visible:outline-1 focus-visible:outline-primary",
                 focused && "text-primary"
               )}
               onClick={onOpen}

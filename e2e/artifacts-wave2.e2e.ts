@@ -16,6 +16,7 @@ import type { Scenario } from "@workspace/agent/testing";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 const COMPOSER_NAME = "What would you like to know?";
 const FILE_VIEWER_FIXTURE = fileURLToPath(
@@ -90,7 +91,9 @@ const OFFLINE_ARTIFACT_CODE = [
 
 async function createProjectAndSession(page: Page, stack: Stack) {
   await page.goto(stack.loginUrl);
+  await openSidebarSection(page, "Projects");
   await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+  await openSidebarSection(page, "Projects");
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByPlaceholder("My project").fill(PROJECT_NAME);
   await page
@@ -677,7 +680,9 @@ test("switches Open with to a fixture ui.fileViewers plugin that reads /__file i
     );
 
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page
@@ -722,7 +727,7 @@ test("switches Open with to a fixture ui.fileViewers plugin that reads /__file i
       exact: true,
     });
     if (!(await project.isVisible())) {
-      await page.getByRole("button", { name: "Projects", exact: true }).click();
+      await openSidebarSection(page, "Projects");
     }
     await project.hover();
     await page

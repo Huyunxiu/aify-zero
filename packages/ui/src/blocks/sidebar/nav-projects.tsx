@@ -32,7 +32,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { client } from "../../lib/transport/orpc";
-import { FolderIcon } from "../folder-icon";
+import { KubaiFolderIcon } from "../folder-icon";
 import { ProjectDialog } from "../projects/project-dialog";
 import type { ProjectSummary } from "../projects/project-dialog";
 import { ProjectSessions } from "../projects/project-sessions";
@@ -63,7 +63,7 @@ function ProjectItem({ project, onEdit }: ProjectItemProps) {
             <SidebarMenuButton className="group/folder-row cursor-pointer pr-14 group-has-data-[sidebar=menu-action]/menu-item:pr-14" />
           }
         >
-          <FolderIcon open={open} size={20} />
+          <KubaiFolderIcon open={open} size={20} />
           <span className="truncate">{project.name}</span>
         </CollapsibleTrigger>
         <Tooltip>

@@ -6,7 +6,7 @@
  * view are answered in one place. The third thing a new view needs is its own
  * branch in `TabContent`, which ends in an exhaustive check.
  */
-import { FolderIcon } from "@workspace/ui/blocks/folder-icon";
+import { KubaiFolderIcon } from "@workspace/ui/blocks/folder-icon";
 import { Badge } from "@workspace/ui/components/badge";
 import {
   ActivityIcon,
@@ -42,7 +42,7 @@ export function resolvePluginTabIcon(icon?: string): ReactNode {
 export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   activity: <ActivityIcon className="size-3.5" />,
   deliverable: <LayersIcon className="size-3.5" />,
-  files: <FolderIcon size={14} />,
+  files: <KubaiFolderIcon size={14} />,
   outputs: <LayersIcon className="size-3.5" />,
   "plugin-view": <PlugIcon className="size-3.5" />,
   review: <FileDiffIcon size={14} />,

@@ -218,6 +218,21 @@ the session row owns the Approval Policy and the Project; the Model and effort s
 choice.
 _Avoid_: Session settings, session defaults, run payload
 
+**Page Header**:
+The top bar of a page in the main pane. It holds the sidebar trigger, the page name or a
+breadcrumb, and optional page actions.
+_Avoid_: Title bar, toolbar, nav bar
+
+**Page Content**:
+The centered content column of a page. It sets the common horizontal inset and the maximum
+width.
+_Avoid_: Page body, content pane
+
+**Page Layout**:
+The full-height column of a page. It holds the Page Header and an optional toolbar, and it
+gives the page one scroll area. A list page places the Page Header inside that scroll area.
+_Avoid_: Page frame, page shell
+
 ## Where a session lives
 
 **Session Host**:

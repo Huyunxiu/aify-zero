@@ -7,6 +7,7 @@ import type { Scenario } from "@workspace/agent/testing";
 
 import { PROJECT_NAME, postRpc, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 const COMPOSER_NAME = "What would you like to know?";
 const FAKE_MODEL = /fake-fast/u;
@@ -25,6 +26,7 @@ test("Run Guard budgets save, reject invalid values, and keep Bot and Automation
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Settings" }).click();
@@ -240,6 +242,7 @@ test("Run Guard stops a budgeted turn and Continue resumes without a new user bu
   try {
     stack = await startStack({ scenario });
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
     const saved = await postRpc(stack, "setting/update", {
       runGuard: {
@@ -251,6 +254,7 @@ test("Run Guard stops a budgeted turn and Continue resumes without a new user bu
     });
     expect(saved.status).toBe(200);
 
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page
@@ -380,6 +384,7 @@ test("a Run Guard stopped built-in Subagent notice is localized on screen", asyn
   try {
     stack = await startStack({ scenario });
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
     const saved = await postRpc(stack, "setting/update", {
       runGuard: {
@@ -391,6 +396,7 @@ test("a Run Guard stopped built-in Subagent notice is localized on screen", asyn
     });
     expect(saved.status).toBe(200);
 
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page

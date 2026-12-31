@@ -10,6 +10,7 @@ import { expect, test } from "@playwright/test";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 const HTML = `<!doctype html><html><head><meta charset="utf-8"/></head><body>
 <div id="status">waiting</div><button id="message">Prefill</button>
@@ -74,6 +75,7 @@ test("canvas page uses the public API, sandbox frame, strict egress CSP and visi
     stack = await startStack({ scenario: "slow-answer" });
     const page = await browser.newPage();
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(
       page.getByRole("button", { name: "New project" })
     ).toBeVisible();

@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Island, IslandGroup } from "@workspace/ui/blocks/island";
 import { useTranslation } from "react-i18next";
 
+import { PageLayout } from "../page/page-layout";
 import {
   AutomationOverview,
   AutomationOverviewDraftProvider,
@@ -23,30 +24,29 @@ export function NewAutomationPage() {
         className="flex min-h-0 flex-col overflow-hidden"
         defaultSize="100%"
       >
-        <div
-          className="flex h-full min-h-0 flex-col"
+        <PageLayout
           data-slot="automation-detail"
+          header={
+            <AutomationPageHeader title={t("automations.newAutomation")} />
+          }
         >
-          <AutomationPageHeader title={t("automations.newAutomation")} />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <AutomationOverviewDraftProvider automation={null}>
-              <AutomationOverview
-                automation={null}
-                onCancel={leave}
-                onSaved={(saved) => {
-                  void navigate({
-                    ignoreBlocker: true,
-                    params: { automationId: saved.id },
-                    replace: true,
-                    search: {},
-                    to: "/automations/$automationId",
-                  });
-                }}
-                waiting={0}
-              />
-            </AutomationOverviewDraftProvider>
-          </div>
-        </div>
+          <AutomationOverviewDraftProvider automation={null}>
+            <AutomationOverview
+              automation={null}
+              onCancel={leave}
+              onSaved={(saved) => {
+                void navigate({
+                  ignoreBlocker: true,
+                  params: { automationId: saved.id },
+                  replace: true,
+                  search: {},
+                  to: "/automations/$automationId",
+                });
+              }}
+              waiting={0}
+            />
+          </AutomationOverviewDraftProvider>
+        </PageLayout>
       </Island>
     </IslandGroup>
   );

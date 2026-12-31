@@ -17,6 +17,7 @@ import { expect, test } from "@playwright/test";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 type RegistryFixtureServer = {
   readonly url: string;
@@ -257,9 +258,11 @@ test("Capabilities Page plugin store install, detail config/secrets, upgrade/rol
     );
 
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
     // Create the project so Workspace Trust banner activates on Capabilities Page.
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page
@@ -482,13 +485,15 @@ test("Capabilities Page plugin store install, detail config/secrets, upgrade/rol
 
     await page.getByRole("radio", { name: "MCP Servers", exact: true }).click();
     await expect(page).toHaveURL(/\/capabilities\/mcp$/u);
-    const mcpRow = page
-      .locator("div")
-      .filter({ hasText: /demo/i })
-      .filter({ has: page.getByRole("switch", { name: /demo/u }) })
-      .last();
-    await expect(mcpRow.getByRole("switch", { name: /demo/u })).toBeVisible();
-    const directSwitch = page.getByRole("switch", { name: /demo/u }).first();
+    await page.getByRole("radio", { name: "Card", exact: true }).click();
+    await expect(
+      page.locator("article").filter({ hasText: "demo-suite-demo" }).first()
+    ).toBeVisible();
+    await page.getByRole("radio", { name: "List", exact: true }).click();
+    const directSwitch = page.getByRole("switch", {
+      name: "Expose demo-suite-demo directly to the model",
+    });
+    await expect(directSwitch).toBeVisible();
     await directSwitch.click();
     await expect(directSwitch).toBeChecked();
 

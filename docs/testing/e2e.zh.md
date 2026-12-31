@@ -181,13 +181,20 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 发件箱通知与隐藏页面的已读标记                              | `outbox.e2e.ts`、`outbox-hidden.e2e.ts`                                              |
 | Bot 删除（设置页、侧栏、隐藏会话）                          | `bot-delete.e2e.ts`                                                                  |
 | 插件详情与插件页面                                          | `plugin-capabilities.e2e.ts`、`plugin-canvas.e2e.ts`、`plugin-canvas-session.e2e.ts` |
+| 主流程（项目、会话、消息、改动）                            | `journey.e2e.ts`                                                                     |
+| 输入框模型选择器                                            | `model-select.e2e.ts`                                                                |
+| Bot 头像                                                    | `bots-avatar.e2e.ts`                                                                 |
+| 会话面板上下文拆分                                          | `context-breakdown.e2e.ts`                                                           |
+| 后台任务完成通知                                            | `job-notice.e2e.ts`                                                                  |
+| 定时器与收件箱                                              | `timer.e2e.ts`                                                                       |
+| Storybook 桌面更新与过滤栏                                  | `storybook-desktop-update.e2e.ts`、`storybook-filter-bar.e2e.ts`                     |
 | 带 `play` 函数的 Storybook 故事                             | `storybook-play-stories.e2e.ts`                                                      |
 
 ## 用例做什么
 
 ### 主流程（`journey.e2e.ts`）
 
-1. 用 `/?token=…` 打开，侧栏出现，项目组显示 `No projects`
+1. 用 `/?token=…` 打开，侧栏先显示 Bot；切到「项目」，项目组显示 `No projects`
 2. 新建项目，主目录指向一个临时的 Git 仓库
 3. 悬停项目行，在项目里新建会话
 4. 输入一句话并发送

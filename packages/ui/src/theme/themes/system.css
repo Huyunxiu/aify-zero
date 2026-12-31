@@ -6,7 +6,7 @@
 :root,
 [data-theme="system"] {
   --aify-bg-extreme: oklch(1 0 0);
-  --aify-bg-page: oklch(0.9823 0.0014 280.84);
+  --aify-bg-page: oklch(0.9824 0.0014 285.01);
   --aify-text-primary: oklch(0.2223 0 0);
   --aify-bg-card: oklch(1 0 0);
   --aify-text-card: oklch(0.2717 0 0);
@@ -32,7 +32,7 @@
   --aify-chart-4: #8b5cf6;
   --aify-chart-5: #ec4899;
   --aify-chart-6: #ef4444;
-  --aify-bg-sidebar: oklch(0.9656 0.0014 280.83);
+  --aify-bg-sidebar: oklch(0.9524 0.0014 285.06);
   --aify-text-sidebar: oklch(0.2717 0 0);
   --aify-sidebar-brand: oklch(0.488 0.243 264.38);
   --aify-text-on-sidebar-brand: oklch(1 0 0);
@@ -99,7 +99,7 @@
 :root.dark,
 [data-theme="system"].dark {
   --aify-bg-extreme: oklch(0 0 0);
-  --aify-bg-page: oklch(0.1829 0.0014 271.08);
+  --aify-bg-page: oklch(0.192 0.0014 271.08);
   --aify-text-primary: oklch(1 0 0);
   --aify-bg-card: oklch(0.2034 0.0011 271.1);
   --aify-text-card: oklch(0.9471 0.0002 264.22);
@@ -125,7 +125,7 @@
   --aify-chart-4: #8b5cf6;
   --aify-chart-5: #ec4899;
   --aify-chart-6: #ef4444;
-  --aify-bg-sidebar: oklch(0.1498 0.0011 271.08);
+  --aify-bg-sidebar: oklch(0.162 0.0014 285.06);
   --aify-text-sidebar: oklch(0.9471 0.0002 264.22);
   --aify-sidebar-brand: oklch(0.5561 0.2419 269.56);
   --aify-text-on-sidebar-brand: oklch(1 0 0);

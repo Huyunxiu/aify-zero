@@ -19,6 +19,7 @@ import { loadScenario } from "@workspace/agent/testing";
 
 import { PROJECT_NAME, postRpc, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The composer takes its accessible name from its own placeholder. */
 const COMPOSER_NAME = "What would you like to know?";
@@ -125,7 +126,9 @@ test("a Delegated Bot runs under the parent Bot and keeps out of the sidebar", a
     // 4. A session in a project, the way a reader starts one. The settings page
     //    is a route of its own, so the scene returns to the app first.
     await page.goto(new URL("/", scene.loginUrl).href);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page

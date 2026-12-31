@@ -13,6 +13,7 @@ import type { Scenario } from "@workspace/agent/testing";
 
 import { addDefaultBotMcpServer, PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 const CANVAS = fileURLToPath(
   new URL("fixtures/canvas-mcp.mjs", import.meta.url)
@@ -24,6 +25,7 @@ const STATIC_FALLBACK = (title: string) =>
 
 async function setupCanvas(page: Page, stack: Stack, dir: string) {
   await page.goto(stack.loginUrl);
+  await openSidebarSection(page, "Projects");
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByPlaceholder("My project").fill(PROJECT_NAME);
   await page
@@ -41,7 +43,7 @@ async function setupCanvas(page: Page, stack: Stack, dir: string) {
   ).toBeVisible();
   const project = page.getByRole("button", { name: PROJECT_NAME, exact: true });
   if (!(await project.isVisible())) {
-    await page.getByRole("button", { name: "Projects", exact: true }).click();
+    await openSidebarSection(page, "Projects");
   }
   await project.hover();
   await page

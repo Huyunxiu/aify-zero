@@ -280,13 +280,18 @@ test("worst-case text and the sidebar stay inside their frames", async ({
     "Verifying…",
     "Restart to update",
   ];
+  const iconLabels = ["Bots", "Projects", "Automations", "Settings"];
   for (let index = 0; index < firstLabels.length; index += 1) {
     const buttons = sections.nth(index).getByRole("button");
-    await expect(buttons).toHaveCount(2);
+    await expect(buttons).toHaveCount(5);
     await expect(buttons.nth(0)).toContainText(firstLabels[index] ?? "");
-    await expect(buttons.nth(1)).toHaveText("Settings");
+    for (let iconIndex = 0; iconIndex < iconLabels.length; iconIndex += 1) {
+      await expect(buttons.nth(iconIndex + 1)).toHaveAccessibleName(
+        iconLabels[iconIndex] ?? ""
+      );
+    }
     const updateBox = await buttons.nth(0).boundingBox();
-    const settingsBox = await buttons.nth(1).boundingBox();
+    const settingsBox = await buttons.nth(4).boundingBox();
     expect(updateBox?.y).toBeLessThan(
       settingsBox?.y ?? Number.NEGATIVE_INFINITY
     );

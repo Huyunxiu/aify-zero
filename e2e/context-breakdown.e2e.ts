@@ -14,6 +14,7 @@ import { expect, test } from "@playwright/test";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The Composer is reachable by its own placeholder (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
@@ -58,7 +59,9 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     );
 
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page

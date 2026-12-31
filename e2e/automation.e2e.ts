@@ -15,6 +15,7 @@ import type { AutomationFolder } from "@workspace/agent-client";
 
 import { postRpc, startStack, waitFor } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The page's headings and labels come from the en-US catalog. */
 const PAGE_TITLE = "Automations";
@@ -117,7 +118,9 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
 
     // 1. Sign in with the link the server printed.
     await page.goto(loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const sidebar = page.locator('[data-slot="sidebar"]').first();
 
@@ -750,6 +753,7 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     //     folder menu opens that Automation.
     await page.getByRole("link", { name: "My automations" }).click();
     await expect(page).toHaveURL(/\/automations$/u);
+    await openSidebarSection(page, "Automations");
     const folderRow = sidebar
       .getByRole("button")
       .filter({ hasText: AUTOMATION_NAME })
@@ -871,7 +875,9 @@ test("Automation: a sub-minute window keeps its bounds and drives the preview", 
     }
 
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
     await page.goto(
       new URL(
         `/automations/${automationId}?tab=overview`,

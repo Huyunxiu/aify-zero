@@ -23,7 +23,9 @@ test("The sign-in gate redeems a ticket when the stored token is refused", async
 
     await page.goto(stack.loginUrl);
 
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
     await expect(page).not.toHaveURL(/[?&]ticket=/u);
   } catch (error) {
     failed = true;

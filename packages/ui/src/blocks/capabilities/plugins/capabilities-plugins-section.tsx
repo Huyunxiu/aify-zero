@@ -6,7 +6,6 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getErrorMessage } from "@workspace/shared/errors";
-import type { RegistryItemRef, RequestedPin } from "@workspace/shared/plugin";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import {
@@ -18,7 +17,6 @@ import { toast } from "@workspace/ui/components/toast";
 import {
   ArrowUpRightIcon,
   FolderPlusIcon,
-  GlobeIcon,
   LayoutGridIcon,
   ListIcon,
   RefreshCwIcon,
@@ -45,7 +43,6 @@ import {
   useCapabilityBotToggle,
 } from "../bot-assignment-popover";
 import { CapabilityOriginBadge, PluginHealthBadge } from "./plugin-badges";
-import { PluginInstallConfirmDialog } from "./plugin-install-confirm-dialog";
 import { PluginLocalLinkDialog } from "./plugin-local-link-dialog";
 import { PluginCards } from "./plugin-overview-views";
 import type {
@@ -62,11 +59,10 @@ import {
   resolvePluginHealthState,
 } from "./plugin-queries";
 import type {
-  InstallPlanPreview,
   PluginOverviewItem,
   WorkspaceTrustStatus,
 } from "./plugin-queries";
-import { PluginRegistryDialog } from "./plugin-registry-dialog";
+import { PluginStoreButton } from "./plugin-store-button";
 import { PluginUninstallDialog } from "./plugin-uninstall-dialog";
 import { PluginUpgradeDialog } from "./plugin-upgrade-dialog";
 import {
@@ -112,20 +108,12 @@ export function CapabilitiesPluginsSection() {
   const [originFilter, setOriginFilter] = useState<PluginOriginFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [layout, setLayout] = useState<PluginOverviewLayout>("list");
-  const [storeOpen, setStoreOpen] = useState(false);
   const [localLinkOpen, setLocalLinkOpen] = useState(false);
   const [upgradeTarget, setUpgradeTarget] = useState<PluginOverviewItem | null>(
     null
   );
   const [uninstallTarget, setUninstallTarget] =
     useState<PluginOverviewItem | null>(null);
-  const [pendingInstall, setPendingInstall] = useState<{
-    readonly item: RegistryItemRef;
-    readonly pin?: RequestedPin;
-    readonly displayName?: string;
-  } | null>(null);
-  const [installPreview, setInstallPreview] =
-    useState<InstallPlanPreview | null>(null);
   const [reviewTrustTarget, setReviewTrustTarget] = useState<{
     readonly projectName: string;
     readonly trust: WorkspaceTrustStatus;
@@ -228,19 +216,6 @@ export function CapabilitiesPluginsSection() {
       await invalidatePluginQueries(queryClient);
     },
     onError: (error: unknown) => {
-      toast({ description: getErrorMessage(error), type: "error" });
-    },
-  });
-
-  const previewInstallMutation = useMutation({
-    mutationFn: async (input: { item: RegistryItemRef; pin?: RequestedPin }) =>
-      await client.plugin.previewInstall(input),
-    onSuccess: (preview) => {
-      setInstallPreview(preview);
-    },
-    onError: (error: unknown) => {
-      setPendingInstall(null);
-      setInstallPreview(null);
       toast({ description: getErrorMessage(error), type: "error" });
     },
   });
@@ -404,11 +379,6 @@ export function CapabilitiesPluginsSection() {
     );
   };
 
-  const installedCanonicalIds = useMemo(
-    () => new Set(plugins.map((item) => item.record.canonicalId)),
-    [plugins]
-  );
-
   const isMutating =
     toggleEnabledMutation.isPending ||
     reloadMutation.isPending ||
@@ -429,7 +399,6 @@ export function CapabilitiesPluginsSection() {
                 setOriginFilter(next);
               }
             }}
-            size="sm"
             value={originFilter}
           >
             {(["all", "builtin", "plugin", "registry"] as const).map(
@@ -510,16 +479,7 @@ export function CapabilitiesPluginsSection() {
           {t("capabilities.plugins.actions.addLocal")}
         </Button>
 
-        <Button
-          onClick={() => {
-            setStoreOpen(true);
-          }}
-          size="sm"
-          type="button"
-        >
-          <GlobeIcon aria-hidden className="size-3.5" />
-          {t("capabilities.plugins.actions.browseStore")}
-        </Button>
+        <PluginStoreButton />
 
         <SegmentedControl
           onValueChange={(next) => {
@@ -611,7 +571,9 @@ export function CapabilitiesPluginsSection() {
                     <span className="font-mono text-muted-foreground text-xs">
                       {item.pinLabel}
                     </span>
-                    <PluginHealthBadge health={item.health} />
+                    {item.health === "active" ? null : (
+                      <PluginHealthBadge health={item.health} />
+                    )}
                     {item.alertCount > 0 ? (
                       <span className="inline-flex items-center gap-1 text-warning text-xs tabular-nums">
                         <TriangleAlertIcon aria-hidden className="size-3.5" />
@@ -648,45 +610,6 @@ export function CapabilitiesPluginsSection() {
           }
         />
       )}
-
-      <PluginRegistryDialog
-        installedCanonicalIds={installedCanonicalIds}
-        onOpenChange={setStoreOpen}
-        onRequestInstall={(request) => {
-          setStoreOpen(false);
-          setPendingInstall(request);
-          setInstallPreview(null);
-          previewInstallMutation.mutate({
-            item: request.item,
-            ...(request.pin === undefined ? {} : { pin: request.pin }),
-          });
-        }}
-        open={storeOpen}
-      />
-
-      <PluginInstallConfirmDialog
-        bots={bots}
-        displayName={pendingInstall?.displayName}
-        isPreviewLoading={previewInstallMutation.isPending}
-        item={pendingInstall?.item ?? null}
-        onInstalled={(installId) => {
-          setStoreOpen(false);
-          void navigate({
-            params: { installId },
-            search: { tab: "config" },
-            to: "/capabilities/plugins/$installId",
-          });
-        }}
-        onOpenChange={(open) => {
-          if (!open) {
-            setPendingInstall(null);
-            setInstallPreview(null);
-          }
-        }}
-        open={pendingInstall !== null}
-        pin={pendingInstall?.pin}
-        preview={installPreview}
-      />
 
       <PluginLocalLinkDialog
         onLinked={(linked) => {
