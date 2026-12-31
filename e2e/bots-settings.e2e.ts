@@ -12,6 +12,7 @@ import { expect, test } from "@playwright/test";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The composer takes its accessible name from its own placeholder. */
 const COMPOSER_NAME = "What would you like to know?";
@@ -29,8 +30,10 @@ test("Bot settings are addresses and cover the session", async ({ page }) => {
     const { loginUrl } = stack;
 
     await page.goto(loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page
@@ -60,6 +63,7 @@ test("Bot settings are addresses and cover the session", async ({ page }) => {
     // The Bot row's own menu opens its settings. The row is found by its menu
     // button, not by the Bot's display name: the name is data a reader can edit,
     // and this test is about addresses.
+    await openSidebarSection(page, "Bots");
     const botRow = page
       .getByRole("button", { name: "Bot actions" })
       .first()

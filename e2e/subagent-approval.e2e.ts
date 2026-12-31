@@ -21,6 +21,7 @@ import { expect, test } from "@playwright/test";
 
 import { addDefaultBotMcpServer, PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The Composer's accessible name is its own placeholder text. */
 const COMPOSER_NAME = "What would you like to know?";
@@ -46,8 +47,10 @@ const MCP_FIXTURE = fileURLToPath(
 /** Create the project and the session the case runs in. */
 const openSession = async (page: Page, stack: Stack): Promise<void> => {
   await page.goto(stack.loginUrl);
+  await openSidebarSection(page, "Projects");
   await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
+  await openSidebarSection(page, "Projects");
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByPlaceholder("My project").fill(PROJECT_NAME);
   await page

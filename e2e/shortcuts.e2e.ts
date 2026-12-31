@@ -10,6 +10,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The Composer takes its accessible name from its own placeholder. */
 const COMPOSER_NAME = "What would you like to know?";
@@ -31,6 +32,7 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
   try {
     stack = await startStack({ scenario: "slow-answer" });
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
     const settingsGeneral = /\/settings\/general$/u;
@@ -50,6 +52,7 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
     const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
     await expect(composer).toBeFocused();
 
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     const beforeModal = page.url();
     await page.keyboard.press("Control+Alt+,");
@@ -175,6 +178,7 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
     const settings = await openShortcuts(page);
@@ -209,6 +213,7 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
     // (its close counts from the entry it saw when it mounted), so this is not a
     // click away.
     await page.goto(new URL("/", page.url()).toString());
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
     await page.keyboard.press("Control+Alt+,");

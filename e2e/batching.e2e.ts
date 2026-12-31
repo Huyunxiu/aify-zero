@@ -13,6 +13,7 @@ import { expect, test } from "@playwright/test";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The Composer's accessible name is its own placeholder text (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
@@ -33,8 +34,10 @@ test("Queued messages are answered by one run", async ({ page }) => {
     const { loginUrl } = stack;
 
     await page.goto(loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page

@@ -35,7 +35,9 @@ test("Closing Settings keeps focus out of the session", async ({ page }) => {
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
 

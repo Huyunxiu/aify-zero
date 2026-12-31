@@ -32,7 +32,9 @@ test("A browser gives the new defaults to the page", async ({ page }) => {
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const newSessionButton = page.getByRole("button", {
       name: "New Session",
@@ -102,7 +104,9 @@ test("A browser hides a saved binding that it keeps", async ({ page }) => {
     expect(saved.status).toBe(200);
 
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     // The browser-owned saved binding shows no keys and adds no listener.
     const newSessionButton = page.getByRole("button", {

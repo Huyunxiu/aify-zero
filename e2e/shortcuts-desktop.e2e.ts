@@ -49,7 +49,9 @@ test("The desktop shell records and keeps Alt+Cmd+N and Alt+Cmd+,", async ({
     await useDesktopShell(page);
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const settings = page.locator('[data-slot="dialog-content"]');
     await page.getByRole("button", { name: "Settings" }).click();

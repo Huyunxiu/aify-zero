@@ -11,6 +11,7 @@ import { expect, test } from "@playwright/test";
 
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
+import { openSidebarSection } from "./sidebar";
 
 /** The Composer's accessible name is its own placeholder text (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
@@ -32,9 +33,11 @@ test("Main journey: create project → send message → tool edits file → Chan
 
     // 1. 用 server 打印的登录链接进去，侧栏出现。
     await page.goto(loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
     // 2. 新建项目，主目录指向临时的 Git 仓库。
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page

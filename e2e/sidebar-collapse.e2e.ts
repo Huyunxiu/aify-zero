@@ -39,7 +39,9 @@ test("the sidebar rail reopens a collapsed sidebar", async ({ page }) => {
     await useDesktopShell(page);
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const sidebar = page.locator('[data-slot="sidebar"][data-state]').first();
     const trigger = sidebar.locator('[data-sidebar="trigger"]');
@@ -167,6 +169,7 @@ test("the sidebar rail reopens a collapsed sidebar", async ({ page }) => {
       .toBeGreaterThan(0);
 
     await sidebar
+      .locator('[data-slot="sidebar-header"]')
       .getByRole("button", { name: "Automations", exact: true })
       .click();
     await expect(
@@ -175,7 +178,7 @@ test("the sidebar rail reopens a collapsed sidebar", async ({ page }) => {
     const automationsHeader = page
       .locator('[data-slot="sidebar-inset"] header')
       .first();
-    await expect(automationsHeader).toHaveCSS("padding-left", "16px");
+    await expect(automationsHeader).toHaveCSS("padding-left", "12px");
     const automationsTrigger = automationsHeader.locator(
       '[data-sidebar="trigger"]'
     );
@@ -209,7 +212,9 @@ test("a sidebar toggle can reverse from partway", async ({ page }) => {
     await useDesktopShell(page);
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const sidebar = page.locator('[data-slot="sidebar"][data-state]').first();
     const gapWidth = async (): Promise<number> => {
@@ -322,7 +327,9 @@ test("the web sidebar opener stays beside the avatar", async ({ page }) => {
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
     expect(await page.evaluate(() => typeof window.aifyDesktop)).toBe(
       "undefined"
     );
@@ -377,6 +384,7 @@ test("the web sidebar opener stays beside the avatar", async ({ page }) => {
     await expectTriggerBeforeAvatar();
 
     await sidebar
+      .locator('[data-slot="sidebar-header"]')
       .getByRole("button", { name: "Automations", exact: true })
       .click();
     await expect(
@@ -392,7 +400,7 @@ test("the web sidebar opener stays beside the avatar", async ({ page }) => {
     await automationsTrigger.click();
     await expect(sidebar).toHaveAttribute("data-state", "collapsed");
     await expect(automationsTrigger).toBeVisible();
-    await expect(automationsHeader).toHaveCSS("padding-left", "16px");
+    await expect(automationsHeader).toHaveCSS("padding-left", "12px");
   } catch (error) {
     failed = true;
     throw error;

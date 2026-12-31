@@ -13,6 +13,7 @@ import type { Scenario } from "@workspace/agent/testing";
 import { startStack, waitFor } from "./harness";
 import type { Stack } from "./harness";
 import { rpcClient } from "./outbox-helpers";
+import { openSidebarSection } from "./sidebar";
 
 /** The Composer is reachable by its own placeholder (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
@@ -55,8 +56,10 @@ const SCENARIO: Scenario = {
 /** Create a project and a session; return the field that accepts text. */
 async function openSession(page: Page, stack: Stack): Promise<Locator> {
   await page.goto(stack.loginUrl);
+  await openSidebarSection(page, "Projects");
   await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
+  await openSidebarSection(page, "Projects");
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByPlaceholder("My project").fill(PROJECT_NAME);
   await page

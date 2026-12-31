@@ -25,6 +25,7 @@ import {
   rpcClient,
   subscribe,
 } from "./outbox-helpers";
+import { openSidebarSection } from "./sidebar";
 
 /** The Composer's accessible name is its own placeholder text (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
@@ -63,8 +64,10 @@ test("Outbox: a turn that settles while the page is hidden still notifies", asyn
 
     // 2. 用 server 打印的登录链接进去，建项目、开会话。
     await page.goto(live.loginUrl);
+    await openSidebarSection(page, "Projects");
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
+    await openSidebarSection(page, "Projects");
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page

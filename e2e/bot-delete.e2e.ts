@@ -257,7 +257,9 @@ test("Bot delete: removing the open Bot from settings leaves no 404 refetch or e
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const botId = await createBot(page, "Delete me");
     await deleteBotFromSettings(page, watcher);
@@ -288,7 +290,9 @@ test("Bot delete: removing a Bot with an idle Session from settings leaves no de
   try {
     stack = await startStack({ scenario: "slow-answer" });
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const botId = await createBot(page, "Delete with session");
     await page
@@ -329,7 +333,9 @@ test("Bot delete: removing a Bot from the sidebar while its idle Session is hidd
   try {
     stack = await startStack({ scenario: "slow-answer" });
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const botId = await createBot(page, "Hidden session Bot");
     await page
@@ -379,7 +385,9 @@ test("Bot delete: removing a Bot from the sidebar while its draft Session is hid
   try {
     stack = await startStack();
     await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
 
     const botId = await createBot(page, "Hidden draft Bot");
     await page
