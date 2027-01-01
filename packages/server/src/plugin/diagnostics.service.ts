@@ -24,6 +24,8 @@ import type { SettingsService } from "../routers/settings/settings.service";
 import { createSessionSkillSources } from "../session/directories";
 import type { SessionDirectoryResolver } from "../session/directories";
 import type { SQLiteStore } from "../storage/sqlite-store";
+import { listBuiltInServerConfigSpecs } from "./builtin-plugins";
+import type { BuiltInPluginRegistry } from "./builtin-plugins";
 import type { PluginConfigService } from "./config/plugin-config.service";
 import { parsePluginMcpServerId } from "./mcp-server-id";
 import type { PluginService } from "./plugin.service";
@@ -39,7 +41,11 @@ export interface CreatePluginDiagnosticsServiceOptions {
     PluginService,
     "listAllRecords" | "getActiveMcpServers" | "skillSource"
   >;
-  readonly configService: Pick<PluginConfigService, "resolvePluginRuntime">;
+  readonly builtInPlugins?: BuiltInPluginRegistry;
+  readonly configService: Pick<
+    PluginConfigService,
+    "resolvePluginRuntime" | "resolveBuiltInPluginRuntime"
+  >;
   readonly mcpHost: Pick<
     McpHost,
     "listOpenCircuitBreakers" | "statusesWithAuth"
@@ -409,6 +415,7 @@ export function createPluginDiagnosticsService(
 ) {
   const {
     pluginService,
+    builtInPlugins,
     configService,
     mcpHost,
     settings,
@@ -493,6 +500,36 @@ export function createPluginDiagnosticsService(
             health,
             urlCircuitBreaker: runtime.urlCircuitBreaker,
           });
+        }
+      }
+      if (builtInPlugins !== undefined) {
+        for (const def of builtInPlugins.list()) {
+          if (!builtInPlugins.isEnabled(def.canonicalId)) {
+            continue;
+          }
+          const disabled = new Set(
+            builtInPlugins.getDisabledComponents(def.canonicalId)
+          );
+          const serverSpecs = listBuiltInServerConfigSpecs(def, disabled);
+          if (serverSpecs.length === 0) {
+            continue;
+          }
+          const builtInRuntime =
+            await configService.resolveBuiltInPluginRuntime({
+              canonicalId: def.canonicalId,
+              schema: def.manifest.config ?? {},
+              serverSpecs,
+            });
+          for (const health of builtInRuntime.componentHealth) {
+            configDiagnostics.push({
+              installId: `builtin:${def.canonicalId}`,
+              canonicalId: def.canonicalId,
+              scope: "operator",
+              scopeId: "operator",
+              health,
+              urlCircuitBreaker: builtInRuntime.urlCircuitBreaker,
+            });
+          }
         }
       }
       appendNeedsConfigDiagnostics(items, configDiagnostics);

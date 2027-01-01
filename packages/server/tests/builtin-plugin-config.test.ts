@@ -2,10 +2,53 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type { MCPTransport } from "@ai-sdk/mcp";
+import type { BotPluginsConfig } from "@workspace/agent-client";
+import type { GenericPluginSessionContext } from "@workspace/shared/plugin";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { createBuiltInPluginStateRepository } from "../src/plugin/builtin-plugin-state.repository";
+import { BuiltInPluginRegistry } from "../src/plugin/builtin-plugins";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
+
+const DEFAULT_BOT_PLUGINS: BotPluginsConfig = {
+  mode: "all",
+  installIds: [],
+  disabledInstallIds: [],
+};
+
+function createMinimalMcpTransport(): MCPTransport {
+  const transport: MCPTransport = {
+    start: () => Promise.resolve(),
+    send: (message) => {
+      const msg = message as { id?: number | string; method?: string };
+      if (msg.id === undefined) {
+        return Promise.resolve();
+      }
+      if (msg.method === "initialize") {
+        transport.onmessage?.({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: {
+            protocolVersion: "2025-03-26",
+            capabilities: { tools: {} },
+            serverInfo: { name: "fixture", version: "1.0.0" },
+          },
+        });
+      } else if (msg.method === "tools/list") {
+        transport.onmessage?.({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { tools: [] },
+        });
+      }
+      return Promise.resolve();
+    },
+    close: () => Promise.resolve(),
+  };
+  return transport;
+}
 
 describe("Built-in Plugin config RPC", () => {
   const servers: TestServer[] = [];
@@ -101,5 +144,295 @@ describe("Built-in Plugin config RPC", () => {
         scope: "operator",
       })
     ).rejects.toMatchObject({ code: "PLUGIN_NOT_FOUND" });
+  });
+
+  test("enforces needs-config gating, injects config & Managed Secrets, redacts secrets, and keeps transportDigest session-independent", async () => {
+    const dataDir = mkdtempSync(path.join(tmpdir(), "aify-builtin-runtime-"));
+    tempDirs.push(dataDir);
+    const seenContexts: GenericPluginSessionContext[] = [];
+
+    const server = await createTestServer("aify-builtin-runtime-", {
+      builtInPlugins: (registry) => {
+        registry.register({
+          canonicalId: "@aify/secret-fixture",
+          dataDir,
+          manifest: {
+            manifestVersion: 1,
+            name: "secret-fixture",
+            version: "1.0.0",
+            config: {
+              apiKey: {
+                type: "string",
+                secret: true,
+                required: true,
+                title: "API Key",
+              },
+              baseURL: {
+                type: "string",
+                format: "url",
+                default: "https://api.example.test",
+                title: "Base URL",
+              },
+            },
+          },
+          inProcessServers: {
+            main: {
+              exposure: "direct",
+              createTransport: (context) => {
+                seenContexts.push(context);
+                return createMinimalMcpTransport();
+              },
+            },
+          },
+        });
+      },
+    });
+    servers.push(server);
+
+    const beforeView = await server.client.plugin.getConfig({
+      installId: "builtin:@aify/secret-fixture",
+      scope: "operator",
+    });
+    const diagBefore = await server.client.plugin.diagnosticsGlobal();
+    const unresolved =
+      await server.runtime.sessionPluginResolver.resolveForSession({
+        sessionId: "sess-unconfigured",
+        sessionKind: "main",
+        botId: "default",
+        botPlugins: DEFAULT_BOT_PLUGINS,
+      });
+    expect({
+      componentHealth: beforeView.componentHealth,
+      hasNeedsConfigDiag: diagBefore.items.some(
+        (item) =>
+          item.code === "needs-config" &&
+          item.canonicalId === "@aify/secret-fixture"
+      ),
+      mountedBeforeConfig: unresolved.mcpServers.some(
+        (s) => s.runtime?.canonicalId === "@aify/secret-fixture"
+      ),
+    }).toMatchObject({
+      componentHealth: [
+        {
+          componentType: "mcp",
+          componentKey: "mcp:main",
+          state: "needs-config",
+          missingKeys: ["apiKey"],
+        },
+      ],
+      hasNeedsConfigDiag: true,
+      mountedBeforeConfig: false,
+    });
+
+    const secretValue = "sk-test-super-secret-value-987654";
+    await server.client.plugin.setSecret({
+      installId: "builtin:@aify/secret-fixture",
+      scope: "operator",
+      key: "apiKey",
+      mode: "encrypted",
+      value: secretValue,
+    });
+
+    const afterView = await server.client.plugin.getConfig({
+      installId: "builtin:@aify/secret-fixture",
+      scope: "operator",
+    });
+    const diagAfter = await server.client.plugin.diagnosticsGlobal();
+    expect({
+      componentHealth: afterView.componentHealth,
+      hasNeedsConfigDiag: diagAfter.items.some(
+        (item) =>
+          item.code === "needs-config" &&
+          item.canonicalId === "@aify/secret-fixture"
+      ),
+    }).toMatchObject({
+      componentHealth: [
+        {
+          componentType: "mcp",
+          componentKey: "mcp:main",
+          state: "ready",
+        },
+      ],
+      hasNeedsConfigDiag: false,
+    });
+
+    const sessionA =
+      await server.runtime.sessionPluginResolver.resolveForSession({
+        sessionId: "sess-a",
+        sessionKind: "main",
+        botId: "default",
+        botPlugins: DEFAULT_BOT_PLUGINS,
+      });
+    const sessionB =
+      await server.runtime.sessionPluginResolver.resolveForSession({
+        sessionId: "sess-b",
+        sessionKind: "main",
+        botId: "default",
+        botPlugins: DEFAULT_BOT_PLUGINS,
+      });
+    const srvA = sessionA.mcpServers.find(
+      (s) => s.runtime?.canonicalId === "@aify/secret-fixture"
+    );
+    const srvB = sessionB.mcpServers.find(
+      (s) => s.runtime?.canonicalId === "@aify/secret-fixture"
+    );
+    expect({
+      sameDigestAcrossSessions:
+        srvA?.runtime?.transportDigest !== undefined &&
+        srvA.runtime.transportDigest === srvB?.runtime?.transportDigest,
+      isolatedTransportKeys:
+        srvA?.runtime?.inProcessTransportKey !==
+        srvB?.runtime?.inProcessTransportKey,
+      redacted: !sessionA.redactor
+        .redact(`leaked ${secretValue}`)
+        .includes(secretValue),
+    }).toStrictEqual({
+      sameDigestAcrossSessions: true,
+      isolatedTransportKeys: true,
+      redacted: true,
+    });
+
+    const ensured = await server.runtime.ensureBuiltInMcpServer(
+      "@aify/secret-fixture",
+      "main",
+      "standalone-page"
+    );
+    expect({
+      ensured: ensured !== undefined,
+      lastContext: seenContexts.at(-1),
+    }).toMatchObject({
+      ensured: true,
+      lastContext: {
+        config: { baseURL: "https://api.example.test" },
+        secrets: { apiKey: secretValue },
+      },
+    });
+
+    await server.client.plugin.setConfig({
+      installId: "builtin:@aify/secret-fixture",
+      scope: "operator",
+      key: "baseURL",
+      value: "https://proxy.example.test",
+    });
+    const sessionC =
+      await server.runtime.sessionPluginResolver.resolveForSession({
+        sessionId: "sess-a",
+        sessionKind: "main",
+        botId: "default",
+        botPlugins: DEFAULT_BOT_PLUGINS,
+      });
+    const srvC = sessionC.mcpServers.find(
+      (s) => s.runtime?.canonicalId === "@aify/secret-fixture"
+    );
+    expect({
+      fingerprintChanged:
+        srvC?.runtime?.configFingerprint !== srvA?.runtime?.configFingerprint,
+      digestStable:
+        srvC?.runtime?.transportDigest === srvA?.runtime?.transportDigest,
+    }).toStrictEqual({
+      fingerprintChanged: true,
+      digestStable: true,
+    });
+  });
+
+  test("persists Built-in Plugin enablement and component disablement in SQLite across registry re-hydration", async () => {
+    const server = await createTestServer("aify-builtin-persist-");
+    servers.push(server);
+
+    await server.client.plugin.setEnabled({
+      installId: "builtin:@aify/artifacts",
+      enabled: false,
+    });
+    await server.client.plugin.setComponentEnabled({
+      installId: "builtin:@aify/artifacts",
+      componentKey: "skill:artifacts",
+      enabled: false,
+    });
+
+    const repo = createBuiltInPluginStateRepository(server.runtime.db);
+    const persisted = await repo.listAll();
+    expect(persisted).toContainEqual(
+      expect.objectContaining({
+        canonicalId: "@aify/artifacts",
+        enabled: false,
+        disabledComponents: ["skill:artifacts"],
+      })
+    );
+
+    const freshRegistry = new BuiltInPluginRegistry();
+    freshRegistry.register(
+      server.runtime.builtInPlugins.get("@aify/artifacts")!
+    );
+    freshRegistry.hydrate(persisted);
+    expect(freshRegistry.isEnabled("@aify/artifacts")).toBeFalsy();
+    expect(
+      freshRegistry.getDisabledComponents("@aify/artifacts")
+    ).toStrictEqual(["skill:artifacts"]);
+  });
+
+  test("registers @aify/deepseek-tools opt-in as a Built-in Plugin requiring apiKey before mounting", async () => {
+    const server = await createTestServer("aify-deepseek-builtin-");
+    servers.push(server);
+
+    await server.client.plugin.setEnabled({
+      installId: "builtin:@aify/deepseek-tools",
+      enabled: true,
+    });
+
+    const view = await server.client.plugin.getConfig({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+    });
+    expect({
+      canonicalId: view.canonicalId,
+      fieldKeys: view.fields.map((field) => field.key),
+      componentHealth: view.componentHealth,
+    }).toMatchObject({
+      canonicalId: "@aify/deepseek-tools",
+      fieldKeys: ["baseURL", "localization", "apiKey"],
+      componentHealth: [
+        {
+          componentType: "mcp",
+          componentKey: "mcp:main",
+          state: "needs-config",
+          missingKeys: ["apiKey"],
+        },
+      ],
+    });
+
+    await server.client.plugin.setSecret({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+      key: "apiKey",
+      mode: "encrypted",
+      value: "sk-deepseek-live-fixture",
+    });
+    const readyView = await server.client.plugin.getConfig({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+    });
+    const resolved =
+      await server.runtime.sessionPluginResolver.resolveForSession({
+        sessionId: "sess-ds-1",
+        sessionKind: "main",
+        botId: "default",
+        botPlugins: DEFAULT_BOT_PLUGINS,
+      });
+    const dsServer = resolved.mcpServers.find(
+      (s) => s.runtime?.canonicalId === "@aify/deepseek-tools"
+    );
+    expect({
+      componentHealth: readyView.componentHealth,
+      exposure: dsServer?.exposure,
+    }).toMatchObject({
+      componentHealth: [
+        {
+          componentType: "mcp",
+          componentKey: "mcp:main",
+          state: "ready",
+        },
+      ],
+      exposure: "direct",
+    });
   });
 });

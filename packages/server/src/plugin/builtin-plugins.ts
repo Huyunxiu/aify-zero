@@ -12,6 +12,8 @@ import type {
 } from "@workspace/shared/plugin";
 import { validateAifyPluginManifest } from "@workspace/shared/plugin";
 
+import type { PersistedBuiltInPluginState } from "./builtin-plugin-state.repository";
+import type { BuiltInServerConfigSpec } from "./config/plugin-config.service";
 import type { LoadedPluginSkill } from "./manifest-loader";
 import { buildPluginMcpServerName } from "./plugin.service";
 
@@ -53,6 +55,8 @@ export interface BuiltInPluginDefinition {
         readonly exposure?: "direct" | "deferred";
         /** Tool names allowed to run without prompting under non-readonly session policies. */
         readonly autoApproveTools?: readonly string[];
+        /** Optional explicit config/secret keys required for this server to mount; defaults to all `required: true` manifest keys. */
+        readonly requiredConfigKeys?: readonly string[];
         readonly createTransport: (
           context: GenericPluginSessionContext
         ) => MCPTransport;
@@ -93,6 +97,26 @@ export class BuiltInPluginRegistry {
 
   list(): readonly BuiltInPluginDefinition[] {
     return [...this.#definitions.values()];
+  }
+
+  hydrate(rows: readonly PersistedBuiltInPluginState[]): void {
+    for (const row of rows) {
+      this.#enabledOverrides.set(row.canonicalId, row.enabled);
+      this.#disabledComponents.set(
+        row.canonicalId,
+        new Set(row.disabledComponents)
+      );
+    }
+  }
+
+  getState(canonicalId: string): {
+    readonly enabled: boolean;
+    readonly disabledComponents: readonly string[];
+  } {
+    return {
+      enabled: this.isEnabled(canonicalId),
+      disabledComponents: this.getDisabledComponents(canonicalId),
+    };
   }
 
   isEnabled(canonicalId: string): boolean {
@@ -315,14 +339,42 @@ export function isBuiltInPluginInstallId(installId: string): boolean {
   return parseBuiltInPluginInstallId(installId) !== undefined;
 }
 
+/** Build the active in-process server config specs for a Built-in Plugin. */
+export function listBuiltInServerConfigSpecs(
+  definition: BuiltInPluginDefinition,
+  disabledComponents?: ReadonlySet<string>
+): BuiltInServerConfigSpec[] {
+  const out: BuiltInServerConfigSpec[] = [];
+  for (const [serverKey, server] of Object.entries(
+    definition.inProcessServers ?? {}
+  )) {
+    if (disabledComponents?.has(`mcp:${serverKey}`)) {
+      continue;
+    }
+    out.push({
+      serverKey,
+      ...(server.requiredConfigKeys === undefined
+        ? {}
+        : { requiredConfigKeys: server.requiredConfigKeys }),
+    });
+  }
+  return out;
+}
+
 /**
  * Build the runtime-only in-process `RuntimeMcpServer` definition for one
  * Built-in Plugin server. Shared by session assembly and canvas on-demand access.
+ *
+ * `transportDigest` uses only the session-independent server identity so persistent
+ * Project- and Bot-scoped Allow Rules keep matching across sessions, while
+ * `configFingerprint` and `inProcessTransportKey` isolate per-session and per-config
+ * runtime instances.
  */
 export function buildBuiltInRuntimeMcpServer(input: {
   readonly definition: BuiltInPluginDefinition;
   readonly serverKey: string;
   readonly transportKey: string;
+  readonly effectiveConfigFingerprint?: string;
   readonly exposure?: "direct" | "deferred";
 }): RuntimeMcpServer {
   const { definition, serverKey, transportKey } = input;
@@ -348,18 +400,25 @@ export function buildBuiltInRuntimeMcpServer(input: {
     exposure: input.exposure ?? "direct",
     transport,
   };
+  const resolvedTransportKey =
+    input.effectiveConfigFingerprint === undefined
+      ? transportKey
+      : `${transportKey}:${input.effectiveConfigFingerprint}`;
   return {
     ...baseConfig,
     runtime: {
       origin: "builtin",
       serverIdentity: serverId,
-      configFingerprint: computeMcpConfigFingerprint(baseConfig, transportKey),
-      transportDigest: computeMcpTransportDigest(transport, transportKey),
+      configFingerprint: computeMcpConfigFingerprint(
+        baseConfig,
+        resolvedTransportKey
+      ),
+      transportDigest: computeMcpTransportDigest(transport, serverId),
       canonicalId: definition.canonicalId,
       installId,
       serverKey,
       rootPath: definition.rootPath ?? definition.dataDir,
-      inProcessTransportKey: transportKey,
+      inProcessTransportKey: resolvedTransportKey,
     },
   };
 }

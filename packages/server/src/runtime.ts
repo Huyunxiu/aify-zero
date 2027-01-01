@@ -42,11 +42,14 @@ import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createBuiltInPluginStateRepository } from "./plugin/builtin-plugin-state.repository";
 import {
   buildBuiltInRuntimeMcpServer,
   BuiltInPluginRegistry,
+  listBuiltInServerConfigSpecs,
 } from "./plugin/builtin-plugins";
 import { registerArtifactsBuiltInPlugin } from "./plugin/builtin/artifacts";
+import { registerDeepSeekToolsBuiltInPlugin } from "./plugin/builtin/deepseek-tools";
 import { createPluginCanvasAiService } from "./plugin/canvas/ai-complete.service";
 import type { PluginCanvasAiCompleteFn } from "./plugin/canvas/ai-complete.service";
 import { createPluginCanvasService } from "./plugin/canvas/canvas-service";
@@ -476,10 +479,16 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
     currentHostVersion: hostVersion,
   });
+  const builtInPluginStateRepo = createBuiltInPluginStateRepository(options.db);
   const builtInPlugins = new BuiltInPluginRegistry();
   registerArtifactsBuiltInPlugin(
     builtInPlugins,
     path.join(options.dataDir, "plugin-data", "builtin-artifacts"),
+    env
+  );
+  registerDeepSeekToolsBuiltInPlugin(
+    builtInPlugins,
+    path.join(options.dataDir, "plugin-data", "builtin-deepseek-tools"),
     env
   );
   options.builtInPlugins?.(builtInPlugins);
@@ -927,6 +936,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   });
   const pluginDiagnosticsService = createPluginDiagnosticsService({
     pluginService,
+    builtInPlugins,
     configService: pluginConfigService,
     mcpHost,
     settings: settingsService,
@@ -1297,6 +1307,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         logger.warn("[startup] the event log reconciliation failed", error);
       }
 
+      const persistedBuiltInStates = await builtInPluginStateRepo.listAll();
+      builtInPlugins.hydrate(persistedBuiltInStates);
+
       await pluginService.start();
       if (stopped) {
         return { recovered: [], woken: [], failures: [] };
@@ -1383,6 +1396,18 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     pluginRenderTickets.bind(ticketId, authority);
   };
 
+  const retireBuiltInMcpServers = async (
+    canonicalId: string
+  ): Promise<void> => {
+    const prefix = `builtin:${canonicalId}:`;
+    for (const key of inProcessTransports.keys()) {
+      if (key.startsWith(prefix)) {
+        inProcessTransports.delete(key);
+      }
+    }
+    await mcpHost.manager.removeServersByPrefix(prefix);
+  };
+
   const ensureBuiltInMcpServer = async (
     canonicalId: string,
     serverKey = "main",
@@ -1390,6 +1415,10 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   ): Promise<RuntimeMcpServer | undefined> => {
     const def = builtInPlugins.get(canonicalId);
     if (!def || !builtInPlugins.isEnabled(canonicalId)) {
+      return undefined;
+    }
+    const disabled = new Set(builtInPlugins.getDisabledComponents(canonicalId));
+    if (disabled.has(`mcp:${serverKey}`)) {
       return undefined;
     }
     const srv = def.inProcessServers?.[serverKey];
@@ -1423,22 +1452,46 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       projectId = session.projectId ?? undefined;
       ancestorSessionIds = await store.listAncestorSessionIds(sessionId);
     }
+    const repoConfigMap =
+      projectId === undefined
+        ? undefined
+        : await workspaceTrustService.getTrustedRepoConfig(projectId);
+    const repoConfig = repoConfigMap?.get(canonicalId);
+    const serverSpecs = listBuiltInServerConfigSpecs(def, disabled);
+    const resolvedBuiltIn =
+      await pluginConfigService.resolveBuiltInPluginRuntime({
+        canonicalId,
+        schema: def.manifest.config ?? {},
+        serverSpecs,
+        ...(sessionId !== undefined && sessionId !== "standalone-page"
+          ? { botId }
+          : {}),
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(repoConfig === undefined ? {} : { repoConfig }),
+      });
+    if (!resolvedBuiltIn.readyServerKeys.has(serverKey)) {
+      return undefined;
+    }
     const transportKey = `builtin:${canonicalId}:${serverKey}:${sessionId ?? "standalone"}`;
-    inProcessTransports.set(transportKey, () =>
+    const server = buildBuiltInRuntimeMcpServer({
+      definition: def,
+      serverKey,
+      transportKey,
+      effectiveConfigFingerprint: resolvedBuiltIn.effectiveConfigFingerprint,
+      exposure: srv.exposure ?? "direct",
+    });
+    const registeredKey = server.runtime?.inProcessTransportKey ?? transportKey;
+    inProcessTransports.set(registeredKey, () =>
       srv.createTransport({
         sessionId: sessionId ?? "standalone-page",
         ancestorSessionIds,
         botId,
         ...(projectId === undefined ? {} : { projectId }),
         workspaceDir: def.dataDir,
+        config: resolvedBuiltIn.configValues,
+        secrets: resolvedBuiltIn.secretValues,
       })
     );
-    const server = buildBuiltInRuntimeMcpServer({
-      definition: def,
-      serverKey,
-      transportKey,
-      exposure: srv.exposure ?? "direct",
-    });
     const lease = await mcpHost.manager.acquire(server);
     lease.release();
     return server;
@@ -1446,6 +1499,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
 
   return {
     ensureBuiltInMcpServer,
+    retireBuiltInMcpServers,
+    builtInPluginStateRepo,
     pluginRenderAuthority,
     pluginModelContext,
     bindRenderAuthority,

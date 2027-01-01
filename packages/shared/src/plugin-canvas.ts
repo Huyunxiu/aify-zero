@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import type { PluginViewCsp, PluginViewTrust } from "./plugin-manifest";
+import type {
+  ConfigFieldValue,
+  PluginViewCsp,
+  PluginViewTrust,
+} from "./plugin-manifest";
 
 /** SEP-1865 MCP Apps protocol version supported by the host bridge. */
 export const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
@@ -201,6 +205,10 @@ export interface GenericPluginSessionContext {
   readonly botId: string;
   readonly projectId?: string;
   readonly workspaceDir: string;
+  /** Resolved plain configuration values for the active Capability Scope. */
+  readonly config?: Readonly<Record<string, ConfigFieldValue>>;
+  /** Resolved Managed Secret plaintext values for the active Capability Scope. */
+  readonly secrets?: Readonly<Record<string, string>>;
 }
 
 /** Target file bound to a `ui.fileViewers` Sandbox Proxy render ticket. */

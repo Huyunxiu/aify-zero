@@ -116,6 +116,17 @@ const seedPackage = async (
       path.join(artifactsDir, "runtime", "manifest.json"),
       '{"reactRuntimeVersion":"react-v1"}\n'
     );
+    const deepseekDir = path.join(
+      resources,
+      "resources",
+      "builtin-plugins",
+      "deepseek-tools"
+    );
+    await mkdir(deepseekDir, { recursive: true });
+    await writeFile(
+      path.join(deepseekDir, "aify-plugin.json"),
+      '{"manifestVersion":1,"name":"deepseek-tools","version":"1.0.0"}\n'
+    );
   }
   await writeFile(path.join(resources, "app.asar"), "stub-asar");
 
@@ -214,10 +225,13 @@ describe("verify-desktop-package", () => {
       }),
     });
 
-    expect(problems).toHaveLength(2);
+    expect(problems).toHaveLength(3);
     expect(problems[0]).toContain("Missing bundled @aify/artifacts manifest");
     expect(problems[1]).toContain(
       "Missing bundled @aify/artifacts runtime manifest"
+    );
+    expect(problems[2]).toContain(
+      "Missing bundled @aify/deepseek-tools manifest"
     );
   });
 

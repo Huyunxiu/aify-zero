@@ -33,6 +33,83 @@ export interface CreatePluginConfigServiceOptions {
   readonly secrets: SecretManager;
 }
 
+export interface BuiltInServerConfigSpec {
+  readonly serverKey: string;
+  /** Explicit config/secret keys required by this in-process server; defaults to all `required: true` schema keys. */
+  readonly requiredConfigKeys?: readonly string[];
+}
+
+export interface ResolvedBuiltInPluginRuntime {
+  readonly canonicalId: string;
+  readonly configValues: Readonly<Record<string, ConfigFieldValue>>;
+  readonly secretValues: Readonly<Record<string, string>>;
+  readonly readyServerKeys: ReadonlySet<string>;
+  readonly componentHealth: readonly ComponentConfigHealth[];
+  readonly urlCircuitBreaker: UrlSecretCircuitBreaker;
+  readonly activeSecretValues: readonly string[];
+  readonly effectiveConfigFingerprint: string;
+  readonly warnings: readonly string[];
+}
+
+function evaluateBuiltInServerHealth(input: {
+  readonly spec: BuiltInServerConfigSpec;
+  readonly schema: Readonly<Record<string, ConfigFieldSpec>>;
+  readonly configValues: ReadonlyMap<string, ConfigFieldValue>;
+  readonly secretValues: ReadonlyMap<string, string>;
+  readonly blockedSecretKeys: ReadonlySet<string>;
+}): ComponentConfigHealth {
+  const requiredKeys =
+    input.spec.requiredConfigKeys ??
+    Object.entries(input.schema)
+      .filter(([, field]) => field.required === true)
+      .map(([key]) => key);
+
+  const missingKeys: string[] = [];
+  const blockedSecretKeys: string[] = [];
+
+  for (const key of requiredKeys) {
+    const field = input.schema[key];
+    if (field?.secret === true) {
+      if (input.blockedSecretKeys.has(key)) {
+        blockedSecretKeys.push(key);
+      } else {
+        const value = input.secretValues.get(key);
+        if (value === undefined || value.trim() === "") {
+          missingKeys.push(key);
+        }
+      }
+      continue;
+    }
+    const value = input.configValues.get(key);
+    if (
+      value === undefined ||
+      (typeof value === "string" && value.trim() === "")
+    ) {
+      missingKeys.push(key);
+    }
+  }
+
+  const ready = missingKeys.length === 0 && blockedSecretKeys.length === 0;
+  const reasonParts: string[] = [];
+  if (missingKeys.length > 0) {
+    reasonParts.push(`Missing required config: ${missingKeys.join(", ")}`);
+  }
+  if (blockedSecretKeys.length > 0) {
+    reasonParts.push(
+      `Blocked inherited secret(s): ${blockedSecretKeys.join(", ")}`
+    );
+  }
+
+  return {
+    componentType: "mcp",
+    componentKey: `mcp:${input.spec.serverKey}`,
+    state: ready ? "ready" : "needs-config",
+    missingKeys,
+    blockedSecretKeys,
+    ...(reasonParts.length > 0 ? { reason: reasonParts.join("; ") } : {}),
+  };
+}
+
 export interface ResolvedPluginRuntime {
   readonly canonicalId: string;
   readonly readyMcpServers: readonly LoadedPluginMcpServer[];
@@ -343,6 +420,7 @@ export function createPluginConfigService(
       readonly projectId?: string;
       readonly repoConfig?: Readonly<Record<string, unknown>>;
       readonly mcpServers?: readonly LoadedPluginMcpServer[];
+      readonly builtInServers?: readonly BuiltInServerConfigSpec[];
       readonly hooks?: PluginHooksSpec;
       readonly pluginRoot?: string;
     }): Promise<PluginScopedConfigView> {
@@ -412,6 +490,17 @@ export function createPluginConfigService(
       for (const server of input.mcpServers ?? []) {
         componentHealth.push(
           resolvePluginMcpServer(server, placeholderCtx).health
+        );
+      }
+      for (const builtInServer of input.builtInServers ?? []) {
+        componentHealth.push(
+          evaluateBuiltInServerHealth({
+            spec: builtInServer,
+            schema: input.schema,
+            configValues: merged.effectiveConfigValues,
+            secretValues: merged.effectiveSecretValues,
+            blockedSecretKeys: merged.blockedSecretKeys,
+          })
         );
       }
       if (input.hooks) {
@@ -516,6 +605,70 @@ export function createPluginConfigService(
         componentHealth,
         urlCircuitBreaker: merged.urlCircuitBreaker,
         activeSecretValues: [...secretValuesSet],
+        effectiveConfigFingerprint,
+        warnings: merged.warnings,
+      };
+    },
+
+    async resolveBuiltInPluginRuntime(input: {
+      readonly canonicalId: string;
+      readonly schema: Readonly<Record<string, ConfigFieldSpec>>;
+      readonly serverSpecs: readonly BuiltInServerConfigSpec[];
+      readonly botId?: string;
+      readonly projectId?: string;
+      readonly repoConfig?: Readonly<Record<string, unknown>>;
+    }): Promise<ResolvedBuiltInPluginRuntime> {
+      const targetScope: CapabilityScope =
+        input.projectId !== undefined
+          ? "project"
+          : input.botId !== undefined
+            ? "bot"
+            : "operator";
+
+      const merged = await loadMergedLayers({
+        canonicalId: input.canonicalId,
+        schema: input.schema,
+        targetScope,
+        ...(input.botId === undefined ? {} : { botId: input.botId }),
+        ...(input.projectId === undefined
+          ? {}
+          : { projectId: input.projectId }),
+        ...(input.repoConfig === undefined
+          ? {}
+          : { repoConfig: input.repoConfig }),
+      });
+
+      const componentHealth: ComponentConfigHealth[] = [];
+      const readyServerKeys = new Set<string>();
+      for (const spec of input.serverSpecs) {
+        const health = evaluateBuiltInServerHealth({
+          spec,
+          schema: input.schema,
+          configValues: merged.effectiveConfigValues,
+          secretValues: merged.effectiveSecretValues,
+          blockedSecretKeys: merged.blockedSecretKeys,
+        });
+        componentHealth.push(health);
+        if (health.state === "ready") {
+          readyServerKeys.add(spec.serverKey);
+        }
+      }
+
+      const effectiveConfigFingerprint = computeEffectiveConfigFingerprint({
+        canonicalId: input.canonicalId,
+        configValues: merged.effectiveConfigValues,
+        secretValues: merged.effectiveSecretValues,
+        readyMcpServers: [],
+      });
+
+      return {
+        canonicalId: input.canonicalId,
+        configValues: Object.fromEntries(merged.effectiveConfigValues),
+        secretValues: Object.fromEntries(merged.effectiveSecretValues),
+        readyServerKeys,
+        componentHealth,
+        urlCircuitBreaker: merged.urlCircuitBreaker,
+        activeSecretValues: [...new Set(merged.effectiveSecretValues.values())],
         effectiveConfigFingerprint,
         warnings: merged.warnings,
       };

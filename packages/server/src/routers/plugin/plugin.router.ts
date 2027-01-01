@@ -2,6 +2,7 @@ import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import {
   isBuiltInPluginInstallId,
+  listBuiltInServerConfigSpecs,
   parseBuiltInPluginInstallId,
 } from "../../plugin/builtin-plugins";
 import {
@@ -187,7 +188,16 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .handler(async ({ input }) => {
       const builtIn = resolveBuiltInPlugin(input.installId);
       if (builtIn !== undefined) {
+        const previous = runtime.builtInPlugins.getState(builtIn.canonicalId);
+        await runtime.builtInPluginStateRepo.upsert({
+          canonicalId: builtIn.canonicalId,
+          enabled: input.enabled,
+          disabledComponents: previous.disabledComponents,
+        });
         runtime.builtInPlugins.setEnabled(builtIn.canonicalId, input.enabled);
+        if (!input.enabled) {
+          await runtime.retireBuiltInMcpServers(builtIn.canonicalId);
+        }
         return buildBuiltInOverview(builtIn);
       }
       return await pluginService.setEnabled(input.installId, input.enabled);
@@ -277,16 +287,19 @@ export function createPluginRouter(runtime: ServerRuntime) {
       const builtIn = resolveBuiltInPlugin(input.installId);
       if (builtIn !== undefined) {
         const record = runtime.builtInPlugins.toInstallRecord(builtIn);
+        const disabled = new Set(record.disabledComponents);
         return {
           scopeId,
           effectiveProjectId,
           installId: input.installId,
           kind: record.kind,
           isRepoLocal: false,
+          isBuiltIn: true,
           canonicalId: record.canonicalId,
           rootPath: builtIn.rootPath,
           schema: builtIn.manifest.config,
           mcpServers: undefined,
+          builtInServers: listBuiltInServerConfigSpecs(builtIn, disabled),
           hooks: undefined,
         };
       }
@@ -298,10 +311,12 @@ export function createPluginRouter(runtime: ServerRuntime) {
         installId: input.installId,
         kind: overview.record.kind,
         isRepoLocal: false,
+        isBuiltIn: false,
         canonicalId: overview.record.canonicalId,
         rootPath: snapshot?.rootPath,
         schema: snapshot?.manifest.config,
         mcpServers: snapshot?.mcpServers,
+        builtInServers: undefined,
         hooks: snapshot?.hooks,
       };
     }
@@ -325,10 +340,12 @@ export function createPluginRouter(runtime: ServerRuntime) {
       installId: undefined,
       kind: "plugin" as const,
       isRepoLocal: true,
+      isBuiltIn: false,
       canonicalId: localPlugin.canonicalId,
       rootPath: localPlugin.rootPath,
       schema: localPlugin.manifest.config,
       mcpServers: localPlugin.mcpServers,
+      builtInServers: undefined,
       hooks: localPlugin.hooks,
     };
   };
@@ -362,6 +379,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
         ...(target.mcpServers === undefined
           ? {}
           : { mcpServers: target.mcpServers }),
+        ...(target.builtInServers === undefined
+          ? {}
+          : { builtInServers: target.builtInServers }),
         ...(target.hooks === undefined ? {} : { hooks: target.hooks }),
         ...(target.rootPath === undefined
           ? {}
@@ -401,6 +421,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
         mcpHost: runtime.mcpHost,
         reconcileOperatorMcp: () => pluginService.reconcileMcp(),
       });
+      if (target.isBuiltIn) {
+        await runtime.retireBuiltInMcpServers(target.canonicalId);
+      }
       return { key: input.key, value };
     });
 
@@ -431,6 +454,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
         mcpHost: runtime.mcpHost,
         reconcileOperatorMcp: () => pluginService.reconcileMcp(),
       });
+      if (target.isBuiltIn) {
+        await runtime.retireBuiltInMcpServers(target.canonicalId);
+      }
       return { key: input.key, deleted };
     });
 
@@ -464,6 +490,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
               ...(target.schema === undefined ? {} : { schema: target.schema }),
             });
       await pluginService.reconcileMcp();
+      if (target.isBuiltIn) {
+        await runtime.retireBuiltInMcpServers(target.canonicalId);
+      }
       return status;
     });
 
@@ -480,6 +509,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
         key: input.key,
       });
       await pluginService.reconcileMcp();
+      if (target.isBuiltIn) {
+        await runtime.retireBuiltInMcpServers(target.canonicalId);
+      }
       return { key: input.key, deleted };
     });
 
@@ -502,6 +534,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
         urlFingerprint: input.urlFingerprint,
       });
       await pluginService.reconcileMcp();
+      if (target.isBuiltIn) {
+        await runtime.retireBuiltInMcpServers(target.canonicalId);
+      }
       return { confirmed: true };
     });
 
@@ -595,11 +630,26 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .handler(async ({ input }) => {
       const builtIn = resolveBuiltInPlugin(input.installId);
       if (builtIn !== undefined) {
+        const current = runtime.builtInPlugins.getState(builtIn.canonicalId);
+        const nextDisabled = new Set(current.disabledComponents);
+        if (input.enabled) {
+          nextDisabled.delete(input.componentKey);
+        } else {
+          nextDisabled.add(input.componentKey);
+        }
+        await runtime.builtInPluginStateRepo.upsert({
+          canonicalId: builtIn.canonicalId,
+          enabled: current.enabled,
+          disabledComponents: [...nextDisabled],
+        });
         runtime.builtInPlugins.setComponentDisabled(
           builtIn.canonicalId,
           input.componentKey,
           !input.enabled
         );
+        if (!input.enabled && input.componentKey.startsWith("mcp:")) {
+          await runtime.retireBuiltInMcpServers(builtIn.canonicalId);
+        }
         return buildBuiltInOverview(builtIn);
       }
       return await pluginService.setComponentEnabled(

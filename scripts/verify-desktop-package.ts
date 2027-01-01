@@ -272,6 +272,18 @@ export async function verifyDesktopPackage(
       `Missing bundled @aify/artifacts runtime manifest at ${artifactsRuntimeManifestPath}`
     );
   }
+  const deepseekManifestPath = path.join(
+    resourcesDir,
+    "resources",
+    "builtin-plugins",
+    "deepseek-tools",
+    "aify-plugin.json"
+  );
+  if (!existsSync(deepseekManifestPath)) {
+    problems.push(
+      `Missing bundled @aify/deepseek-tools manifest at ${deepseekManifestPath}`
+    );
+  }
 
   // Verify macOS Info.plist identity, loopback ATS key, and Mach-O architectures.
   if (platform === "darwin") {
