@@ -1,4 +1,5 @@
 import type { ApiServerStatus } from "@workspace/shared/api-status";
+import type { DesktopExternalOpenBridge } from "@workspace/shared/desktop-open";
 import type { DesktopUpdatesBridge } from "@workspace/shared/desktop-update";
 
 declare global {
@@ -21,6 +22,12 @@ declare global {
       setLanguage?(language: string): void;
       /** Open a local directory or file in the OS file manager. */
       openPath?(targetPath: string): Promise<string>;
+      /** List installed OS apps that can open a file or directory descriptor. */
+      listOpenApps?: DesktopExternalOpenBridge["listOpenApps"];
+      /** Open a local path with a registered OS app or the system default handler. */
+      openPathWithApp?: DesktopExternalOpenBridge["openPathWithApp"];
+      /** Reveal a local file or folder in Finder or the OS file manager. */
+      showItemInFolder?: DesktopExternalOpenBridge["showItemInFolder"];
       /** Open an HTTP(S) URL in the system browser. */
       openExternal?(targetUrl: string): Promise<void>;
       /** Auto-updater bridge; present only in the desktop shell. */

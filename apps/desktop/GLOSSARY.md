@@ -44,3 +44,9 @@ The architecture-specific static JSON file (`update-darwin-arm64.json` or
 `update-darwin-x64.json`) attached to a GitHub Release. It names the archive URL, version,
 SHA-256 digest, byte size, publication date, and optional release notes.
 _Avoid_: feed file, release metadata JSON
+
+**External Open**:
+Opening a local workspace file, workspace directory, or materialized **Deliverable** in an
+installed operating-system application, or revealing it in the OS file manager. It is distinct
+from the in-app **Viewer Registry** (`Open with`) switcher that selects a Plugin file viewer.
+_Avoid_: open with, system launcher, native open

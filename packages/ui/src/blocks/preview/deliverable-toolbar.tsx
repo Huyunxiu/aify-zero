@@ -1,20 +1,17 @@
 import { resolveFileViewer } from "@workspace/agent-client";
 import type { DeliverableRevision } from "@workspace/agent-client";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
-import {
-  DownloadIcon,
-  ExternalLinkIcon,
-  RotateCwIcon,
-} from "@workspace/ui/icons";
-import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
+import { DownloadIcon, RotateCwIcon } from "@workspace/ui/icons";
+import { fileNameOf } from "@workspace/ui/lib/workspace-path";
 import { useTranslation } from "react-i18next";
 
 import { DELIVERABLE_UI_FEATURES } from "./deliverable-ui-features";
 import {
   deliverableFileUrl,
   primaryDeliverableFile,
-  triggerOpenDeliverableInSystemApp,
+  resolveDeliverableLocalPath,
 } from "./deliverable-url";
+import { ExternalOpenSplitButton } from "./external-open-menu";
 
 export type DeliverableRevisionControlsProps = {
   readonly revisions: readonly DeliverableRevision[];
@@ -159,23 +156,21 @@ export function DeliverableExportControls({
           {showLabels ? t("outputs.download") : null}
         </a>
       ) : null}
-      {hasDesktopBridge() && primaryFile !== undefined ? (
-        <Button
-          aria-label={t("outputs.openExternal")}
-          onClick={() => {
-            triggerOpenDeliverableInSystemApp({
+      {primaryFile !== undefined ? (
+        <ExternalOpenSplitButton
+          filename={fileNameOf(primaryFile.relativePath) || title}
+          kind="file"
+          mediaType={primaryFile.mediaType}
+          resolvePath={() =>
+            resolveDeliverableLocalPath({
               deliverableId,
               revisionId: revision.id,
-            });
-          }}
-          size={showLabels ? "xs" : "icon-xs"}
-          title={t("outputs.openExternal")}
-          type="button"
+            })
+          }
+          showLabel={showLabels}
+          size="xs"
           variant="ghost"
-        >
-          <ExternalLinkIcon className="size-3.5" />
-          {showLabels ? t("outputs.openExternal") : null}
-        </Button>
+        />
       ) : null}
     </>
   );

@@ -18,8 +18,14 @@ import {
   useFileTreeSelection,
 } from "@pierre/trees/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { mediaTypeOfPath } from "@workspace/agent-client";
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
+import {
+  CloseTreeContextMenu,
+  ExternalOpenContextMenu,
+  ExternalOpenSplitButton,
+} from "@workspace/ui/blocks/preview/external-open-menu";
 import { useContentVersion } from "@workspace/ui/blocks/session-panel/use-content-version";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
@@ -39,14 +45,16 @@ import {
   RefreshCwIcon,
   Settings2Icon,
 } from "@workspace/ui/icons";
+import { useCanOpenLocally } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/transport/orpc";
-import { isDirectoryPath } from "@workspace/ui/lib/workspace-path";
+import { fileNameOf, isDirectoryPath } from "@workspace/ui/lib/workspace-path";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { DiffLayout } from "./code-preview";
 import { CODE_VIEW_STYLE, codeViewOptions, diffLayoutOf } from "./code-preview";
 import { selectOnlyPath, treeStyle } from "./file-tree";
+import { locateWorkspaceAbsolutePath } from "./files-view";
 import { Hint } from "./hint";
 import { lineCountsOf, reviewItemOf, treeInputOf } from "./review-model";
 import { SplitLayout, useTreePanel } from "./split-layout";
@@ -71,12 +79,20 @@ export type ReviewViewProps = {
 export function ReviewView({ active, sessionId }: ReviewViewProps) {
   const { t } = useTranslation();
   const isDark = useTheme().resolvedMode === "dark";
+  const canOpenLocally = useCanOpenLocally();
   const queryClient = useQueryClient();
   const { model } = useFileTree({
     paths: [],
     density: "default",
     icons: "complete",
     initialExpansion: "open",
+    // Keep baseline disabled so `renderContextMenu` toggles context menus reactively.
+    composition: {
+      contextMenu: {
+        enabled: false,
+        triggerMode: "right-click",
+      },
+    },
   });
   const selected = useFileTreeSelection(model);
 
@@ -195,6 +211,10 @@ export function ReviewView({ active, sessionId }: ReviewViewProps) {
   };
 
   const selectedChange = changedPaths.find((change) => change.path === path);
+  const openableFilePath =
+    path !== null && selectedChange?.status !== "deleted" ? path : null;
+  const workspaceRootLabel =
+    data?.kind === "changes" ? data.rootName : "workspace";
   const header =
     data?.kind === "changes"
       ? t("review.summary", { count: changedPaths.length })
@@ -264,6 +284,24 @@ export function ReviewView({ active, sessionId }: ReviewViewProps) {
               <span className="text-destructive">−{counts.deleted}</span>
             </span>
           )}
+          {unsupported === null ? (
+            <ExternalOpenSplitButton
+              filename={
+                openableFilePath !== null
+                  ? fileNameOf(openableFilePath)
+                  : workspaceRootLabel
+              }
+              kind={openableFilePath !== null ? "file" : "directory"}
+              mediaType={
+                openableFilePath !== null
+                  ? mediaTypeOfPath(openableFilePath)
+                  : undefined
+              }
+              resolvePath={() =>
+                locateWorkspaceAbsolutePath(sessionId, openableFilePath ?? ".")
+              }
+            />
+          ) : null}
           <Button
             aria-label={t("review.refresh")}
             className="shrink-0"
@@ -337,7 +375,48 @@ export function ReviewView({ active, sessionId }: ReviewViewProps) {
               </p>
             ) : null}
             <div className="min-h-0 flex-1 py-1">
-              <FileTree model={model} style={treeStyle(isDark)} />
+              <FileTree
+                model={model}
+                renderContextMenu={
+                  canOpenLocally
+                    ? (treeItem, context) => {
+                        const normalizedPath =
+                          treeItem.path.replace(/\/+$/, "") || ".";
+                        if (
+                          treeItem.kind === "file" &&
+                          changedPaths.find(
+                            (change) => change.path === normalizedPath
+                          )?.status === "deleted"
+                        ) {
+                          return (
+                            <CloseTreeContextMenu
+                              onClose={() => context.close()}
+                            />
+                          );
+                        }
+                        return (
+                          <ExternalOpenContextMenu
+                            filename={treeItem.name}
+                            kind={treeItem.kind}
+                            mediaType={
+                              treeItem.kind === "file"
+                                ? mediaTypeOfPath(normalizedPath)
+                                : undefined
+                            }
+                            onClose={() => context.close()}
+                            resolvePath={() =>
+                              locateWorkspaceAbsolutePath(
+                                sessionId,
+                                normalizedPath
+                              )
+                            }
+                          />
+                        );
+                      }
+                    : undefined
+                }
+                style={treeStyle(isDark)}
+              />
             </div>
           </>
         }

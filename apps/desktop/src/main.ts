@@ -37,6 +37,12 @@ import { ipcMain } from "electron/main";
 
 import { ipcContext } from "@/ipc/context";
 
+import { installExternalOpenIpc } from "./external-open/ipc";
+import { createMacOsPlatformAdapter } from "./external-open/macos-provider";
+import {
+  createFallbackPlatformAdapter,
+  ExternalOpenService,
+} from "./external-open/service";
 import { resolveDesktopLanguage, setDesktopLanguage } from "./i18n";
 import { OutboxConnection } from "./outbox/connection";
 import {
@@ -732,16 +738,7 @@ const installShellOpenExternalIpc = (): void => {
   ipcMain.handle(
     IPC_CHANNELS.OPEN_EXTERNAL,
     async (event, targetUrl: unknown): Promise<void> => {
-      const frame = event.senderFrame;
-      if (
-        frame === null ||
-        frame !== event.sender.mainFrame ||
-        !isTrustedDocument(frame.url)
-      ) {
-        throw new Error(
-          "Rejected openExternal request from an untrusted renderer"
-        );
-      }
+      assertTrustedFrame(event, "openExternal request");
       if (typeof targetUrl !== "string" || targetUrl.trim() === "") {
         throw new Error("openExternal target must be a non-empty HTTP(S) URL");
       }
@@ -759,6 +756,42 @@ const installShellOpenExternalIpc = (): void => {
       await shell.openExternal(parsed.href);
     }
   );
+};
+
+const isActiveServerLocal = (): boolean => {
+  const activeOrigin = server.origin ?? process.env.AIFY_API_ORIGIN?.trim();
+  if (!activeOrigin) {
+    return true;
+  }
+  try {
+    return isLoopbackOrigin(normalizeServerOrigin(activeOrigin));
+  } catch {
+    return false;
+  }
+};
+
+const registerExternalOpenIpc = (): void => {
+  const adapter =
+    process.platform === "darwin"
+      ? createMacOsPlatformAdapter({
+          app,
+          shell,
+          log: (message, error) => {
+            logger.warn(message, error);
+          },
+        })
+      : createFallbackPlatformAdapter(shell);
+
+  const service = new ExternalOpenService({
+    adapter,
+    isLocalServer: isActiveServerLocal,
+  });
+
+  installExternalOpenIpc({
+    ipcMain,
+    assertTrustedFrame,
+    service,
+  });
 };
 
 const onElectronReady = async () => {
@@ -865,6 +898,7 @@ const onElectronReady = async () => {
   installServerSelectionIpc();
   installShellOpenPathIpc();
   installShellOpenExternalIpc();
+  registerExternalOpenIpc();
   installChannelIpc(waitForOrigin);
 
   // Register update IPC before loading the window so a fast renderer never races it.

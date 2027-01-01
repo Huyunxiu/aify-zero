@@ -1270,6 +1270,18 @@
     "openWith": "打开方式",
     "viewerBuiltIn": "内置预览"
   },
+  "externalOpen": {
+    "open": "打开",
+    "openWithApp": "用 {{app}} 打开",
+    "openMenu": "选择外部应用",
+    "systemDefault": "系统默认应用",
+    "otherApps": "其他应用",
+    "showInFinder": "在访达中显示",
+    "showInFolder": "在文件夹中显示",
+    "openFailed": "无法打开",
+    "revealFailed": "无法在文件夹中显示",
+    "executableBlocked": "可执行文件不支持直接运行"
+  },
   "capabilities": {
     "open": "能力",
     "title": "能力",

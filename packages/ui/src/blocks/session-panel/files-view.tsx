@@ -17,6 +17,10 @@ import {
   singleFileDeliverableKindOf,
 } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
+import {
+  ExternalOpenContextMenu,
+  ExternalOpenSplitButton,
+} from "@workspace/ui/blocks/preview/external-open-menu";
 import { FileViewer } from "@workspace/ui/blocks/preview/file-viewer";
 import { PluginFileViewerHost } from "@workspace/ui/blocks/preview/file-viewer-open-with";
 import { useContentVersion } from "@workspace/ui/blocks/session-panel/use-content-version";
@@ -24,6 +28,7 @@ import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
 import { InputCopyButton } from "@workspace/ui/components/input-copy-button";
 import { FolderTreeIcon } from "@workspace/ui/icons";
+import { useCanOpenLocally } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/transport/orpc";
 import {
   ancestorDirectories,
@@ -78,6 +83,15 @@ function fileUrl(sessionId: string, path: string): string {
   return url.href;
 }
 
+/** Resolve a workspace-relative path (or `.`) to its local absolute path. */
+export async function locateWorkspaceAbsolutePath(
+  sessionId: string,
+  path: string
+): Promise<string> {
+  const located = await client.workspace.locate({ sessionId, path });
+  return located.absolutePath;
+}
+
 export function FilesView({
   active = true,
   onActiveFileChange,
@@ -92,11 +106,19 @@ export function FilesView({
   const activeFile = target?.path ?? null;
   const { t } = useTranslation();
   const isDark = useTheme().resolvedMode === "dark";
+  const canOpenLocally = useCanOpenLocally();
   const { model } = useFileTree({
     paths: [],
     density: "default",
     icons: "complete",
     initialExpansion: "closed",
+    // Keep baseline disabled so `renderContextMenu` toggles context menus reactively.
+    composition: {
+      contextMenu: {
+        enabled: false,
+        triggerMode: "right-click",
+      },
+    },
   });
   const selected = useFileTreeSelection(model);
 
@@ -241,7 +263,21 @@ export function FilesView({
           truncate="start"
           value={activeFile ?? rootName ?? ""}
         />
-        <div className="flex gap-2">
+        <div className="flex items-center gap-1.5">
+          <ExternalOpenSplitButton
+            filename={
+              activeFile !== null
+                ? fileNameOf(activeFile)
+                : (rootName ?? "workspace")
+            }
+            kind={activeFile !== null ? "file" : "directory"}
+            mediaType={
+              activeFile !== null ? mediaTypeOfPath(activeFile) : undefined
+            }
+            resolvePath={() =>
+              locateWorkspaceAbsolutePath(sessionId, activeFile ?? ".")
+            }
+          />
           <Button
             aria-label={showTree ? t("files.hideTree") : t("files.showTree")}
             aria-pressed={showTree}
@@ -281,7 +317,32 @@ export function FilesView({
               </p>
             ) : null}
             <div className="min-h-0 flex-1 py-1">
-              <FileTree model={model} style={treeStyle(isDark)} />
+              <FileTree
+                model={model}
+                renderContextMenu={
+                  canOpenLocally
+                    ? (item, context) => (
+                        <ExternalOpenContextMenu
+                          filename={item.name}
+                          kind={item.kind}
+                          mediaType={
+                            item.kind === "file"
+                              ? mediaTypeOfPath(item.path)
+                              : undefined
+                          }
+                          onClose={() => context.close()}
+                          resolvePath={() =>
+                            locateWorkspaceAbsolutePath(
+                              sessionId,
+                              apiPathOf(item.path)
+                            )
+                          }
+                        />
+                      )
+                    : undefined
+                }
+                style={treeStyle(isDark)}
+              />
             </div>
           </>
         }
@@ -438,6 +499,7 @@ function FilePreview({
         kind={deliverableKind}
         localEntryPath={statQuery.data?.absolutePath}
         mode={previewMode}
+        resolveExternalPath={() => locateWorkspaceAbsolutePath(sessionId, path)}
         title={name}
         totalBytes={statQuery.data?.bytes ?? 0}
       />

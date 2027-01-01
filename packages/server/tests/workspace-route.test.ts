@@ -1,7 +1,7 @@
 /**
  * Workspace route assembly tests using real app, real database, and real filesystem.
  */
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -157,6 +157,26 @@ describe("workspace routes", () => {
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toStrictEqual({
       error: "WORKSPACE_OUTSIDE",
+    });
+  });
+
+  test("locates workspace root, subdirectories, and files over HTTP", async () => {
+    const realRoot = realpathSync(root);
+
+    const rootRes = await openapi("/workspace/locate?sessionId=s1&path=.");
+    expect(rootRes.status).toBe(200);
+    await expect(rootRes.json()).resolves.toStrictEqual({
+      absolutePath: realRoot,
+      kind: "directory",
+    });
+
+    const fileRes = await openapi(
+      "/workspace/locate?sessionId=s1&path=hello.txt"
+    );
+    expect(fileRes.status).toBe(200);
+    await expect(fileRes.json()).resolves.toStrictEqual({
+      absolutePath: path.join(realRoot, "hello.txt"),
+      kind: "file",
     });
   });
 });

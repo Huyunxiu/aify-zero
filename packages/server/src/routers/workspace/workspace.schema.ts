@@ -20,6 +20,9 @@ export const listWorkspaceInput = sessionTarget;
 /** 取元数据：同上。 */
 export const statWorkspaceInput = sessionTarget;
 
+/** Locate a workspace file or directory path for local desktop actions. */
+export const locateWorkspaceInput = sessionTarget;
+
 /** 读文本页：行窗口带默认值，上限与 `maxLines` 一致。 */
 export const readWorkspaceInput = sessionTarget.extend({
   offset: z.coerce.number().int().min(1).default(1),
