@@ -365,6 +365,26 @@ A panel with its own background color and optical treatment: the page, a card, a
 the sidebar.
 _Avoid_: Background, panel, container
 
+**Transparency**:
+An appearance setting that lets the reader see the background through the
+**Surfaces** of any **Theme**. It is independent of the **Mode Preference**.
+_Avoid_: Transparent theme, transparent mode
+
+**Transparency Level**:
+The amount of background that the reader can see through the **Surfaces**
+when **Transparency** is on.
+_Avoid_: Image opacity, blur strength
+
+**Background Image**:
+A picture behind the **Surfaces** of the workspace. The reader can select
+it independently of the current **Theme**.
+_Avoid_: Wallpaper, theme image
+
+**Background Blur**:
+The amount of blur on the selected **Background Image**, in pixels. It is
+independent of the **Transparency Level**.
+_Avoid_: Transparency, window blur
+
 **Wash**:
 A hint painted with the foreground color over whatever surface is under it, so a hover or
 a selected state works on a page, a card, and a popover without knowing which one it is.

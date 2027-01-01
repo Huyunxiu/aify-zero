@@ -24,10 +24,38 @@ no longer opens is a doc bug, not a pass.
 | [Memory](memory.md)                               | `Memory` in Settings, the Project menu, Bot settings, or the Context Window | `docs/verify-aify-zero/scenes/memory.json`                                                                                 | `docs/verify-aify-zero/scripts/memory.ts`                                                                                                                                                                                                                                                                  |
 | [Run Guard](run-guard.md)                         | Settings budgets, an interrupted session, or a stopped Subagent notice      | fresh stacks: `edit-then-answer`, `run-guard-main-budget`, `run-guard-subagent`, `run-guard-loop` (the helper starts them) | `docs/verify-aify-zero/scripts/run-guard.ts`, `e2e/run-guard.e2e.ts`                                                                                                                                                                                                                                       |
 | [Outbox](outbox.md)                               | desktop notifications and the session Read Mark                             | `outbox`; `outbox-deliveries`; `unauthorized` (error); `slow-answer` (hidden page)                                         | `e2e/outbox.e2e.ts`, `e2e/outbox-hidden.e2e.ts`, `e2e/run-guard.e2e.ts`                                                                                                                                                                                                                                    |
+| [Transparency](transparency.md)                   | `Settings` → `Appearance` → `Transparency`                                  | `slow-answer`; any scene                                                                                                   | `e2e/transparency.e2e.ts`; Electron live check for macOS native material                                                                                                                                                                                                                                   |
 
 | [Plugin local-link](plugin-local-link.md) | `Capabilities` → `Plugins` → `Local link` (API `plugin/linkLocal` behind it) | `docs/verify-aify-zero/scenes/plugin-local-link.json`; `slow-answer` for the browser case | `docs/verify-aify-zero/scripts/plugin-local-link.ts`; `docs/verify-aify-zero/scripts/drive-plugins.ts`; `e2e/plugin-capabilities.e2e.ts`; `vp run verify:server-package` (packaged server host version) |
 | [Capabilities plugins](capabilities-plugins.md) | `Capabilities` in the sidebar → `Plugins`, `Skills`, `MCP Servers` | `slow-answer` (E2E); `docs/verify-aify-zero/scenes/plugin-local-link.json` (RPC ledger) | `e2e/plugin-capabilities.e2e.ts`; `docs/verify-aify-zero/scripts/drive-plugins.ts` |
 | [External Open](external-open.md) | Files View / Review View header split button and tree context menu; Outputs toolbar | `edit-then-answer`; `artifacts-and-deliverables` | `e2e/external-open.e2e.ts`; `docs/verify-aify-zero/scripts/desktop-scene.ts --smoke` |
+
+## Additional automated surfaces
+
+These surfaces have committed E2E coverage but no manual feature file yet. The cases map here
+so a changed case has an acceptance starting point. Add a feature file when a manual pass needs
+steps.
+
+| Surface                                                | Cases                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Bot delete (settings, sidebar, hidden Session)         | `e2e/bot-delete.e2e.ts`                                                  |
+| Bot avatar                                             | `e2e/bots-avatar.e2e.ts`                                                 |
+| Session panel context breakdown                        | `e2e/context-breakdown.e2e.ts`                                           |
+| Background job completion notice                       | `e2e/job-notice.e2e.ts`                                                  |
+| Main flow (project, session, message, changes)         | `e2e/journey.e2e.ts`                                                     |
+| Composer model picker                                  | `e2e/model-select.e2e.ts`                                                |
+| Plugin canvas and plugin pages                         | `e2e/plugin-canvas.e2e.ts`, `e2e/plugin-canvas-session.e2e.ts`           |
+| Provider models and presets                            | `e2e/provider-models.e2e.ts`, `e2e/provider-presets.e2e.ts`              |
+| Run Progress bar in Background Dock                    | `e2e/run-progress.e2e.ts`                                                |
+| Session order                                          | `e2e/session-order.e2e.ts`                                               |
+| Session panel collapse and layout                      | `e2e/session-panel-collapse.e2e.ts`                                      |
+| Session reconnect                                      | `e2e/session-reconnect.e2e.ts`                                           |
+| Sidebar collapse                                       | `e2e/sidebar-collapse.e2e.ts`                                            |
+| Sign-in gate (refused stored token, ticket redemption) | `e2e/sign-in-gate.e2e.ts`                                                |
+| Storybook desktop update and filter bar                | `e2e/storybook-desktop-update.e2e.ts`, `e2e/storybook-filter-bar.e2e.ts` |
+| Storybook stories with a `play` function               | `e2e/storybook-play-stories.e2e.ts`                                      |
+| Timer and inbox                                        | `e2e/timer.e2e.ts`                                                       |
+| Trace View in the Session Panel                        | `e2e/trace-view.e2e.ts`                                                  |
 
 ## Keep the map honest
 

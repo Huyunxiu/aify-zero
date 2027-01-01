@@ -27,24 +27,34 @@ describe(casesBySurface, () => {
 });
 
 describe(findUnmappedE2eCases, () => {
-  test("accepts a changed case named in the surface table", () => {
+  test("accepts a changed case named in both acceptance entry points", () => {
+    expect(
+      findUnmappedE2eCases({
+        changedPaths: ["e2e/outbox.e2e.ts"],
+        e2eGuide,
+        featureMap: "| Outbox | `outbox.e2e.ts` |",
+      })
+    ).toStrictEqual([]);
+  });
+
+  test("reports a case missing from the feature map", () => {
     expect(
       findUnmappedE2eCases({
         changedPaths: ["e2e/outbox.e2e.ts"],
         e2eGuide,
         featureMap: "",
       })
-    ).toStrictEqual([]);
+    ).toStrictEqual([{ file: "e2e/outbox.e2e.ts" }]);
   });
 
-  test("accepts a changed case named in the feature map", () => {
+  test("reports a case missing from the surface table", () => {
     expect(
       findUnmappedE2eCases({
         changedPaths: ["e2e/outbox-hidden.e2e.ts"],
         e2eGuide: "",
         featureMap: "| Outbox | `outbox-hidden.e2e.ts` |",
       })
-    ).toStrictEqual([]);
+    ).toStrictEqual([{ file: "e2e/outbox-hidden.e2e.ts" }]);
   });
 
   test("reports a changed case mentioned only in prose", () => {

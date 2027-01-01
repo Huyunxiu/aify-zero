@@ -19,6 +19,8 @@ import {
   useState,
 } from "react";
 
+import { TransparencyProvider } from "./transparency-provider";
+
 export type ModePreference = Mode | "system";
 export type ResolvedMode = Mode;
 
@@ -288,7 +290,7 @@ export function ThemeProvider({
 
   return (
     <ThemeProviderContext.Provider {...props} value={value}>
-      {children}
+      <TransparencyProvider>{children}</TransparencyProvider>
     </ThemeProviderContext.Provider>
   );
 }

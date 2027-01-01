@@ -193,6 +193,7 @@ Use these cases as a starting point for a change to one surface:
 | Run Guard budgets, Continue, and subagent stop              | `run-guard.e2e.ts`                                                                   |
 | Run Progress bar in Background Dock (short/long/model)      | `run-progress.e2e.ts`                                                                |
 | Outbox notifications and hidden-page Read Mark              | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`                                              |
+| Transparency and local background images                    | `transparency.e2e.ts`                                                                |
 | Bot delete (settings, sidebar, hidden Session)              | `bot-delete.e2e.ts`                                                                  |
 | Plugin detail and plugin pages                              | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
 | Main flow (project, session, message, changes)              | `journey.e2e.ts`                                                                     |

@@ -123,3 +123,41 @@ test("the model search hides every provider group when no model matches", async 
     });
   }
 });
+
+test("a sticky provider heading keeps the glass visible as models scroll", async ({
+  page,
+}) => {
+  const stack = await startStack({
+    scenario: {
+      name: "model-select",
+      models: [MODEL_ID, ...Array.from({ length: 16 }, (_, i) => `fake-${i}`)],
+      rules: [{ answer: "OK" }],
+    },
+  });
+  let failed = true;
+  try {
+    await page.goto(stack.loginUrl);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("switch", { name: "Transparency" }).click();
+    await page.getByRole("button", { name: "Back to app" }).click();
+    await page
+      .getByRole("combobox")
+      .filter({ hasText: MODEL_ID })
+      .first()
+      .click();
+    const group = page.getByRole("group", { name: PROVIDER_NAME });
+    const heading = group.getByText(PROVIDER_NAME, { exact: true });
+    await expect(heading).toBeVisible();
+    await group.getByRole("option").last().scrollIntoViewIfNeeded();
+    await expect(group.getByRole("option").first()).not.toBeInViewport();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(heading).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(heading).toHaveCSS("backdrop-filter", /blur\([1-9]/);
+    failed = false;
+  } finally {
+    await stack.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});

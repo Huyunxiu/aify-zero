@@ -1,4 +1,6 @@
+import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
+import { Button, buttonVariants } from "@workspace/ui/components/button";
 import {
   Select,
   SelectContent,
@@ -7,9 +9,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
+import { Slider } from "@workspace/ui/components/slider";
+import { Switch } from "@workspace/ui/components/switch";
 import { lockedThemeMode } from "@workspace/ui/theme";
 import { useTranslation } from "react-i18next";
 
+import { useTransparency } from "../transparency-provider";
 import {
   SettingGroup,
   SettingGroupHeader,
@@ -85,6 +90,131 @@ function SettingSelectRow<Value extends string>({
   );
 }
 
+function SettingSliderRow({
+  label,
+  value,
+  max,
+  unit,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  unit: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <>
+      <SettingSeparator />
+      <SettingItem variant="muted">
+        <SettingItemContent>
+          <SettingItemTitle>{label}</SettingItemTitle>
+        </SettingItemContent>
+        <SettingItemActions>
+          <div className="w-40">
+            <Slider
+              label={label}
+              showValue={false}
+              value={value}
+              max={max}
+              onChange={(next) => {
+                if (typeof next === "number") {
+                  onChange(next);
+                }
+              }}
+            />
+          </div>
+          <span className="w-10 text-right text-sm tabular-nums">
+            {value}
+            {unit}
+          </span>
+        </SettingItemActions>
+      </SettingItem>
+    </>
+  );
+}
+
+function TransparencySettings() {
+  const { t } = useTranslation();
+  const { background, blur, enabled, level, setEnabled } = useTransparency();
+  const title = t("settings.appearance.transparency.title");
+  return (
+    <SettingGroup className="mt-4">
+      <SettingItem variant="muted">
+        <SettingItemContent>
+          <SettingItemTitle>{title}</SettingItemTitle>
+        </SettingItemContent>
+        <SettingItemActions>
+          <Switch
+            aria-label={title}
+            checked={enabled}
+            onCheckedChange={setEnabled}
+          />
+        </SettingItemActions>
+      </SettingItem>
+      {enabled && (
+        <>
+          <SettingSliderRow
+            label={t("settings.appearance.transparency.level")}
+            unit="%"
+            {...level}
+          />
+          <SettingSeparator />
+          <SettingItem variant="muted">
+            <SettingItemContent>
+              <SettingItemTitle>
+                {t("settings.appearance.transparency.image")}
+              </SettingItemTitle>
+              {background.error && (
+                <p role="alert" className="text-destructive text-xs">
+                  {t("settings.appearance.transparency.error")}
+                </p>
+              )}
+            </SettingItemContent>
+            <SettingItemActions>
+              {background.hasImage && (
+                <Button
+                  variant="ghost"
+                  disabled={background.busy}
+                  onClick={() => void background.change(null)}
+                >
+                  {t("settings.appearance.transparency.remove")}
+                </Button>
+              )}
+              <FileInput
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                disabled={background.busy}
+                value={[]}
+                onReject={background.reject}
+                onValueChange={([file]) => {
+                  if (file) {
+                    void background.change(file);
+                  }
+                }}
+              >
+                <FileInputTrigger
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  {background.hasImage
+                    ? t("settings.appearance.transparency.replace")
+                    : t("settings.appearance.transparency.choose")}
+                </FileInputTrigger>
+              </FileInput>
+            </SettingItemActions>
+          </SettingItem>
+          {background.hasImage && (
+            <SettingSliderRow
+              label={t("settings.appearance.transparency.blur")}
+              unit="px"
+              {...blur}
+            />
+          )}
+        </>
+      )}
+    </SettingGroup>
+  );
+}
+
 export function AppearanceSettings() {
   const { t } = useTranslation();
   const themeContext = useTheme();
@@ -134,6 +264,7 @@ export function AppearanceSettings() {
           onChange={themeContext.setModePreference}
         />
       </SettingGroup>
+      <TransparencySettings />
     </div>
   );
 }

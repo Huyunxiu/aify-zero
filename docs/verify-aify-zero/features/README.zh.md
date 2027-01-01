@@ -25,10 +25,37 @@
 | [记忆](memory.zh.md)                      | 设置、项目菜单、Bot 设置或上下文窗口中的「记忆」   | `docs/verify-aify-zero/scenes/memory.json`                                                                      | `docs/verify-aify-zero/scripts/memory.ts`                                                                                                                                                                                           |
 | [运行护栏](run-guard.zh.md)               | 设置里的预算、被拦停的会话或被拦停的子代理通知     | 新现场：`edit-then-answer`、`run-guard-main-budget`、`run-guard-subagent`、`run-guard-loop`（辅助脚本自己启动） | `docs/verify-aify-zero/scripts/run-guard.ts`、`e2e/run-guard.e2e.ts`                                                                                                                                                                |
 | [发件箱](outbox.zh.md)                    | 桌面通知与会话的已读标记                           | `outbox`；`outbox-deliveries`；`unauthorized`（错误）；`slow-answer`（隐藏页面）                                | `e2e/outbox.e2e.ts`、`e2e/outbox-hidden.e2e.ts`、`e2e/run-guard.e2e.ts`                                                                                                                                                             |
+| [透明效果](transparency.zh.md)            | `Settings` → `Appearance` → `Transparency`         | `slow-answer`；任意现场                                                                                         | `e2e/transparency.e2e.ts`；macOS Electron 原生材质实机检查                                                                                                                                                                          |
 
 | [插件 local-link](plugin-local-link.zh.md) | `能力` → `插件` → `本地链接`（背后是 API `plugin/linkLocal`） | `docs/verify-aify-zero/scenes/plugin-local-link.json`；浏览器用例用 `slow-answer` | `docs/verify-aify-zero/scripts/plugin-local-link.ts`；`docs/verify-aify-zero/scripts/drive-plugins.ts`；`e2e/plugin-capabilities.e2e.ts`；`vp run verify:server-package`（打包服务器 host version） |
 | [能力中心插件](capabilities-plugins.zh.md) | 侧栏 `能力` → `插件`、`Skills`、`MCP 服务器` | `slow-answer`（E2E）；`docs/verify-aify-zero/scenes/plugin-local-link.json`（RPC 账本） | `e2e/plugin-capabilities.e2e.ts`；`docs/verify-aify-zero/scripts/drive-plugins.ts` |
 | [外部打开](external-open.zh.md) | 文件视图与改动视图标题栏拆分按钮、文件树右键菜单；产出工具栏 | `edit-then-answer`；`artifacts-and-deliverables` | `e2e/external-open.e2e.ts`；`docs/verify-aify-zero/scripts/desktop-scene.ts --smoke` |
+
+## 只有自动化覆盖的表面
+
+这些表面已有端到端用例，但还没有手工特性文件。用例在这里也登记，改动用例时仍有验收起点。
+需要手工步骤时再补特性文件。
+
+| 表面                               | 用例                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| Bot 删除（设置页、侧栏、隐藏会话） | `e2e/bot-delete.e2e.ts`                                                  |
+| Bot 头像                           | `e2e/bots-avatar.e2e.ts`                                                 |
+| 会话面板上下文拆分                 | `e2e/context-breakdown.e2e.ts`                                           |
+| 后台任务完成通知                   | `e2e/job-notice.e2e.ts`                                                  |
+| 主流程（项目、会话、消息、改动）   | `e2e/journey.e2e.ts`                                                     |
+| 编辑框模型选择器                   | `e2e/model-select.e2e.ts`                                                |
+| 插件画布与插件页面                 | `e2e/plugin-canvas.e2e.ts`、`e2e/plugin-canvas-session.e2e.ts`           |
+| 供应商模型与预设                   | `e2e/provider-models.e2e.ts`、`e2e/provider-presets.e2e.ts`              |
+| Background Dock 运行进度条         | `e2e/run-progress.e2e.ts`                                                |
+| 会话顺序                           | `e2e/session-order.e2e.ts`                                               |
+| 会话面板折叠与布局                 | `e2e/session-panel-collapse.e2e.ts`                                      |
+| 会话重连                           | `e2e/session-reconnect.e2e.ts`                                           |
+| 侧栏折叠                           | `e2e/sidebar-collapse.e2e.ts`                                            |
+| 登录入口（拒绝已存令牌、兑换票据） | `e2e/sign-in-gate.e2e.ts`                                                |
+| Storybook 桌面更新与过滤栏         | `e2e/storybook-desktop-update.e2e.ts`、`e2e/storybook-filter-bar.e2e.ts` |
+| 带 `play` 函数的 Storybook 故事    | `e2e/storybook-play-stories.e2e.ts`                                      |
+| 定时器与收件箱                     | `e2e/timer.e2e.ts`                                                       |
+| 会话面板的 Trace View              | `e2e/trace-view.e2e.ts`                                                  |
 
 ## 让地图保持诚实
 

@@ -3,6 +3,10 @@ export const LOCAL_STORAGE_KEYS = {
   LANGUAGE: "lang",
   THEME: "theme",
   UI_THEME: "ui-theme",
+  BACKGROUND_BLUR: "background-blur",
+  BACKGROUND_IMAGE_REVISION: "background-image-revision",
+  TRANSPARENCY: "transparency",
+  TRANSPARENCY_LEVEL: "transparency-level",
   /** The Icon Style that the interface uses for its icons. */
   ICON_STYLE: "icon-style",
   MODEL_ID: "model-id",

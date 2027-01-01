@@ -27,18 +27,22 @@ export const casesBySurface = (source: string): string => {
   return nextHeading === null ? rest : rest.slice(0, nextHeading.index);
 };
 
-/** Changed E2E cases that are absent from both acceptance entry points. */
+/** Changed E2E cases that are absent from either acceptance entry point. */
 export const findUnmappedE2eCases = (input: {
   readonly changedPaths: readonly string[];
   readonly e2eGuide: string;
   readonly featureMap: string;
 }): E2eGuideCoverageProblem[] => {
-  const mapped = `${casesBySurface(input.e2eGuide)}\n${input.featureMap}`;
+  const bySurface = casesBySurface(input.e2eGuide);
 
   return input.changedPaths
-    .filter(
-      (file) => E2E_CASE.test(file) && !mapped.includes(path.basename(file))
-    )
+    .filter((file) => {
+      if (!E2E_CASE.test(file)) {
+        return false;
+      }
+      const name = path.basename(file);
+      return !bySurface.includes(name) || !input.featureMap.includes(name);
+    })
     .toSorted()
     .map((file) => ({ file }));
 };
