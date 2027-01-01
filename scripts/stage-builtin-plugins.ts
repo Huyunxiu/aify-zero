@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { WORKSPACE_ROOT } from "../packages/db/src/paths";
 import { buildArtifactRuntimeAssets } from "../plugins/artifacts/scripts/build-runtime";
+import { BUNDLED_BUILTIN_PLUGINS } from "./builtin-plugin-catalog";
 
 /**
  * Stages bundled first-party Built-in Plugin packages into `directory`.
@@ -16,22 +17,7 @@ import { buildArtifactRuntimeAssets } from "../plugins/artifacts/scripts/build-r
  *   - `apps/desktop`: `resources/builtin-plugins/<plugin>`, carried by `extraResource`.
  */
 export async function stageBuiltInPlugins(directory: string): Promise<void> {
-  const plugins = [
-    {
-      dirName: "artifacts",
-      canonicalId: "@aify/artifacts",
-      hasUi: true,
-      hasRuntime: true,
-    },
-    {
-      dirName: "deepseek-tools",
-      canonicalId: "@aify/deepseek-tools",
-      hasUi: false,
-      hasRuntime: false,
-    },
-  ] as const;
-
-  for (const plugin of plugins) {
+  for (const plugin of BUNDLED_BUILTIN_PLUGINS) {
     const sourceRoot = path.join(WORKSPACE_ROOT, "plugins", plugin.dirName);
     const manifestPath = path.join(sourceRoot, "aify-plugin.json");
     if (!existsSync(manifestPath)) {

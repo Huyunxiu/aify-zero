@@ -28,6 +28,11 @@ import path from "node:path";
 
 import { HOST_VERSION_ENV } from "@workspace/shared/plugin";
 
+import {
+  BUNDLED_BUILTIN_PLUGINS,
+  FORBIDDEN_STDIO_BUNDLE_SYMBOLS,
+} from "./builtin-plugin-catalog";
+
 const ROOT = path.resolve(import.meta.dirname, "..");
 const SERVER_DIST = path.join(ROOT, "apps", "server", "dist");
 const DESKTOP_PACKAGE = path.join(ROOT, "apps", "desktop", "package.json");
@@ -149,16 +154,36 @@ const main = async (): Promise<void> => {
       "apps/server/dist/index.js is missing; run `vp run @workspace/server-app#build` first"
     );
   }
-  const deepSeekManifest = path.join(
-    SERVER_DIST,
-    "builtin-plugins",
-    "deepseek-tools",
-    "aify-plugin.json"
+  const builtinPluginsDir = path.join(SERVER_DIST, "builtin-plugins");
+  for (const plugin of BUNDLED_BUILTIN_PLUGINS) {
+    const pluginDir = path.join(builtinPluginsDir, plugin.dirName);
+    const manifestPath = path.join(pluginDir, "aify-plugin.json");
+    if (!existsSync(manifestPath)) {
+      throw new Error(
+        `apps/server/dist/builtin-plugins/${plugin.dirName}/aify-plugin.json is missing`
+      );
+    }
+    for (const skillName of plugin.skillNames) {
+      for (const skillFile of ["SKILL.md", "SKILL.zh.md"]) {
+        const skillPath = path.join(pluginDir, "skills", skillName, skillFile);
+        if (!existsSync(skillPath)) {
+          throw new Error(
+            `apps/server/dist/builtin-plugins/${plugin.dirName}/skills/${skillName}/${skillFile} is missing`
+          );
+        }
+      }
+    }
+  }
+  const serverBundle = readFileSync(
+    path.join(SERVER_DIST, "index.js"),
+    "utf-8"
   );
-  if (!existsSync(deepSeekManifest)) {
-    throw new Error(
-      "apps/server/dist/builtin-plugins/deepseek-tools/aify-plugin.json is missing"
-    );
+  for (const symbol of FORBIDDEN_STDIO_BUNDLE_SYMBOLS) {
+    if (serverBundle.includes(symbol)) {
+      throw new Error(
+        `apps/server/dist/index.js must not contain stdio CLI symbol "${symbol}"`
+      );
+    }
   }
   const desktopVersion = readDesktopVersion();
   const higherVersion = nextVersion(desktopVersion);
