@@ -326,6 +326,7 @@ export function createDeepSeekToolsTransport(
 
   let closed = false;
   const activeControllers = new Set<AbortController>();
+  const controllersById = new Map<string | number, AbortController>();
 
   const transport: MCPTransport = {
     start(): Promise<void> {
@@ -338,16 +339,42 @@ export function createDeepSeekToolsTransport(
         controller.abort();
       }
       activeControllers.clear();
+      controllersById.clear();
       transport.onclose?.();
       return Promise.resolve();
     },
-    send(message): Promise<void> {
+    send(
+      message,
+      sendOptions?: { readonly signal?: AbortSignal }
+    ): Promise<void> {
       if (closed || !("method" in message)) {
         return Promise.resolve();
       }
       const req = message as JsonRpcRequest;
+      if (req.method === "notifications/cancelled") {
+        const requestId = req.params?.requestId;
+        if (typeof requestId === "string" || typeof requestId === "number") {
+          controllersById.get(requestId)?.abort();
+        }
+        return Promise.resolve();
+      }
+
       const controller = new AbortController();
       activeControllers.add(controller);
+      if (req.id !== undefined) {
+        controllersById.set(req.id, controller);
+      }
+      const sendSignal = sendOptions?.signal;
+      const onSendAbort = () => {
+        controller.abort(sendSignal?.reason);
+      };
+      if (sendSignal !== undefined) {
+        if (sendSignal.aborted) {
+          controller.abort(sendSignal.reason);
+        } else {
+          sendSignal.addEventListener("abort", onSendAbort, { once: true });
+        }
+      }
 
       void handleDeepSeekToolsRpc(clientConfig, req, controller.signal)
         .then((response) => {
@@ -368,7 +395,16 @@ export function createDeepSeekToolsTransport(
           }
         })
         .finally(() => {
+          if (sendSignal !== undefined) {
+            sendSignal.removeEventListener("abort", onSendAbort);
+          }
           activeControllers.delete(controller);
+          if (
+            req.id !== undefined &&
+            controllersById.get(req.id) === controller
+          ) {
+            controllersById.delete(req.id);
+          }
         });
 
       return Promise.resolve();

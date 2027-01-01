@@ -811,7 +811,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     registrySources: registrySourceRepo,
     paths,
     getPluginManifestSchema: (canonicalId) =>
-      pluginService.getManifestSchema(canonicalId),
+      pluginService.getManifestSchema(canonicalId) ??
+      builtInPlugins.get(canonicalId)?.manifest.config,
     currentHostVersion: hostVersion,
     installExternalItem: async ({
       canonicalId,

@@ -8,12 +8,15 @@ const MAX_TEXT_BYTES = 48 * 1024;
 const MAX_INLINE_CONTENT_CHARS = 4000;
 
 function capUtf8(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, "utf-8") <= maxBytes) {
+  const buf = Buffer.from(text, "utf-8");
+  if (buf.byteLength <= maxBytes) {
     return text;
   }
-  const sliced = Buffer.from(text, "utf-8")
-    .subarray(0, maxBytes)
-    .toString("utf-8");
+  let end = maxBytes;
+  while (end > 0 && (buf[end]! & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  const sliced = buf.subarray(0, end).toString("utf-8");
   return `${sliced}\n\n[Truncated at ${Math.round(maxBytes / 1024)} KB.]`;
 }
 

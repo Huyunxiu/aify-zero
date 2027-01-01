@@ -512,6 +512,18 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
 }
 
+function isPrivateOrLoopbackIpv4(a: number, b: number): boolean {
+  return (
+    a === 127 ||
+    a === 10 ||
+    a === 0 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
 /**
  * Determine whether a hostname refers to a loopback, link-local, or private LAN address.
  *
@@ -536,35 +548,33 @@ export function isLoopbackOrPrivateHost(hostname: string): boolean {
 
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(normalized);
   if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    if (a === 127 || a === 10 || a === 0) {
-      return true;
-    }
-    if (a === 169 && b === 254) {
-      return true;
-    }
-    if (a === 172 && b >= 16 && b <= 31) {
-      return true;
-    }
-    if (a === 192 && b === 168) {
-      return true;
-    }
-    if (a === 100 && b >= 64 && b <= 127) {
-      return true;
-    }
+    return isPrivateOrLoopbackIpv4(Number(ipv4[1]), Number(ipv4[2]));
   }
 
-  if (
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    normalized.startsWith("fe80:") ||
-    normalized.startsWith("::ffff:127.") ||
-    normalized.startsWith("::ffff:10.") ||
-    normalized.startsWith("::ffff:192.168.") ||
-    normalized.startsWith("::ffff:169.254.")
-  ) {
-    return true;
+  if (normalized.includes(":")) {
+    const mappedDotted =
+      /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(normalized);
+    if (mappedDotted) {
+      return isPrivateOrLoopbackIpv4(
+        Number(mappedDotted[1]),
+        Number(mappedDotted[2])
+      );
+    }
+
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/u.exec(
+      normalized
+    );
+    if (mappedHex) {
+      const hi = Number.parseInt(mappedHex[1]!, 16);
+      return isPrivateOrLoopbackIpv4(hi >> 8, hi & 0xff);
+    }
+
+    if (
+      /^f[cd][0-9a-f]{0,2}:/u.test(normalized) ||
+      /^fe[89ab][0-9a-f]?:/u.test(normalized)
+    ) {
+      return true;
+    }
   }
 
   return false;

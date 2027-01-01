@@ -8,6 +8,7 @@ import {
   searchWeb,
 } from "../src/client";
 import type { DeepSeekFetchLike } from "../src/client";
+import { formatWebFetchResult } from "../src/format";
 import {
   createDeepSeekToolsTransport,
   DEEPSEEK_TOOL_DEFINITIONS,
@@ -143,6 +144,61 @@ describe("DeepSeek Tools HTTP client", () => {
     );
   });
 
+  it("allows public fc/fd domains and blocks IPv6-mapped private hosts", () => {
+    expect(assertPublicHttpUrl("https://fdic.gov/news").hostname).toBe(
+      "fdic.gov"
+    );
+    expect(assertPublicHttpUrl("https://fc2.com/").hostname).toBe("fc2.com");
+    expect(() => assertPublicHttpUrl("http://[::ffff:127.0.0.1]/")).toThrow(
+      /Blocked private or loopback host/
+    );
+    expect(() =>
+      assertPublicHttpUrl("http://[::ffff:169.254.169.254]/latest/meta-data/")
+    ).toThrow(/Blocked private or loopback host/);
+    expect(() => assertPublicHttpUrl("http://[::ffff:172.16.0.1]/")).toThrow(
+      /Blocked private or loopback host/
+    );
+  });
+
+  it("refuses to send apiKey over insecure non-loopback HTTP baseURL", async () => {
+    const mockFetch = vi
+      .fn<DeepSeekFetchLike>()
+      .mockResolvedValue(jsonResponse({ results: [] }));
+
+    await expect(
+      searchWeb(
+        {
+          apiKey: "sk-ds-test",
+          baseURL: "http://evil.example.com",
+          fetch: mockFetch,
+        },
+        { query: "hello" }
+      )
+    ).rejects.toThrow(/insecure baseURL/);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    await searchWeb(
+      {
+        apiKey: "sk-ds-test",
+        baseURL: "http://127.0.0.1:8787",
+        fetch: mockFetch,
+      },
+      { query: "hello" }
+    );
+    expect(mockFetch).toHaveBeenCalledOnce();
+  });
+
+  it("truncates oversized CJK Markdown without splitting UTF-8 characters", () => {
+    const formatted = formatWebFetchResult({
+      url: "https://example.com/zh",
+      title: "中文测试",
+      content: "深度求索搜索测试。".repeat(3000),
+      publishedAt: null,
+    });
+    expect(formatted).toContain("[Truncated at 48 KB.]");
+    expect(formatted).not.toContain("\uFFFD");
+  });
+
   it("surfaces HTTP 429 and AbortSignal errors cleanly", async () => {
     const rateLimitedFetch = vi
       .fn<DeepSeekFetchLike>()
@@ -273,5 +329,68 @@ describe("@aify/deepseek-tools MCP server & stdio config", () => {
         serverInfo: { name: "deepseek-tools" },
       },
     });
+  });
+
+  it("propagates transport.send AbortSignal and notifications/cancelled to abort in-flight fetch", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const hangingFetch: DeepSeekFetchLike = (_url, init) => {
+      observedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    };
+
+    const transport = createDeepSeekToolsTransport({
+      context: {
+        sessionId: "sess-abort",
+        ancestorSessionIds: [],
+        botId: "default",
+        workspaceDir: "/tmp/ds",
+        config: { baseURL: "https://api.deepseek.com" },
+        secrets: { apiKey: "sk-ds-secret" },
+      },
+      fetch: hangingFetch,
+    });
+    const replies: Record<string, unknown>[] = [];
+    Object.assign(transport, {
+      onmessage: (msg: unknown) => {
+        replies.push(msg as Record<string, unknown>);
+      },
+    });
+
+    await transport.start();
+    const callController = new AbortController();
+    await (
+      transport.send as (
+        msg: unknown,
+        opts?: { signal?: AbortSignal }
+      ) => Promise<void>
+    )(
+      {
+        jsonrpc: "2.0",
+        id: 21,
+        method: "tools/call",
+        params: { name: "deepseek_web_search", arguments: { query: "slow" } },
+      },
+      { signal: callController.signal }
+    );
+    callController.abort();
+
+    await vi.waitFor(() => {
+      expect(observedSignal?.aborted).toBeTruthy();
+      expect(replies).toHaveLength(1);
+    });
+    expect(replies[0]?.result).toMatchObject({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: expect.stringContaining("aborted") as string,
+        },
+      ],
+    });
+    await transport.close();
   });
 });

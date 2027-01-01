@@ -149,6 +149,17 @@ const main = async (): Promise<void> => {
       "apps/server/dist/index.js is missing; run `vp run @workspace/server-app#build` first"
     );
   }
+  const deepSeekManifest = path.join(
+    SERVER_DIST,
+    "builtin-plugins",
+    "deepseek-tools",
+    "aify-plugin.json"
+  );
+  if (!existsSync(deepSeekManifest)) {
+    throw new Error(
+      "apps/server/dist/builtin-plugins/deepseek-tools/aify-plugin.json is missing"
+    );
+  }
   const desktopVersion = readDesktopVersion();
   const higherVersion = nextVersion(desktopVersion);
   const dir = mkdtempSync(path.join(tmpdir(), "aify-server-package-"));
@@ -247,8 +258,27 @@ const main = async (): Promise<void> => {
         );
       }
 
+      const deepSeekConfigRes = await postRpc(
+        apiUrl,
+        token,
+        "plugin/getConfig",
+        {
+          installId: "builtin:@aify/deepseek-tools",
+          scope: "operator",
+        }
+      );
+      if (
+        deepSeekConfigRes.status !== 200 ||
+        !deepSeekConfigRes.text.includes("@aify/deepseek-tools") ||
+        !deepSeekConfigRes.text.includes("apiKey")
+      ) {
+        throw new Error(
+          `the packaged server did not register @aify/deepseek-tools: ${deepSeekConfigRes.status} ${deepSeekConfigRes.text}`
+        );
+      }
+
       console.log(
-        `[verify:server-package] PASS hostVersion=${desktopVersion}; rejected ${higherVersion}; artifacts runtime=react-v1`
+        `[verify:server-package] PASS hostVersion=${desktopVersion}; rejected ${higherVersion}; artifacts runtime=react-v1; deepseek-tools=registered`
       );
     } finally {
       child.kill("SIGTERM");

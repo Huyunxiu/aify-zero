@@ -163,6 +163,7 @@ async function summarizeResult(
   result: CallToolResult,
   server: McpServerConfig,
   definition: McpToolDefinition,
+  sanitize: (text: string) => string,
   attachments?: McpAttachmentTarget
 ): Promise<McpToolOutput> {
   const lines: string[] = [];
@@ -203,6 +204,7 @@ async function summarizeResult(
         ) {
           decodedImageBytes += rawBytes.byteLength;
           try {
+            const safeName = sanitize(imageCandidate.name);
             const normalized = await normalizeImage(rawBytes);
             const ref = await saveAttachment({
               sessionDir: attachments.sessionDir,
@@ -214,11 +216,11 @@ async function summarizeResult(
               ...(normalized.originalDimensions === undefined
                 ? {}
                 : { originalDimensions: normalized.originalDimensions }),
-              name: imageCandidate.name,
+              name: safeName,
             });
             savedAttachments.push(ref);
             lines.push(
-              `[Attached image ${imageCandidate.name} (${normalized.mediaType}, ${normalized.width}x${normalized.height}, ${normalized.data.byteLength} bytes)]`
+              `[Attached image ${safeName} (${normalized.mediaType}, ${normalized.width}x${normalized.height}, ${normalized.data.byteLength} bytes)]`
             );
             parts.push({
               type: imageCandidate.kind,
@@ -399,6 +401,7 @@ export function createMcpTool({
           result,
           server,
           definition,
+          sanitize,
           attachments
         );
         let uiRef: PluginViewUiRef | undefined;

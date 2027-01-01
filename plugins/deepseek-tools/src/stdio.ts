@@ -5,6 +5,7 @@
  * Allows the exact same plugin package to be distributed as an external
  * `@official` Registry plugin over stdio without rewriting any tool logic.
  */
+import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 import { DEFAULT_DEEPSEEK_BASE_URL } from "./client";
@@ -44,19 +45,40 @@ export function startDeepSeekToolsStdioServer(
     } catch {
       return;
     }
-    void handleDeepSeekToolsRpc(config, parsed).then((response) => {
-      if (response !== undefined) {
-        process.stdout.write(`${JSON.stringify(response)}\n`);
-      }
-    });
+    void handleDeepSeekToolsRpc(config, parsed)
+      .then((response) => {
+        if (response !== undefined) {
+          process.stdout.write(`${JSON.stringify(response)}\n`);
+        }
+      })
+      .catch((error: unknown) => {
+        if (typeof parsed.id === "string" || typeof parsed.id === "number") {
+          process.stdout.write(
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              id: parsed.id,
+              error: {
+                code: -32_603,
+                message: error instanceof Error ? error.message : String(error),
+              },
+            })}\n`
+          );
+        }
+      });
   });
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined &&
-  (process.argv[1].endsWith("/stdio.ts") ||
-    process.argv[1].endsWith("/stdio.js"));
+function isMainEntry(): boolean {
+  if (process.argv[1] === undefined) {
+    return false;
+  }
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(import.meta.filename);
+  } catch {
+    return false;
+  }
+}
 
-if (isMainEntry) {
+if (isMainEntry()) {
   startDeepSeekToolsStdioServer();
 }

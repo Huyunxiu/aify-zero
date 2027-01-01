@@ -1,4 +1,5 @@
 import {
+  isSafeSecretTransportUrl,
   normalizeScopeRef,
   OPERATOR_SCOPE_ID,
   validateConfigFieldValue,
@@ -89,7 +90,33 @@ function evaluateBuiltInServerHealth(input: {
     }
   }
 
-  const ready = missingKeys.length === 0 && blockedSecretKeys.length === 0;
+  const carriesSecret = Object.entries(input.schema).some(
+    ([key, field]) =>
+      field.secret === true &&
+      (requiredKeys.includes(key) ||
+        (input.secretValues.get(key)?.trim().length ?? 0) > 0)
+  );
+  const insecureUrlKeys: string[] = [];
+  if (carriesSecret) {
+    for (const [key, field] of Object.entries(input.schema)) {
+      if (field.type !== "string" || field.format !== "url") {
+        continue;
+      }
+      const value = input.configValues.get(key);
+      if (
+        typeof value === "string" &&
+        value.trim().length > 0 &&
+        !isSafeSecretTransportUrl(value.trim())
+      ) {
+        insecureUrlKeys.push(key);
+      }
+    }
+  }
+
+  const ready =
+    missingKeys.length === 0 &&
+    blockedSecretKeys.length === 0 &&
+    insecureUrlKeys.length === 0;
   const reasonParts: string[] = [];
   if (missingKeys.length > 0) {
     reasonParts.push(`Missing required config: ${missingKeys.join(", ")}`);
@@ -97,6 +124,11 @@ function evaluateBuiltInServerHealth(input: {
   if (blockedSecretKeys.length > 0) {
     reasonParts.push(
       `Blocked inherited secret(s): ${blockedSecretKeys.join(", ")}`
+    );
+  }
+  if (insecureUrlKeys.length > 0) {
+    reasonParts.push(
+      `Built-in MCP server carrying Managed Secrets requires "https://" or a loopback localhost URL for: ${insecureUrlKeys.join(", ")}`
     );
   }
 

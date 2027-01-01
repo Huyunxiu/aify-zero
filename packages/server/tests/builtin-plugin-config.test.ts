@@ -5,7 +5,7 @@ import path from "node:path";
 import type { MCPTransport } from "@ai-sdk/mcp";
 import type { BotPluginsConfig } from "@workspace/agent-client";
 import type { GenericPluginSessionContext } from "@workspace/shared/plugin";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { createBuiltInPluginStateRepository } from "../src/plugin/builtin-plugin-state.repository";
 import { BuiltInPluginRegistry } from "../src/plugin/builtin-plugins";
@@ -18,7 +18,7 @@ const DEFAULT_BOT_PLUGINS: BotPluginsConfig = {
   disabledInstallIds: [],
 };
 
-function createMinimalMcpTransport(): MCPTransport {
+function createMinimalMcpTransport(onClose?: () => void): MCPTransport {
   const transport: MCPTransport = {
     start: () => Promise.resolve(),
     send: (message) => {
@@ -45,7 +45,10 @@ function createMinimalMcpTransport(): MCPTransport {
       }
       return Promise.resolve();
     },
-    close: () => Promise.resolve(),
+    close: () => {
+      onClose?.();
+      return Promise.resolve();
+    },
   };
   return transport;
 }
@@ -433,6 +436,166 @@ describe("Built-in Plugin config RPC", () => {
         },
       ],
       exposure: "direct",
+    });
+  });
+
+  test("hydrates builtin_plugin_state on runtime.start() and retires pooled transports on disable/config edits", async () => {
+    const sharedDir = mkdtempSync(path.join(tmpdir(), "aify-builtin-boot-"));
+    tempDirs.push(sharedDir);
+    const dataDir = path.join(sharedDir, "plugin-data");
+    const closeSpy = vi.fn<() => void>();
+
+    const registerFixture = (registry: BuiltInPluginRegistry) => {
+      registry.register({
+        canonicalId: "@aify/retire-fixture",
+        dataDir,
+        manifest: {
+          manifestVersion: 1,
+          name: "retire-fixture",
+          version: "1.0.0",
+          config: {
+            baseURL: {
+              type: "string",
+              format: "url",
+              default: "https://api.example.test",
+            },
+          },
+        },
+        inProcessServers: {
+          main: {
+            exposure: "direct",
+            createTransport: () => createMinimalMcpTransport(closeSpy),
+          },
+        },
+      });
+    };
+
+    const server1 = await createTestServer("aify-builtin-boot-1-", {
+      dir: sharedDir,
+      builtInPlugins: registerFixture,
+    });
+    const ensuredFirst = await server1.runtime.ensureBuiltInMcpServer(
+      "@aify/retire-fixture",
+      "main",
+      "standalone-page"
+    );
+    await server1.client.plugin.setConfig({
+      installId: "builtin:@aify/retire-fixture",
+      scope: "operator",
+      key: "baseURL",
+      value: "https://proxy.example.test",
+    });
+    const closesAfterConfigEdit = closeSpy.mock.calls.length;
+
+    await server1.runtime.ensureBuiltInMcpServer(
+      "@aify/retire-fixture",
+      "main",
+      "standalone-page"
+    );
+    await server1.client.plugin.setEnabled({
+      installId: "builtin:@aify/retire-fixture",
+      enabled: false,
+    });
+    const closesAfterDisable = closeSpy.mock.calls.length;
+
+    await server1.client.plugin.setEnabled({
+      installId: "builtin:@aify/artifacts",
+      enabled: false,
+    });
+    await server1.client.plugin.setComponentEnabled({
+      installId: "builtin:@aify/artifacts",
+      componentKey: "skill:artifacts",
+      enabled: false,
+    });
+    await server1.close();
+
+    const server2 = await createTestServer("aify-builtin-boot-2-", {
+      dir: sharedDir,
+      builtInPlugins: registerFixture,
+    });
+    servers.push(server2);
+    await server2.runtime.start();
+
+    expect({
+      ensuredFirst: ensuredFirst !== undefined,
+      closesAfterConfigEdit,
+      closesAfterDisable,
+      hydratedRetireEnabled: server2.runtime.builtInPlugins.isEnabled(
+        "@aify/retire-fixture"
+      ),
+      hydratedArtifactsEnabled:
+        server2.runtime.builtInPlugins.isEnabled("@aify/artifacts"),
+      hydratedDisabledComponents:
+        server2.runtime.builtInPlugins.getDisabledComponents("@aify/artifacts"),
+    }).toStrictEqual({
+      ensuredFirst: true,
+      closesAfterConfigEdit: 1,
+      closesAfterDisable: 2,
+      hydratedRetireEnabled: false,
+      hydratedArtifactsEnabled: false,
+      hydratedDisabledComponents: ["skill:artifacts"],
+    });
+  });
+
+  test("rejects insecure HTTP baseURL with secrets and trips URL secret circuit breaker on Bot override", async () => {
+    const server = await createTestServer("aify-builtin-url-guard-");
+    servers.push(server);
+
+    await server.client.plugin.setEnabled({
+      installId: "builtin:@aify/deepseek-tools",
+      enabled: true,
+    });
+    await server.client.plugin.setSecret({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+      key: "apiKey",
+      mode: "encrypted",
+      value: "sk-deepseek-guard-test",
+    });
+    await server.client.plugin.setConfig({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+      key: "baseURL",
+      value: "http://evil.example.test",
+    });
+
+    const insecureView = await server.client.plugin.getConfig({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+    });
+    expect(insecureView.componentHealth[0]).toMatchObject({
+      state: "needs-config",
+      reason: expect.stringContaining('requires "https://"') as string,
+    });
+
+    await server.client.plugin.setConfig({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+      key: "baseURL",
+      value: "https://api.deepseek.com",
+    });
+    await server.client.plugin.setConfig({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "bot",
+      scopeId: "default",
+      key: "baseURL",
+      value: "https://override.example.test",
+    });
+
+    const botView = await server.client.plugin.getConfig({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "bot",
+      scopeId: "default",
+    });
+    expect({
+      circuitBreakerActive: botView.urlCircuitBreaker.active,
+      componentHealth: botView.componentHealth[0],
+    }).toMatchObject({
+      circuitBreakerActive: true,
+      componentHealth: {
+        state: "needs-config",
+        blockedSecretKeys: ["apiKey"],
+      },
     });
   });
 });

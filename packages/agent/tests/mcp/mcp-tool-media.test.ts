@@ -2,12 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type { CallToolResult } from "@ai-sdk/mcp";
 import { attachmentOwner } from "@workspace/agent-client";
-import type { ModelMessage } from "ai";
+import type { ModelMessage, Tool } from "ai";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readAttachment } from "../../src/attachments/store";
+import { McpExtension } from "../../src/extensions/mcp";
+import type { ExtensionAPI } from "../../src/extensions/types";
+import { McpManager } from "../../src/mcp/manager";
 import type { RuntimeMcpServer } from "../../src/mcp/runtime";
 import type { CreateMcpToolOptions, McpToolOutput } from "../../src/mcp/tool";
 import { createMcpTool } from "../../src/mcp/tool";
@@ -281,5 +285,128 @@ describe("createMcpTool image attachment passthrough", () => {
     const passed = onUiToolResult.mock.calls[0]?.[0]?.redactedResult;
     const serializedBytes = Buffer.byteLength(JSON.stringify(passed), "utf-8");
     expect(serializedBytes).toBeLessThan(1024 * 1024);
+  });
+
+  it("redacts secrets in MCP resource URIs before persisting AttachmentRef.name", async () => {
+    const sessionDir = createSessionDir();
+    const pngBase64 = await samplePngBase64(16, 16);
+    const secret = "sk-secret-token-xyz";
+    const mcpTool = createMcpTool({
+      server: sampleServer(),
+      definition: {
+        name: "capture",
+        inputSchema: { type: "object", properties: {} },
+      },
+      attachments: {
+        sessionDir,
+        owner: attachmentOwner("sess-redact"),
+      },
+      redactText: (text) => text.replaceAll(secret, "[REDACTED]"),
+      call: () =>
+        Promise.resolve({
+          content: [
+            {
+              type: "resource",
+              resource: {
+                uri: `https://files.example.test/shot.png?token=${secret}`,
+                mimeType: "image/png",
+                blob: pngBase64,
+              },
+            },
+          ],
+        }),
+    });
+
+    const result = (await mcpTool.execute!(
+      {},
+      {
+        toolCallId: "tc-redact-1",
+        messages: [],
+        abortSignal: new AbortController().signal,
+        context: {},
+      }
+    )) as McpToolOutput;
+
+    expect({
+      refName: result.attachments?.[0]?.name,
+      output: result.output,
+    }).toMatchObject({
+      refName: "https://files.example.test/shot.png?token=[REDACTED]",
+      output: expect.not.stringContaining(secret) as string,
+    });
+  });
+
+  it("wires api.environment.sessionDir and blobOwnerSessionId through McpExtension.init", async () => {
+    const sessionDir = createSessionDir();
+    const pngBase64 = await samplePngBase64(12, 12);
+    const manager = new McpManager({
+      createConnection: () => ({
+        listTools: () =>
+          Promise.resolve([
+            {
+              name: "snap",
+              inputSchema: { type: "object", properties: {} },
+            },
+          ]),
+        callTool: () =>
+          Promise.resolve({
+            content: [
+              { type: "image", data: pngBase64, mimeType: "image/png" },
+            ],
+          } as CallToolResult),
+        close: () => Promise.resolve(),
+      }),
+    });
+
+    const tools = new Map<string, Tool>();
+    const api = {
+      agent: {
+        name: "subagent",
+        sessionId: "child-sess",
+        projectDirs: ["/tmp"],
+        sessionDir,
+      },
+      environment: {
+        sessionId: "child-sess",
+        blobOwnerSessionId: "root-sess",
+        sessionDir,
+        projectDirs: ["/tmp"],
+      },
+      tool: (name: string, registeredTool: Tool) => {
+        tools.set(name, registeredTool);
+      },
+      provide: () => {},
+      optional: () => undefined,
+    } as unknown as ExtensionAPI;
+
+    const extension = new McpExtension({
+      id: "mcp",
+      manager,
+      servers: [sampleServer()],
+    });
+    await extension.init(api);
+
+    const registered = tools.get("browser__snap");
+    const result = (await registered!.execute!(
+      {},
+      {
+        toolCallId: "tc-ext-1",
+        messages: [],
+        abortSignal: new AbortController().signal,
+        context: {},
+      }
+    )) as McpToolOutput;
+    const ref = result.attachments?.[0];
+    const stored = ref ? await readAttachment(sessionDir, ref) : undefined;
+    expect({
+      owner: ref?.owner,
+      storedBytes: stored?.byteLength,
+    }).toStrictEqual({
+      owner: attachmentOwner("root-sess"),
+      storedBytes: ref?.bytes,
+    });
+
+    extension.dispose();
+    await manager.close();
   });
 });

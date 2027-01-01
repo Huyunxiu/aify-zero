@@ -1,4 +1,7 @@
-import { isLoopbackOrPrivateHost } from "@workspace/shared/plugin";
+import {
+  isLoopbackOrPrivateHost,
+  isSafeSecretTransportUrl,
+} from "@workspace/shared/plugin";
 
 export const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
 export const DEFAULT_DEEPSEEK_TIMEOUT_MS = 30_000;
@@ -205,6 +208,11 @@ async function postJson(
   }
 
   const baseURL = normalizeBaseURL(config.baseURL);
+  if (!isSafeSecretTransportUrl(baseURL)) {
+    throw new DeepSeekToolsError(
+      `Refusing to send DeepSeek API key over insecure baseURL "${baseURL}". Use https:// or a loopback localhost URL.`
+    );
+  }
   const url = `${baseURL}${endpointPath}`;
   const timeoutMs = config.timeoutMs ?? DEFAULT_DEEPSEEK_TIMEOUT_MS;
   const fetchFn = config.fetch ?? globalThis.fetch;
