@@ -9,6 +9,7 @@ import { ButtonGroup } from "@workspace/ui/components/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -38,6 +39,7 @@ import {
 } from "@workspace/ui/lib/external-open-prefs";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 export interface ExternalOpenTargetProps {
@@ -55,8 +57,34 @@ export interface ExternalOpenSplitButtonProps extends ExternalOpenTargetProps {
   readonly showLabel?: boolean;
 }
 
+export interface ExternalOpenAnchorRect {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly width: number;
+  readonly height: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface ExternalOpenContextMenuProps extends ExternalOpenTargetProps {
+  readonly anchorRect?: ExternalOpenAnchorRect;
   readonly onClose: () => void;
+}
+
+const MENU_VIEWPORT_MARGIN = 8;
+
+function contextMenuAnchorPoint(
+  anchorRect: ExternalOpenAnchorRect | undefined
+): { readonly left: number; readonly top: number } {
+  if (anchorRect === undefined) {
+    return { left: MENU_VIEWPORT_MARGIN, top: MENU_VIEWPORT_MARGIN };
+  }
+  return {
+    left: anchorRect.left,
+    top: anchorRect.height === 0 ? anchorRect.top : anchorRect.bottom + 4,
+  };
 }
 
 function usePreferredAppId(preferenceKey: string | undefined): string | null {
@@ -304,9 +332,11 @@ export function ExternalOpenSplitButton({
               </span>
             </DropdownMenuItem>
           ) : executableRestricted ? (
-            <DropdownMenuLabel>
-              {t("externalOpen.executableBlocked")}
-            </DropdownMenuLabel>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>
+                {t("externalOpen.executableBlocked")}
+              </DropdownMenuLabel>
+            </DropdownMenuGroup>
           ) : null}
 
           {otherApps.length > 0 ? (
@@ -370,6 +400,7 @@ export function CloseTreeContextMenu({
  * right-clicking any file or folder offers type-matched OS apps and Reveal.
  */
 export function ExternalOpenContextMenu({
+  anchorRect,
   filename,
   kind,
   mediaType,
@@ -378,6 +409,9 @@ export function ExternalOpenContextMenu({
 }: ExternalOpenContextMenuProps) {
   const { t } = useTranslation();
   const [showOther, setShowOther] = React.useState(false);
+  const [position, setPosition] = React.useState(() =>
+    contextMenuAnchorPoint(anchorRect)
+  );
   const menuRef = React.useRef<HTMLDivElement>(null);
   const {
     canOpen,
@@ -391,8 +425,99 @@ export function ExternalOpenContextMenu({
     runReveal,
   } = useExternalOpenMenuState({ filename, kind, mediaType, resolvePath });
 
+  React.useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (menu === null) {
+      return;
+    }
+    const rect = menu.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const anchorPoint = contextMenuAnchorPoint(anchorRect);
+    let { left } = anchorPoint;
+    let { top } = anchorPoint;
+    if (left + rect.width > viewportWidth - MENU_VIEWPORT_MARGIN) {
+      left = viewportWidth - rect.width - MENU_VIEWPORT_MARGIN;
+    }
+    if (left < MENU_VIEWPORT_MARGIN) {
+      left = MENU_VIEWPORT_MARGIN;
+    }
+    if (top + rect.height > viewportHeight - MENU_VIEWPORT_MARGIN) {
+      top =
+        anchorRect === undefined
+          ? viewportHeight - rect.height - MENU_VIEWPORT_MARGIN
+          : anchorRect.top - rect.height - 4;
+    }
+    if (top < MENU_VIEWPORT_MARGIN) {
+      top = MENU_VIEWPORT_MARGIN;
+    }
+    setPosition((previous) =>
+      previous.left === left && previous.top === top ? previous : { left, top }
+    );
+  }, [anchorRect, showOther]);
+
+  React.useEffect(() => {
+    const menu = menuRef.current;
+    if (menu === null) {
+      return;
+    }
+    const firstItem =
+      menu.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    (firstItem ?? menu).focus();
+  }, [otherApps.length, primaryApps.length]);
+
+  React.useEffect(() => {
+    const menu = menuRef.current;
+    if (menu === null) {
+      return;
+    }
+    // Native listener on the portaled menu keeps arrows/Home/End away from
+    // the tree's shadow-DOM key handler, which blocks those keys while open.
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+        return;
+      }
+      const items = [
+        ...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ];
+      if (items.length === 0) {
+        return;
+      }
+      const currentIndex = items.indexOf(
+        document.activeElement as HTMLButtonElement
+      );
+      let nextIndex: number | undefined;
+      if (event.key === "ArrowDown") {
+        nextIndex = (currentIndex + 1) % items.length;
+      } else if (event.key === "ArrowUp") {
+        nextIndex = (currentIndex - 1 + items.length) % items.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = items.length - 1;
+      }
+      if (nextIndex === undefined) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      items[nextIndex]?.focus();
+    };
+    menu.addEventListener("keydown", handleKeyDown);
+    return () => {
+      menu.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onClose]);
+
   if (!canOpen) {
     return <CloseTreeContextMenu onClose={onClose} />;
+  }
+
+  if (typeof document === "undefined") {
+    return null;
   }
 
   const handleOpen = (app?: ExternalAppOption): void => {
@@ -403,38 +528,6 @@ export function ExternalOpenContextMenu({
   const handleReveal = (): void => {
     onClose();
     void runReveal();
-  };
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    const items = [
-      ...(menuRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitem"]'
-      ) ?? []),
-    ];
-    if (items.length === 0) {
-      return;
-    }
-    const currentIndex = items.indexOf(
-      document.activeElement as HTMLButtonElement
-    );
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      items[(currentIndex + 1) % items.length]?.focus();
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      items[(currentIndex - 1 + items.length) % items.length]?.focus();
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      items[0]?.focus();
-    } else if (event.key === "End") {
-      event.preventDefault();
-      items.at(-1)?.focus();
-    }
   };
 
   const itemClass =
@@ -459,13 +552,14 @@ export function ExternalOpenContextMenu({
     );
   };
 
-  return (
+  return createPortal(
     <div
-      className="min-w-48 max-w-64 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
+      className="fixed z-50 min-w-48 max-w-64 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
+      data-file-tree-context-menu-root="true"
       data-part="menu"
-      onKeyDown={handleKeyDown}
       ref={menuRef}
       role="menu"
+      style={{ left: position.left, top: position.top }}
       tabIndex={-1}
     >
       {primaryApps.length > 0 ? (
@@ -523,6 +617,7 @@ export function ExternalOpenContextMenu({
         <FolderOpenIcon className="size-4" />
         <span className="min-w-0 flex-1 truncate">{revealLabel}</span>
       </button>
-    </div>
+    </div>,
+    document.body
   );
 }

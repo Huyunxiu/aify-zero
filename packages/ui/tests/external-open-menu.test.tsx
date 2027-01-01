@@ -317,7 +317,7 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
     await settle();
 
     const buttons = [
-      ...view.container.querySelectorAll<HTMLButtonElement>("button"),
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
     ];
     const cursorBtn = buttons.find((button) =>
       button.textContent?.includes("Cursor")
@@ -527,7 +527,123 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
     await view.unmount();
   });
 
-  test("ExternalOpenContextMenu supports Escape and ArrowDown keyboard navigation", async () => {
+  test("restricted executable dropdown shows the blocked label without crashing the renderer", async () => {
+    installMockDesktop({
+      listOpenApps: () =>
+        Promise.resolve({
+          apps: [],
+          canOpenDefault: false,
+          executableRestricted: true,
+          preferenceKey: "ext:.dmg",
+        }),
+    });
+
+    const view = await renderWithQuery(
+      <ExternalOpenSplitButton
+        filename="Installer.dmg"
+        kind="file"
+        resolvePath={() => Promise.resolve("/tmp/Installer.dmg")}
+      />
+    );
+    await settle();
+
+    const { trigger } = splitButtons(view.container);
+    await act(async () => {
+      trigger?.click();
+      await Promise.resolve();
+    });
+
+    expect(document.body.textContent).toContain(
+      "Executables cannot run directly"
+    );
+    expect(document.body.textContent).toContain("Show in Finder");
+
+    await view.unmount();
+  });
+
+  test("ExternalOpenContextMenu portals to the body, clamps inside the viewport, and focuses the first item", async () => {
+    installMockDesktop();
+    const originalInnerWidth = window.innerWidth;
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1440,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 700,
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function measuredRect(this: HTMLElement): DOMRect {
+        if (this.getAttribute("role") === "menu") {
+          return {
+            bottom: 500,
+            height: 300,
+            left: 0,
+            right: 220,
+            top: 200,
+            width: 220,
+            x: 0,
+            y: 200,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+        return {
+          bottom: 0,
+          height: 0,
+          left: 0,
+          right: 0,
+          top: 0,
+          width: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+    );
+
+    const view = await renderWithQuery(
+      <ExternalOpenContextMenu
+        anchorRect={{
+          bottom: 100,
+          height: 0,
+          left: 1328,
+          right: 1328,
+          top: 100,
+          width: 0,
+          x: 1328,
+          y: 100,
+        }}
+        filename="index.ts"
+        kind="file"
+        onClose={() => {}}
+        resolvePath={() => Promise.resolve("/tmp/index.ts")}
+      />
+    );
+    await settle();
+
+    const menu = document.body.querySelector<HTMLDivElement>('[role="menu"]');
+    if (menu === null) {
+      throw new Error("context menu did not portal to the body");
+    }
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.dataset.fileTreeContextMenuRoot).toBe("true");
+    expect(menu.style.left).toBe("1212px");
+    expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
+    expect(document.activeElement?.textContent).toContain("Cursor");
+
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: originalInnerWidth,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: originalInnerHeight,
+    });
+    await view.unmount();
+  });
+
+  test("ExternalOpenContextMenu supports Escape and Arrow/Home/End keyboard navigation", async () => {
     installMockDesktop();
     const onClose = vi.fn<() => void>();
 
@@ -541,10 +657,8 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
     );
     await settle();
 
-    const menu = view.container.querySelector<HTMLDivElement>('[role="menu"]');
-    const firstItem =
-      view.container.querySelector<HTMLButtonElement>('[role="menuitem"]');
-    firstItem?.focus();
+    const menu = document.body.querySelector<HTMLDivElement>('[role="menu"]');
+    expect(document.activeElement?.textContent).toContain("Cursor");
 
     await act(async () => {
       menu?.dispatchEvent(
@@ -553,6 +667,22 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
       await Promise.resolve();
     });
     expect(document.activeElement?.textContent).toContain("Visual Studio Code");
+
+    await act(async () => {
+      menu?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "End", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    expect(document.activeElement?.textContent).toContain("Show in Finder");
+
+    await act(async () => {
+      menu?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Home", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    expect(document.activeElement?.textContent).toContain("Cursor");
 
     await act(async () => {
       menu?.dispatchEvent(

@@ -396,6 +396,7 @@ export function ReviewView({ active, sessionId }: ReviewViewProps) {
                         }
                         return (
                           <ExternalOpenContextMenu
+                            anchorRect={context.anchorRect}
                             filename={treeItem.name}
                             kind={treeItem.kind}
                             mediaType={

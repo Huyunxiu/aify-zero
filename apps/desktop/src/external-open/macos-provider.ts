@@ -17,6 +17,7 @@ const execFileAsync = promisify(execFile);
 const OSASCRIPT_BIN = "/usr/bin/osascript";
 const OPEN_BIN = "/usr/bin/open";
 const DISCOVERY_TIMEOUT_MS = 4000;
+const ICON_LOOKUP_TIMEOUT_MS = 6000;
 const MAX_ICON_CACHE_ENTRIES = 256;
 
 // UniformTypeIdentifiers lacks JXA BridgeSupport, so `UTType` must be looked up
@@ -113,6 +114,48 @@ function run(argv) {
 }
 `;
 
+// NSWorkspace.iconForFile returns the real per-app icon on macOS. Electron
+// app.getFileIcon can return the same generic placeholder for every .app
+// bundle, so JXA renders a 32px PNG and Electron stays as the fallback.
+export const MACOS_ICON_JXA = `
+ObjC.import("AppKit");
+function iconDataUrl(appPath, size) {
+  const icon = $.NSWorkspace.sharedWorkspace.iconForFile(appPath);
+  if (!icon || icon.isNil()) {
+    return null;
+  }
+  const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, size, size, 8, 4, true, false, "NSCalibratedRGBColorSpace", 0, 0);
+  if (!rep || rep.isNil()) {
+    return null;
+  }
+  const context = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep);
+  if (!context || context.isNil()) {
+    return null;
+  }
+  $.NSGraphicsContext.setCurrentContext(context);
+  icon.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, size, size), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);
+  const png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
+  if (!png || png.isNil()) {
+    return null;
+  }
+  const base64 = ObjC.unwrap(png.base64EncodedStringWithOptions(0));
+  return base64 ? "data:image/png;base64," + String(base64) : null;
+}
+function run(argv) {
+  const paths = JSON.parse(argv[0] || "[]");
+  const out = {};
+  for (let i = 0; i < paths.length; i++) {
+    const appPath = String(paths[i]);
+    try {
+      out[appPath] = iconDataUrl(appPath, 32);
+    } catch (error) {
+      out[appPath] = null;
+    }
+  }
+  return JSON.stringify(out);
+}
+`;
+
 interface MacOsDiscoveryPayload {
   readonly defaultPath?: string | null;
   readonly apps?: readonly {
@@ -137,7 +180,8 @@ export interface MacOsOpenProviderDeps {
 
 /**
  * Create the macOS LaunchServices external-open adapter using built-in
- * `osascript` (JXA), Electron `app.getFileIcon`, and `/usr/bin/open`.
+ * `osascript` (JXA), AppKit `NSWorkspace.iconForFile` icons with Electron
+ * `app.getFileIcon` as fallback, and `/usr/bin/open`.
  */
 export function createMacOsPlatformAdapter(
   deps: MacOsOpenProviderDeps
@@ -147,25 +191,74 @@ export function createMacOsPlatformAdapter(
     deps.runCommand ??
     ((file, args, options) => execFileAsync(file, [...args], options));
 
-  async function resolveIcon(appPath: string): Promise<string | undefined> {
-    if (iconCache.has(appPath)) {
-      return iconCache.get(appPath);
+  function rememberIcon(appPath: string, dataUrl: string | undefined): void {
+    if (!iconCache.has(appPath) && iconCache.size >= MAX_ICON_CACHE_ENTRIES) {
+      const oldestKey = iconCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        iconCache.delete(oldestKey);
+      }
+    }
+    iconCache.set(appPath, dataUrl);
+  }
+
+  async function lookupIconsViaJxa(
+    appPaths: readonly string[]
+  ): Promise<ReadonlyMap<string, string>> {
+    const found = new Map<string, string>();
+    if (appPaths.length === 0) {
+      return found;
     }
     try {
-      const image = await deps.app.getFileIcon(appPath, { size: "small" });
-      const dataUrl = image.isEmpty() ? undefined : image.toDataURL();
-      if (iconCache.size >= MAX_ICON_CACHE_ENTRIES) {
-        const oldestKey = iconCache.keys().next().value;
-        if (oldestKey !== undefined) {
-          iconCache.delete(oldestKey);
+      const res = await runCommand(
+        OSASCRIPT_BIN,
+        ["-l", "JavaScript", "-e", MACOS_ICON_JXA, JSON.stringify(appPaths)],
+        {
+          timeout: ICON_LOOKUP_TIMEOUT_MS,
+          maxBuffer: 4 * 1024 * 1024,
+        }
+      );
+      const stdout = res.stdout.trim();
+      if (stdout === "") {
+        return found;
+      }
+      const parsed = JSON.parse(stdout) as Record<string, unknown>;
+      for (const [appPath, value] of Object.entries(parsed)) {
+        if (typeof value === "string" && value.startsWith("data:image/")) {
+          found.set(appPath, value);
         }
       }
-      iconCache.set(appPath, dataUrl);
-      return dataUrl;
+    } catch (error) {
+      deps.log?.("macOS external app icon lookup failed", error);
+    }
+    return found;
+  }
+
+  async function fallbackFileIcon(
+    appPath: string
+  ): Promise<string | undefined> {
+    try {
+      const image = await deps.app.getFileIcon(appPath, { size: "normal" });
+      return image.isEmpty() ? undefined : image.toDataURL();
     } catch {
-      iconCache.set(appPath, undefined);
       return undefined;
     }
+  }
+
+  async function resolveIcons(appPaths: readonly string[]): Promise<void> {
+    const missing = [...new Set(appPaths)].filter(
+      (appPath) => !iconCache.has(appPath)
+    );
+    if (missing.length === 0) {
+      return;
+    }
+    const fromJxa = await lookupIconsViaJxa(missing);
+    await Promise.all(
+      missing.map(async (appPath) => {
+        const dataUrl =
+          fromJxa.get(appPath) ?? (await fallbackFileIcon(appPath));
+        rememberIcon(appPath, dataUrl);
+      })
+    );
   }
 
   async function discover(
@@ -211,23 +304,22 @@ export function createMacOsPlatformAdapter(
         typeof item.appPath === "string" && item.appPath.trim() !== ""
     );
 
-    const enriched = await Promise.all(
-      rawItems.map(async (item): Promise<RawDiscoveredApp> => {
-        const iconDataUrl = await resolveIcon(item.appPath);
-        const name =
-          item.name?.trim() ||
-          path.basename(item.appPath).replace(/\.app$/i, "");
-        const id = item.bundleId?.trim() || item.appPath;
-        return {
-          id,
-          name,
-          appPath: item.appPath,
-          ...(item.bundleId ? { bundleId: item.bundleId } : {}),
-          ...(iconDataUrl === undefined ? {} : { iconDataUrl }),
-          isDefault: defaultPath !== null && item.appPath === defaultPath,
-        };
-      })
-    );
+    await resolveIcons(rawItems.map((item) => item.appPath));
+
+    const enriched = rawItems.map((item): RawDiscoveredApp => {
+      const iconDataUrl = iconCache.get(item.appPath);
+      const name =
+        item.name?.trim() || path.basename(item.appPath).replace(/\.app$/i, "");
+      const id = item.bundleId?.trim() || item.appPath;
+      return {
+        id,
+        name,
+        appPath: item.appPath,
+        ...(item.bundleId ? { bundleId: item.bundleId } : {}),
+        ...(iconDataUrl === undefined ? {} : { iconDataUrl }),
+        isDefault: defaultPath !== null && item.appPath === defaultPath,
+      };
+    });
 
     return enriched;
   }

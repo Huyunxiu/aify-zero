@@ -323,6 +323,7 @@ export function FilesView({
                   canOpenLocally
                     ? (item, context) => (
                         <ExternalOpenContextMenu
+                          anchorRect={context.anchorRect}
                           filename={item.name}
                           kind={item.kind}
                           mediaType={

@@ -20,6 +20,7 @@ import { installExternalOpenIpc } from "../src/external-open/ipc";
 import {
   createMacOsPlatformAdapter,
   MACOS_DISCOVERY_JXA,
+  MACOS_ICON_JXA,
 } from "../src/external-open/macos-provider";
 import type { RunExternalCommand } from "../src/external-open/macos-provider";
 import {
@@ -504,9 +505,16 @@ describe(ExternalOpenService, () => {
 });
 
 describe("platform adapters and IPC wiring", () => {
-  it("macOS adapter parses JXA discovery, caches icons, and launches with execFile argument arrays", async () => {
-    const runCommand = vi.fn<RunExternalCommand>((file) => {
+  it("macOS adapter parses JXA discovery, resolves distinct NSWorkspace icons, caches them, and launches with execFile argument arrays", async () => {
+    const iconDataUrls: Record<string, string> = {
+      "/Applications/Cursor.app": "data:image/png;base64,CURSOR_ICON",
+      "/Applications/Zed.app": "data:image/png;base64,ZED_ICON",
+    };
+    const runCommand = vi.fn<RunExternalCommand>((file, args) => {
       if (file === "/usr/bin/osascript") {
+        if (args.includes(MACOS_ICON_JXA)) {
+          return Promise.resolve({ stdout: JSON.stringify(iconDataUrls) });
+        }
         return Promise.resolve({
           stdout: JSON.stringify({
             defaultPath: "/Applications/Cursor.app",
@@ -515,6 +523,11 @@ describe("platform adapters and IPC wiring", () => {
                 appPath: "/Applications/Cursor.app",
                 bundleId: "com.todesktop.cursor",
                 name: "Cursor",
+              },
+              {
+                appPath: "/Applications/Zed.app",
+                bundleId: "dev.zed.Zed",
+                name: "Zed",
               },
             ],
           }),
@@ -525,7 +538,7 @@ describe("platform adapters and IPC wiring", () => {
     const getFileIcon = vi.fn<() => Promise<NativeImage>>(() =>
       Promise.resolve({
         isEmpty: () => false,
-        toDataURL: () => "data:image/png;base64,ICON",
+        toDataURL: () => "data:image/png;base64,PLACEHOLDER",
       } as unknown as NativeImage)
     );
     const shell = {
@@ -547,18 +560,47 @@ describe("platform adapters and IPC wiring", () => {
     await adapter.discover(classified);
 
     expect(MACOS_DISCOVERY_JXA).toContain('NSClassFromString("UTType")');
+    expect(MACOS_ICON_JXA).toContain("iconForFile");
     expect(first).toStrictEqual([
       {
         id: "com.todesktop.cursor",
         name: "Cursor",
         appPath: "/Applications/Cursor.app",
         bundleId: "com.todesktop.cursor",
-        iconDataUrl: "data:image/png;base64,ICON",
+        iconDataUrl: "data:image/png;base64,CURSOR_ICON",
         isDefault: true,
       },
+      {
+        id: "dev.zed.Zed",
+        name: "Zed",
+        appPath: "/Applications/Zed.app",
+        bundleId: "dev.zed.Zed",
+        iconDataUrl: "data:image/png;base64,ZED_ICON",
+        isDefault: false,
+      },
     ]);
-    // Icon is cached across repeated discoveries.
-    expect(getFileIcon).toHaveBeenCalledOnce();
+    // Both icons come from NSWorkspace via one JXA call and stay cached.
+    const iconLookups = runCommand.mock.calls.filter(([, args]) =>
+      args.includes(MACOS_ICON_JXA)
+    );
+    expect(iconLookups).toHaveLength(1);
+    expect(getFileIcon).not.toHaveBeenCalled();
+  });
+
+  it("macOS adapter launches with execFile argument arrays separated from the target path", async () => {
+    const runCommand = vi.fn<RunExternalCommand>(() =>
+      Promise.resolve({ stdout: "" })
+    );
+    const adapter = createMacOsPlatformAdapter({
+      app: {
+        getFileIcon: vi.fn<() => Promise<NativeImage>>(),
+      },
+      runCommand,
+      shell: {
+        openPath: vi.fn<() => Promise<string>>(() => Promise.resolve("")),
+        showItemInFolder: vi.fn<(p: string) => void>(),
+      },
+    });
 
     await adapter.launchWithApp(
       {
@@ -574,6 +616,66 @@ describe("platform adapters and IPC wiring", () => {
       ["-b", "com.todesktop.cursor", "--", "/tmp/-a evil.ts"],
       { timeout: 10_000 }
     );
+
+    await adapter.launchWithApp(
+      {
+        id: "dev.zed.Zed",
+        name: "Zed",
+        appPath: "/Applications/Zed.app",
+      },
+      "/tmp/readme.md"
+    );
+    expect(runCommand).toHaveBeenLastCalledWith(
+      "/usr/bin/open",
+      ["-a", "/Applications/Zed.app", "--", "/tmp/readme.md"],
+      { timeout: 10_000 }
+    );
+  });
+
+  it("macOS adapter falls back to Electron app.getFileIcon when JXA icon lookup fails", async () => {
+    const runCommand = vi.fn<RunExternalCommand>((file, args) => {
+      if (file === "/usr/bin/osascript") {
+        if (args.includes(MACOS_ICON_JXA)) {
+          return Promise.reject(new Error("jxa icon lookup failed"));
+        }
+        return Promise.resolve({
+          stdout: JSON.stringify({
+            defaultPath: "/Applications/Cursor.app",
+            apps: [
+              {
+                appPath: "/Applications/Cursor.app",
+                bundleId: "com.todesktop.cursor",
+                name: "Cursor",
+              },
+            ],
+          }),
+        });
+      }
+      return Promise.resolve({ stdout: "" });
+    });
+    const getFileIcon = vi.fn<() => Promise<NativeImage>>(() =>
+      Promise.resolve({
+        isEmpty: () => false,
+        toDataURL: () => "data:image/png;base64,FALLBACK",
+      } as unknown as NativeImage)
+    );
+    const adapter = createMacOsPlatformAdapter({
+      app: { getFileIcon },
+      runCommand,
+      shell: {
+        openPath: vi.fn<() => Promise<string>>(() => Promise.resolve("")),
+        showItemInFolder: vi.fn<(p: string) => void>(),
+      },
+    });
+
+    const apps = await adapter.discover(
+      classifyExternalOpenTarget({ kind: "file", filename: "index.ts" })
+    );
+
+    expect(apps[0]?.iconDataUrl).toBe("data:image/png;base64,FALLBACK");
+    expect(getFileIcon).toHaveBeenCalledWith("/Applications/Cursor.app", {
+      size: "normal",
+    });
   });
 
   it("fallback adapter returns empty discovery, rejects app-specific launch, and surfaces shell.openPath errors", async () => {
