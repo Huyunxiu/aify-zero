@@ -62,7 +62,7 @@ test("Trace View shows spans, filters, and span detail from a finished run", asy
     await expect(view.getByText("edit-file").first()).toBeVisible();
 
     await view.getByRole("radio", { name: "Self" }).click();
-    await view.getByRole("button", { name: /^Tools/u }).click();
+    await view.getByRole("radio", { name: /^Tools/u }).click();
     await expect(view.getByText("edit-file").first()).toBeVisible();
 
     const search = view.getByRole("textbox", { name: "Search spans" });

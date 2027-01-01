@@ -939,7 +939,7 @@ export function CapabilitiesMcpSection() {
               value={renameDraft}
             />
           </form>
-          <DialogFooter>
+          <DialogFooter showDivider>
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("bots.actions.cancel")}
             </DialogClose>

@@ -1755,7 +1755,8 @@
       "spanColumn": "Span",
       "durationColumn": "耗时",
       "timeline": "时间轴",
-      "barLabel": "{{label}}，开始于 {{start}}，持续 {{duration}}"
+      "barLabel": "{{label}}，开始于 {{start}}，持续 {{duration}}",
+      "compressedWait": "过长的等待已缩短显示，便于阅读"
     },
     "empty": {
       "noSpans": "当前会话还没有记录 Trace Span。",

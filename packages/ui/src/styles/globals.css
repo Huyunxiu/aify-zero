@@ -441,3 +441,57 @@ body[data-notice-instant] [data-slot="dialog-backdrop"],
 body[data-notice-instant] [data-slot="dialog-content"] {
   animation: none;
 }
+
+/* A route change crossfades the main pane while the sidebar stays still.
+   The old pane leaves as the new pane settles into place. */
+[data-page-transition="main-pane"] {
+  view-transition-name: main-pane;
+}
+
+::view-transition-group(main-pane) {
+  animation-duration: 220ms;
+}
+
+::view-transition-old(main-pane) {
+  animation: page-exit 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+::view-transition-new(main-pane) {
+  animation: page-enter 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes page-exit {
+  to {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(main-pane) {
+    animation-name: page-fade-out;
+  }
+
+  ::view-transition-new(main-pane) {
+    animation-name: page-fade-in;
+  }
+}
+
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes page-fade-out {
+  to {
+    opacity: 0;
+  }
+}

@@ -142,7 +142,7 @@ export function PluginLocalLinkDialog({
           </p>
         ) : null}
 
-        <DialogFooter>
+        <DialogFooter showDivider>
           <DialogClose render={<Button type="button" variant="outline" />}>
             {t("bots.actions.cancel")}
           </DialogClose>

@@ -1,8 +1,8 @@
-import { FolderSearchIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -42,7 +42,7 @@ export const GlobStep = defineStepView<"tool-glob">(
         </StepFrame>
       }
       duration={duration}
-      icon={<FolderSearchIcon />}
+      icon={<StepIcon name="glob" />}
       label={<StepLabel action={ACTION} detail={part.input?.pattern} />}
       onRespond={onRespond}
       status={status}

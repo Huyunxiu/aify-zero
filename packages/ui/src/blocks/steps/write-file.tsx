@@ -1,9 +1,9 @@
-import { FilePlusIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -44,7 +44,7 @@ export const WriteFileStep = defineStepView<"tool-write-file">(
         </StepFrame>
       }
       duration={duration}
-      icon={<FilePlusIcon />}
+      icon={<StepIcon name="write" />}
       label={<StepLabel action={ACTION} detail={part.input?.path} />}
       onRespond={onRespond}
       status={status}

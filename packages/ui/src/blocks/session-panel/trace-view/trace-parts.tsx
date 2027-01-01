@@ -17,6 +17,17 @@ import {
   CodeBlockTitle,
 } from "@workspace/ui/components/code-block";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@workspace/ui/components/collapsible";
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyTitle,
+} from "@workspace/ui/components/empty";
+import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
@@ -27,7 +38,6 @@ import {
 } from "@workspace/ui/components/segmented-control";
 import {
   ActivityIcon,
-  BotIcon,
   ChevronRightIcon,
   ClockIcon,
   GaugeIcon,
@@ -37,15 +47,13 @@ import {
   SearchIcon,
   ShieldQuestionIcon,
   SparklesIcon,
-  SquareTerminalIcon,
-  TextIcon,
-  TriangleAlertIcon,
-  WrenchIcon,
 } from "@workspace/ui/icons";
 import { cn } from "@workspace/ui/lib/utils";
 import type * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { ModelLogo } from "../../model-logo";
+import { StepIcon, stepIconForTool } from "../../steps/step-icon";
 import {
   formatBytes,
   formatClock,
@@ -71,12 +79,14 @@ const TONE_FILL: Record<TraceSummarySegment["tone"], string> = {
 
 export type TraceScope = "self" | "total";
 
-export function KindIcon({
+function SemanticKindIcon({
   className,
   kind,
+  toolName,
 }: {
   readonly className?: string;
   readonly kind: string;
+  readonly toolName?: string;
 }): React.ReactElement {
   const shared = { "aria-hidden": true as const, className };
   switch (kind) {
@@ -88,13 +98,16 @@ export function KindIcon({
       return <SparklesIcon {...shared} />;
     }
     case "llm.retry": {
-      return <TriangleAlertIcon {...shared} />;
+      return <StepIcon className={className} name="retry" />;
     }
-    case "tool": {
-      return <WrenchIcon {...shared} />;
-    }
+    case "tool":
     case "tool.exec": {
-      return <SquareTerminalIcon {...shared} />;
+      return (
+        <StepIcon
+          className={className}
+          name={stepIconForTool(toolName ?? "")}
+        />
+      );
     }
     case "hook.pre":
     case "hook.post": {
@@ -107,19 +120,23 @@ export function KindIcon({
       return <ClockIcon {...shared} />;
     }
     case "activity.subagent": {
-      return <BotIcon {...shared} />;
+      return <StepIcon className={className} name="subagent" />;
     }
-    case "activity.job":
+    case "activity.job": {
+      return <StepIcon className={className} name="jobs" />;
+    }
     case "activity.timer": {
       return <LoaderCircleIcon {...shared} />;
     }
     case "sidecar.title": {
-      return <TextIcon {...shared} />;
+      return <StepIcon className={className} name="note" />;
     }
     case "sidecar.run_progress": {
       return <GaugeIcon {...shared} />;
     }
-    case "sidecar.compaction":
+    case "sidecar.compaction": {
+      return <StepIcon className={className} name="compact" />;
+    }
     case "sidecar.dreaming": {
       return <LayersIcon {...shared} />;
     }
@@ -127,6 +144,50 @@ export function KindIcon({
       return <ActivityIcon {...shared} />;
     }
   }
+}
+
+function isModelCallKind(kind: string): boolean {
+  return kind === "llm" || kind === "llm.retry";
+}
+
+function isModelBadgeKind(kind: string): boolean {
+  return kind === "approval.judge" || kind.startsWith("sidecar.");
+}
+
+export function KindIcon({
+  className,
+  kind,
+  modelId,
+  toolName,
+}: {
+  readonly className?: string;
+  readonly kind: string;
+  readonly modelId?: string;
+  readonly toolName?: string;
+}): React.ReactElement {
+  const model = modelId?.trim();
+  if (model !== undefined && model !== "") {
+    if (isModelCallKind(kind)) {
+      return <ModelLogo className="size-4" model={model} />;
+    }
+    if (isModelBadgeKind(kind)) {
+      return (
+        <span className="relative inline-flex size-5 shrink-0 items-center justify-center">
+          <ModelLogo className="size-4" model={model} />
+          <span
+            aria-hidden="true"
+            className="absolute right-0 bottom-0 flex size-2.5 items-center justify-center rounded-full bg-background text-muted-foreground ring-1 ring-border [&_svg]:size-2"
+          >
+            <SemanticKindIcon kind={kind} toolName={toolName} />
+          </span>
+        </span>
+      );
+    }
+  }
+
+  return (
+    <SemanticKindIcon className={className} kind={kind} toolName={toolName} />
+  );
 }
 
 export function TraceScopeSwitch({
@@ -360,12 +421,18 @@ export function TraceEmptyState({ onClear }: { readonly onClear: () => void }) {
   const { t } = useTranslation();
 
   return (
-    <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-      <span>{t("trace.empty.filtered")}</span>
-      <Button onClick={onClear} size="xs" type="button" variant="outline">
-        {t("trace.empty.clearFilters")}
-      </Button>
-    </div>
+    <Empty className="min-h-40 gap-2 border-0 p-4">
+      <EmptyHeader>
+        <EmptyTitle className="font-normal text-muted-foreground text-xs">
+          {t("trace.empty.filtered")}
+        </EmptyTitle>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={onClear} size="xs" type="button" variant="outline">
+          {t("trace.empty.clearFilters")}
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }
 
@@ -424,18 +491,16 @@ export function SpanTokens({ span }: { readonly span: TraceSpanRecord }) {
           {formatExactTokens(tokens.total)}
         </span>
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5">
+      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5">
         {formatTokenEntries(tokens).map((entry) => (
-          <div className="min-w-0" key={entry.key}>
-            <div className="text-xs leading-4 text-muted-foreground">
-              {t(`trace.tokens.${entry.key}`)}
-            </div>
-            <div className="font-mono text-xs leading-4 tabular-nums">
-              {entry.value}
-            </div>
-          </div>
+          <Metric
+            key={entry.key}
+            label={t(`trace.tokens.${entry.key}`)}
+            mono
+            value={entry.value}
+          />
         ))}
-      </div>
+      </dl>
       <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
         <span>{t("trace.tokens.cacheHit")}</span>
         <span className="font-mono tabular-nums text-foreground">
@@ -531,8 +596,8 @@ function PromptSectionRow({
   readonly section: TracePromptSectionDetail;
 }) {
   return (
-    <details className="trace-prompt-section border-b border-border last:border-b-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-2 py-1.5 text-xs transition-colors hover:bg-accent focus-visible:bg-accent">
+    <Collapsible className="trace-prompt-section border-b border-border last:border-b-0">
+      <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent focus-visible:bg-accent">
         <ChevronRightIcon
           aria-hidden="true"
           className="trace-prompt-chevron size-3 shrink-0 text-muted-foreground"
@@ -546,19 +611,21 @@ function PromptSectionRow({
             {formatBytes(section.bytes)}
           </span>
         ) : null}
-      </summary>
+      </CollapsibleTrigger>
       {section.content === undefined ? null : (
-        <CodeBlock className="mt-0 rounded-none border-0 border-t border-border bg-muted/40">
-          <CodeBlockContent
-            className="px-2.5 py-2 text-xs leading-4"
-            viewportClassName="max-h-44"
-            wrap
-          >
-            {section.content}
-          </CodeBlockContent>
-        </CodeBlock>
+        <CollapsibleContent>
+          <CodeBlock className="mt-0 rounded-none border-0 border-t border-border bg-muted/40">
+            <CodeBlockContent
+              className="px-2.5 py-2 text-xs leading-4"
+              viewportClassName="max-h-44"
+              wrap
+            >
+              {section.content}
+            </CodeBlockContent>
+          </CodeBlock>
+        </CollapsibleContent>
       )}
-    </details>
+    </Collapsible>
   );
 }
 

@@ -4,7 +4,6 @@ import {
   ResizableHandle,
   ResizablePanel,
 } from "@ui-sdk/react/resizable";
-import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import {
   createWaterfallController,
   visibleWaterfallRows,
@@ -16,13 +15,19 @@ import {
   WaterfallIndicator,
   WaterfallRow,
   WaterfallRowHeader,
+  WaterfallTick,
 } from "@ui-sdk/react/waterfall";
 import type {
   TraceOverview,
   TraceSpanDetail,
   TraceSpanRecord,
 } from "@workspace/agent-client";
+import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
 import { ScrollArea } from "@workspace/ui/components/scroll-area";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@workspace/ui/components/segmented-control";
 import {
   Select,
   SelectContent,
@@ -43,7 +48,12 @@ import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { formatAxisTime, formatDuration, formatTokens } from "./trace-format";
+import {
+  buildAxisTicks,
+  formatAxisTime,
+  formatDuration,
+  formatTokens,
+} from "./trace-format";
 import { TraceInspector } from "./trace-inspector";
 import {
   KindIcon,
@@ -57,6 +67,7 @@ import {
 import type { TraceScope } from "./trace-parts";
 import {
   buildSpanForest,
+  buildTraceTimeScale,
   collectBranchIds,
   collectDefaultExpanded,
   computeFilterCounts,
@@ -76,9 +87,7 @@ import type { TraceKindFilter, TraceSortMode } from "./trace-tree";
 import "./trace-view.css";
 
 const SPLIT_MIN_WIDTH = 680;
-
-const filterPillClass =
-  "inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-transparent px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground data-pressed:border-border data-pressed:bg-card data-pressed:text-foreground data-pressed:shadow-2xs dark:data-pressed:bg-input";
+const MIN_AXIS_TICK_GAP = 0.12;
 
 function useElementWidth<T extends HTMLElement>(): readonly [
   React.RefObject<T | null>,
@@ -154,9 +163,37 @@ export function TraceWorkbench({
   const [containerRef, width] = useElementWidth<HTMLDivElement>();
   const wide = width >= SPLIT_MIN_WIDTH;
 
-  const { axisDurationMs, roots } = React.useMemo(
-    () => buildSpanForest(spans),
-    [spans]
+  const {
+    axisDurationMs: actualAxisDurationMs,
+    baseStartedAt,
+    roots,
+  } = React.useMemo(() => buildSpanForest(spans), [spans]);
+  const timeScale = React.useMemo(
+    () => buildTraceTimeScale(spans, baseStartedAt, actualAxisDurationMs),
+    [actualAxisDurationMs, baseStartedAt, spans]
+  );
+  const axisTicks = React.useMemo(() => {
+    const minGap = timeScale.displayDurationMs * MIN_AXIS_TICK_GAP;
+    const ticks: { actualMs: number; displayMs: number }[] = [];
+
+    for (const actualMs of buildAxisTicks(actualAxisDurationMs, 4)) {
+      const displayMs = timeScale.toDisplayMs(actualMs);
+      const previous = ticks.at(-1);
+      if (previous === undefined || displayMs - previous.displayMs >= minGap) {
+        ticks.push({ actualMs, displayMs });
+      }
+    }
+
+    return ticks;
+  }, [actualAxisDurationMs, timeScale]);
+  const compressedGapMarks = React.useMemo(
+    () =>
+      timeScale.compressedIdle.map((interval) => ({
+        key: `${interval.startMs}-${interval.endMs}`,
+        left: (interval.displayStartMs / timeScale.displayDurationMs) * 100,
+        width: (interval.displayDurationMs / timeScale.displayDurationMs) * 100,
+      })),
+    [timeScale]
   );
   const defaultExpanded = React.useMemo(
     () => collectDefaultExpanded(roots),
@@ -189,8 +226,8 @@ export function TraceWorkbench({
   );
   const retryLabel = t("trace.kinds.llmRetry");
   const waterfallItems = React.useMemo(
-    () => toWaterfallData(tree, retryLabel),
-    [retryLabel, tree]
+    () => toWaterfallData(tree, retryLabel, timeScale.toDisplayMs),
+    [retryLabel, timeScale.toDisplayMs, tree]
   );
   const waterfallRows = React.useMemo(
     () => visibleWaterfallRows(waterfallItems, expanded),
@@ -263,6 +300,23 @@ export function TraceWorkbench({
     }
   };
 
+  const closeSelectedSpan = (
+    id: string,
+    event: React.MouseEvent<HTMLElement>
+  ): void => {
+    if (selectedId !== id || !inspectorOpen) {
+      return;
+    }
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[data-slot="waterfall-indicator"]') !== null
+    ) {
+      return;
+    }
+    setInspectorOpen(false);
+    setSelectedId(null);
+  };
+
   const closeInspector = (): void => {
     setInspectorOpen(false);
     setSelectedId(null);
@@ -319,31 +373,29 @@ export function TraceWorkbench({
   const filterTray = (
     <div
       className={cn(
-        "no-scrollbar min-w-0 overflow-x-auto rounded-full bg-muted p-1",
+        "no-scrollbar min-w-0 overflow-x-auto",
         wide ? "flex-1" : "w-full"
       )}
     >
-      <ToggleGroup
+      <SegmentedControl<TraceKindFilter>
         aria-label={t("trace.filters.ariaLabel")}
-        className="flex w-max items-center"
-        deselectable={false}
+        className="w-max"
         onValueChange={(next) => {
-          const [selected] = next;
-          if (selected !== undefined) {
-            setFilter(selected);
+          if (next !== null) {
+            setFilter(next);
           }
         }}
-        value={[filter]}
+        value={filter}
       >
         {TRACE_KIND_FILTERS.map((kind) => (
-          <Toggle className={filterPillClass} key={kind} value={kind}>
-            <span>{t(`trace.filters.${kind}`)}</span>
-            <span className="font-mono tabular-nums opacity-55">
+          <SegmentedControlItem className="font-normal" key={kind} value={kind}>
+            {t(`trace.filters.${kind}`)}
+            <span className="text-muted-foreground text-xs tabular-nums">
               {filterCounts[kind]}
             </span>
-          </Toggle>
+          </SegmentedControlItem>
         ))}
-      </ToggleGroup>
+      </SegmentedControl>
     </div>
   );
 
@@ -383,18 +435,23 @@ export function TraceWorkbench({
             controller={waterfallController}
             expanded={expanded}
             format={formatAxisTime}
-            getBarLabel={(item, { start, duration }) =>
-              t("trace.waterfall.barLabel", {
-                duration,
+            getBarLabel={(item) => {
+              const node = nodesById.get(item.value);
+              if (node === undefined) {
+                return item.label;
+              }
+
+              return t("trace.waterfall.barLabel", {
+                duration: formatDuration(node.span.durationMs),
                 label: item.label,
-                start,
-              })
-            }
+                start: formatAxisTime(node.startOffsetMs),
+              });
+            }}
             items={waterfallItems}
             locale={i18n.language}
             onExpandedChange={setExpanded}
             onValueChange={selectSpan}
-            range={[0, axisDurationMs]}
+            range={[0, timeScale.displayDurationMs]}
             value={selectedId}
           >
             <WaterfallHeaderRow>
@@ -410,7 +467,15 @@ export function TraceWorkbench({
                 </div>
               </WaterfallColumnHeader>
               <WaterfallColumnHeader aria-label={t("trace.waterfall.timeline")}>
-                <WaterfallAxis maxTicks={4} />
+                <WaterfallAxis maxTicks={4}>
+                  {() =>
+                    axisTicks.map((tick) => (
+                      <WaterfallTick key={tick.actualMs} time={tick.displayMs}>
+                        {formatAxisTime(tick.actualMs)}
+                      </WaterfallTick>
+                    ))
+                  }
+                </WaterfallAxis>
               </WaterfallColumnHeader>
             </WaterfallHeaderRow>
             {waterfallRows.map(({ item }) => {
@@ -419,13 +484,16 @@ export function TraceWorkbench({
                 return null;
               }
               const { span } = node;
+              const compressed = timeScale.compressedWaitIds.has(item.value);
 
               return (
                 <WaterfallRow
                   data-category={spanCategory(span)}
+                  data-compressed={compressed ? "true" : undefined}
                   data-kind={span.kind}
                   data-status={span.status}
                   key={item.value}
+                  onClick={(event) => closeSelectedSpan(item.value, event)}
                   value={item.value}
                 >
                   <WaterfallRowHeader className="h-8">
@@ -442,8 +510,13 @@ export function TraceWorkbench({
                         className="trace-waterfall-indicator-spacer"
                       />
                     )}
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                      <KindIcon className="size-3" kind={span.kind} />
+                    <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+                      <KindIcon
+                        className="size-3"
+                        kind={span.kind}
+                        modelId={span.modelId}
+                        toolName={span.name}
+                      />
                     </span>
                     <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
                       <span
@@ -482,7 +555,25 @@ export function TraceWorkbench({
                       {formatDuration(span.durationMs)}
                     </span>
                   </WaterfallRowHeader>
-                  <WaterfallBar />
+                  <WaterfallBar
+                    title={
+                      compressed
+                        ? t("trace.waterfall.compressedWait")
+                        : undefined
+                    }
+                  >
+                    {compressedGapMarks.map((mark) => (
+                      <span
+                        aria-hidden="true"
+                        className="trace-gap-band"
+                        key={mark.key}
+                        style={{
+                          left: `${mark.left}%`,
+                          width: `${mark.width}%`,
+                        }}
+                      />
+                    ))}
+                  </WaterfallBar>
                 </WaterfallRow>
               );
             })}
@@ -550,7 +641,7 @@ export function TraceWorkbench({
           <div className="flex items-center gap-2">
             {filterTray}
             <TraceSearch
-              className="w-[140px] shrink-0"
+              className="w-[220px] shrink-0"
               onChange={setQuery}
               value={query}
             />
@@ -569,9 +660,13 @@ export function TraceWorkbench({
 
       <div className="flex min-h-0 flex-1 flex-col">
         {spans.length === 0 ? (
-          <div className="flex h-full min-h-40 items-center justify-center px-4 text-center text-xs text-muted-foreground">
-            {t("trace.empty.noSpans")}
-          </div>
+          <Empty className="min-h-40 border-0 p-4">
+            <EmptyHeader>
+              <EmptyTitle className="font-normal text-muted-foreground text-xs">
+                {t("trace.empty.noSpans")}
+              </EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : tree.length === 0 ? (
           <TraceEmptyState onClear={clearFilters} />
         ) : inspectorOpen ? (
@@ -712,12 +807,13 @@ export function TraceView({
 
   if (overviewQuery.isError || spansQuery.isError || !overviewQuery.data) {
     return (
-      <div
-        className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground"
-        data-part="trace-view"
-      >
-        {t("trace.empty.unavailable")}
-      </div>
+      <Empty className="h-full border-0 p-4" data-part="trace-view">
+        <EmptyHeader>
+          <EmptyTitle className="font-normal text-muted-foreground text-xs">
+            {t("trace.empty.unavailable")}
+          </EmptyTitle>
+        </EmptyHeader>
+      </Empty>
     );
   }
 

@@ -1,8 +1,8 @@
-import { SquareActivityIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPartError, ToolSection } from "../transcript/tool-panels";
 import { StepFrame, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -65,7 +65,7 @@ export const JobsStep = defineStepView<
         </StepFrame>
       }
       duration={duration}
-      icon={<SquareActivityIcon />}
+      icon={<StepIcon name="jobs" />}
       label={jobLabel(part)}
       onRespond={onRespond}
       status={status}

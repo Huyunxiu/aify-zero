@@ -1,9 +1,8 @@
-import { Minimize2Icon } from "@workspace/ui/icons";
-
 import { formatTokens } from "../transcript/compaction-message";
 import { RenderedSection } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
 
@@ -62,7 +61,7 @@ export const CompactionStep = defineStepView<"compaction">(
           </StepFrame>
         }
         duration={duration}
-        icon={<Minimize2Icon />}
+        icon={<StepIcon name="compact" />}
         label={<StepLabel action={ACTION} detail={trigger} />}
         status={status}
         summary={tokens || compactionSummary(part)}

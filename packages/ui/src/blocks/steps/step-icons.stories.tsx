@@ -1,25 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import {
-  BookOpenIcon,
-  BotIcon,
-  BrainIcon,
-  EyeIcon,
-  FilePenIcon,
-  FilePlusIcon,
-  FolderSearchIcon,
-  GlobeIcon,
-  ListChecksIcon,
-  Minimize2Icon,
-  RotateCwIcon,
-  SearchIcon,
-  SparklesIcon,
-  SquareActivityIcon,
-  SquareTerminalIcon,
-  TextIcon,
-  Trash2Icon,
-  WrenchIcon,
-} from "@workspace/ui/icons";
-import type { ReactNode } from "react";
+
+import { StepIcon } from "./step-icon";
+import type { StepIconName } from "./step-icon";
 
 /**
  * The icon every step view draws, in one list.
@@ -29,119 +11,69 @@ import type { ReactNode } from "react";
  */
 const STEPS: {
   action: string;
-  icon: ReactNode;
-  name: string;
+  icon: StepIconName;
   uses: string;
 }[] = [
-  { action: "Read", icon: <EyeIcon />, name: "Eye", uses: "tool-read-file" },
-  {
-    action: "Create",
-    icon: <FilePlusIcon />,
-    name: "FilePlus",
-    uses: "tool-write-file",
-  },
-  {
-    action: "Edit",
-    icon: <FilePenIcon />,
-    name: "FilePen",
-    uses: "tool-edit-file",
-  },
-  {
-    action: "Delete",
-    icon: <Trash2Icon />,
-    name: "Trash2",
-    uses: "tool-delete-file",
-  },
-  {
-    action: "Glob",
-    icon: <FolderSearchIcon />,
-    name: "FolderSearch",
-    uses: "tool-glob",
-  },
-  { action: "Grep", icon: <SearchIcon />, name: "Search", uses: "tool-grep" },
-  {
-    action: "Fetch",
-    icon: <GlobeIcon />,
-    name: "Globe",
-    uses: "tool-web-fetch",
-  },
+  { action: "Read", icon: "read", uses: "tool-read-file" },
+  { action: "Create", icon: "write", uses: "tool-write-file" },
+  { action: "Edit", icon: "edit", uses: "tool-edit-file" },
+  { action: "Delete", icon: "delete", uses: "tool-delete-file" },
+  { action: "Glob", icon: "glob", uses: "tool-glob" },
+  { action: "Grep", icon: "grep", uses: "tool-grep" },
+  { action: "Fetch", icon: "fetch", uses: "tool-web-fetch" },
   {
     action: "Bash / PowerShell",
-    icon: <SquareTerminalIcon />,
-    name: "SquareTerminal",
+    icon: "shell",
     uses: "tool-bash · tool-powershell",
   },
   {
     action: "Jobs",
-    icon: <SquareActivityIcon />,
-    name: "SquareActivity",
+    icon: "jobs",
     uses: "tool-job-output · -list · -kill",
   },
   {
     action: "Memory",
-    icon: <BookOpenIcon />,
-    name: "BookOpen",
+    icon: "memory",
     uses: "tool-memory-* · transcript tools",
   },
-  {
-    action: "Load skill",
-    icon: <SparklesIcon />,
-    name: "Sparkles",
-    uses: "tool-load-skill",
-  },
-  {
-    action: "Subagent",
-    icon: <BotIcon />,
-    name: "Bot",
-    uses: "tool-create-subagent",
-  },
-  {
-    action: "Other tool",
-    icon: <WrenchIcon />,
-    name: "Wrench",
-    uses: "every other tool call",
-  },
-  {
-    action: "Reasoning",
-    icon: <BrainIcon />,
-    name: "Brain",
-    uses: "reasoning",
-  },
-  { action: "Note", icon: <TextIcon />, name: "Text", uses: "text" },
-  { action: "Retry", icon: <RotateCwIcon />, name: "RotateCw", uses: "retry" },
-  {
-    action: "Compact",
-    icon: <Minimize2Icon />,
-    name: "Minimize2",
-    uses: "compaction",
-  },
+  { action: "Load skill", icon: "skill", uses: "tool-load-skill" },
+  { action: "Subagent", icon: "subagent", uses: "tool-create-subagent" },
+  { action: "List bots", icon: "list", uses: "tool-list-bots" },
+  { action: "Other tool", icon: "tool", uses: "every other tool call" },
+  { action: "Reasoning", icon: "reasoning", uses: "reasoning" },
+  { action: "Note", icon: "note", uses: "text" },
+  { action: "Retry", icon: "retry", uses: "retry" },
+  { action: "Compact", icon: "compact", uses: "compaction" },
   {
     action: "Questionnaire",
-    icon: <ListChecksIcon />,
-    name: "ListChecks",
+    icon: "questionnaire",
     uses: "tool-questionnaire",
   },
+  {
+    action: "Deliverable",
+    icon: "deliverable",
+    uses: "tool-present-deliverable",
+  },
+  { action: "Extension", icon: "extension", uses: "extension" },
 ];
 
 const Cell = ({
   action,
   icon,
-  name,
   uses,
 }: {
   readonly action: string;
-  readonly icon: ReactNode;
-  readonly name: string;
+  readonly icon: StepIconName;
   readonly uses: string;
 }) => (
   <div className="flex w-[22rem] min-w-0 items-center gap-3 rounded-lg border border-border bg-card p-3">
     <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground [&_svg]:size-4 [&_svg]:shrink-0">
-      {icon}
+      <StepIcon name={icon} />
     </span>
     <div className="flex min-w-0 flex-col">
       <span className="truncate font-medium text-sm">{action}</span>
       <span className="truncate font-mono text-muted-foreground text-xs">
-        {name}
+        {icon}
       </span>
       <span className="truncate font-mono text-muted-foreground/70 text-xs">
         {uses}
@@ -164,7 +96,7 @@ export const All: Story = {
   render: () => (
     <div className="flex flex-wrap gap-3 bg-background p-8">
       {STEPS.map((step) => (
-        <Cell key={`${step.action}-${step.name}`} {...step} />
+        <Cell key={`${step.action}-${step.icon}`} {...step} />
       ))}
     </div>
   ),

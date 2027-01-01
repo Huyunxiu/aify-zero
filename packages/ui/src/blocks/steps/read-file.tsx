@@ -1,10 +1,10 @@
 import type { AttachmentRef, FileReadMetadata } from "@workspace/agent-client";
-import { EyeIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { summarizeTool } from "./summary";
 import type { StepPartOf } from "./types";
 import { defineStepView } from "./view";
@@ -208,7 +208,7 @@ export const ReadFileStep = defineStepView<"tool-read-file">(
         </StepFrame>
       }
       duration={duration}
-      icon={<EyeIcon />}
+      icon={<StepIcon name="read" />}
       label={<StepLabel action={ACTION} detail={part.input?.path} />}
       onRespond={onRespond}
       status={status}

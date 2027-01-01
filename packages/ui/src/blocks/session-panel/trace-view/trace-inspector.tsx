@@ -1,4 +1,5 @@
 import type { TraceSpanDetail, TraceSpanStatus } from "@workspace/agent-client";
+import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { ScrollArea } from "@workspace/ui/components/scroll-area";
 import {
@@ -147,11 +148,12 @@ function InspectorStatus({ status }: { readonly status: TraceSpanStatus }) {
   const { t } = useTranslation();
 
   return (
-    <span
+    <Badge
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium",
+        "h-6 shrink-0 gap-1 px-2 font-medium",
         STATUS_STYLES[status]
       )}
+      variant="secondary"
     >
       <span
         aria-hidden="true"
@@ -161,7 +163,7 @@ function InspectorStatus({ status }: { readonly status: TraceSpanStatus }) {
         )}
       />
       {t(`trace.status.${status}`)}
-    </span>
+    </Badge>
   );
 }
 
@@ -178,7 +180,12 @@ function InspectorHeader({
   return (
     <header className="flex shrink-0 items-start gap-2.5 px-3 pt-3 pb-2.5">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-2xs">
-        <KindIcon className="size-4" kind={span.kind} />
+        <KindIcon
+          className="size-4"
+          kind={span.kind}
+          modelId={span.modelId}
+          toolName={span.name}
+        />
       </span>
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="flex min-w-0 items-center gap-2">

@@ -631,11 +631,24 @@ describe("Trace View tree, panel tab, and workbench rendering", () => {
       onSelectedSpanChange,
       selectedDetail: detail,
     });
+    const prompt = container.querySelector<HTMLElement>(
+      'section[aria-label="Prompt"]'
+    );
+    const sectionTriggers = prompt?.querySelectorAll<HTMLElement>(
+      '[data-slot="collapsible-trigger"]'
+    );
+    const bodyVisibleBeforeExpand =
+      container.textContent.includes("Core prompt body");
+
+    act(() => {
+      sectionTriggers?.[0]?.click();
+    });
 
     expect({
       selectedSpanId: onSelectedSpanChange.mock.calls.at(-1)?.[0]?.spanId,
-      promptSections: container.querySelectorAll("details").length,
+      promptSections: sectionTriggers?.length ?? 0,
       hasSectionId: container.textContent.includes("core-instructions"),
+      bodyVisibleBeforeExpand,
       hasSectionBody: container.textContent.includes("Core prompt body"),
       hasToolCount: container.textContent.includes("2 tools"),
       hasPromptLabel: container.textContent.includes("Prompt"),
@@ -643,6 +656,7 @@ describe("Trace View tree, panel tab, and workbench rendering", () => {
       selectedSpanId: "sp-llm-1",
       promptSections: 2,
       hasSectionId: true,
+      bodyVisibleBeforeExpand: false,
       hasSectionBody: true,
       hasToolCount: true,
       hasPromptLabel: true,

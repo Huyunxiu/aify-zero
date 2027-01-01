@@ -1,8 +1,7 @@
-import { RotateCwIcon } from "@workspace/ui/icons";
-
 import { RenderedSection } from "../transcript/tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon } from "./step-icon";
 import { defineStepView } from "./view";
 
 const ACTION = "Retry";
@@ -28,7 +27,7 @@ export const RetryStep = defineStepView<"retry">(
         </StepFrame>
       }
       duration={duration}
-      icon={<RotateCwIcon />}
+      icon={<StepIcon name="retry" />}
       label={
         <StepLabel
           action={ACTION}

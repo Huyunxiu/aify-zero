@@ -1,0 +1,22 @@
+[data-variant="gutter"] > .resizable-gutter-grip {
+  --resizable-gutter-half: calc(
+    min(var(--resizable-gutter-grip-length), 100%) / 2
+  );
+
+  top: clamp(
+    var(--resizable-gutter-half),
+    var(--resizable-gutter-position, 50%),
+    calc(100% - var(--resizable-gutter-half))
+  );
+  left: 50%;
+}
+
+[data-variant="gutter"][aria-orientation="horizontal"]
+  > .resizable-gutter-grip {
+  top: 50%;
+  left: clamp(
+    var(--resizable-gutter-half),
+    var(--resizable-gutter-position, 50%),
+    calc(100% - var(--resizable-gutter-half))
+  );
+}

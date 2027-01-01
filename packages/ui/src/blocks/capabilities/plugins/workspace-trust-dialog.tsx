@@ -361,7 +361,7 @@ export function WorkspaceTrustDialog({
           ) : null}
         </div>
 
-        <DialogFooter className="flex-wrap gap-2">
+        <DialogFooter showDivider className="flex-wrap gap-2">
           {trust.effectiveState === "trusted" ? (
             <Button
               disabled={busy}

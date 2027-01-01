@@ -1,6 +1,5 @@
-import { TextIcon } from "@workspace/ui/icons";
-
 import { MarkdownStep } from "./markdown-step";
+import { StepIcon } from "./step-icon";
 import { defineStepView } from "./view";
 
 const ACTION = "Note";
@@ -16,7 +15,7 @@ export const NoteStep = defineStepView<"text">(
     <MarkdownStep
       action={ACTION}
       duration={duration}
-      icon={<TextIcon />}
+      icon={<StepIcon name="note" />}
       part={part}
       status={status}
     />

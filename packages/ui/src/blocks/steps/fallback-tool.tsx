@@ -1,9 +1,9 @@
 import { getToolName, splitMcpToolName } from "@workspace/agent-client";
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
-import { WrenchIcon } from "@workspace/ui/icons";
 
 import { ToolPanels } from "../transcript/tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
+import { StepIcon, stepIconForTool } from "./step-icon";
 import { pendingSummary } from "./summary";
 import type { StepPart } from "./types";
 import { defineStepView } from "./view";
@@ -60,7 +60,7 @@ export const FallbackToolStep = defineStepView<
           </StepFrame>
         }
         duration={duration}
-        icon={<WrenchIcon />}
+        icon={<StepIcon name={stepIconForTool(getDisplayedToolName(part))} />}
         label={<StepLabel action={title} />}
         onRespond={onRespond}
         status={status}
