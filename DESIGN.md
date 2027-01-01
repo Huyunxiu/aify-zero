@@ -92,11 +92,15 @@ on the element that paints the panel. Keep the trigger and positioner free of th
 attribute. An opaque inner wrapper can hide the glass. If a dialog uses
 `surface="child"`, put `data-part="dialog"` on the child that paints the panel.
 
-If no existing **UI Part** fits a new surface, add its name to `UI_PARTS` in
-`packages/ui/src/theme/contract.ts`. Add the rule in `transparency.css` inside
-the existing `:root[data-transparency]` and reduced transparency guards. The name
-alone has no visual effect. Keep blur values, image access, and platform checks
-out of the component.
+For an element inside an existing component, target its stable `data-slot`
+attribute, or add one to the component markup when no stable hook exists. If no
+existing **UI Part** or stable `data-slot` fits a new top-level surface, add its
+name to `UI_PARTS` in `packages/ui/src/theme/contract.ts`. Add the rule in
+`transparency.css` inside the existing `:root[data-transparency]` and reduced
+transparency guards. The name alone has no visual effect. Keep blur values,
+image access, and platform checks in the appearance provider,
+`packages/ui/src/blocks/transparency-provider.tsx`, not in an individual UI
+component.
 
 Check the same layout with **Transparency** off and on, with and without a local
 image. At **Background Blur** 0 px, the image stays sharp and a floating panel

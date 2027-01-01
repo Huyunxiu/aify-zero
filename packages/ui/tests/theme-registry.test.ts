@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { describe, expect, test } from "vitest";
@@ -68,18 +69,61 @@ describe("theme registry", () => {
   });
 });
 
-describe("the first-paint script", () => {
-  const html = readFileSync(
-    new URL("../../../apps/web/index.html", import.meta.url),
-    "utf-8"
-  );
+const html = readFileSync(
+  new URL("../../../apps/web/index.html", import.meta.url),
+  "utf-8"
+);
 
-  test("reads the same two storage keys the provider writes", () => {
+function runFirstPaint(
+  stored: Record<string, string>,
+  desktopPlatform?: string
+) {
+  const attributes = new Map<string, string>();
+  const styles = new Map<string, string>();
+  const root = {
+    classList: {
+      add: () => undefined,
+      remove: () => undefined,
+    },
+    removeAttribute: (name: string) => {
+      attributes.delete(name);
+    },
+    setAttribute: (name: string, value: string) => {
+      attributes.set(name, value);
+    },
+    style: {
+      setProperty: (name: string, value: string) => {
+        styles.set(name, value);
+      },
+    },
+  };
+  const script = /<script>([\s\S]*?)<\/script>/u.exec(html)?.[1] ?? "";
+  runInNewContext(script, {
+    document: { documentElement: root },
+    localStorage: {
+      getItem: (key: string) => stored[key] ?? null,
+    },
+    window: {
+      aifyDesktop: desktopPlatform ? { platform: desktopPlatform } : undefined,
+      matchMedia: () => ({ matches: false }),
+    },
+  });
+  return { attributes, styles };
+}
+
+describe("the first-paint script", () => {
+  test("reads the same storage keys the providers write", () => {
     expect(html).toContain(
       `localStorage.getItem("${LOCAL_STORAGE_KEYS.THEME}")`
     );
     expect(html).toContain(
       `localStorage.getItem("${LOCAL_STORAGE_KEYS.UI_THEME}")`
+    );
+    expect(html).toContain(
+      `localStorage.getItem("${LOCAL_STORAGE_KEYS.TRANSPARENCY}")`
+    );
+    expect(html).toContain(
+      `localStorage.getItem("${LOCAL_STORAGE_KEYS.TRANSPARENCY_LEVEL}")`
     );
   });
 
@@ -99,5 +143,45 @@ describe("the first-paint script", () => {
         new RegExp(`["']?${id}["']?:\\s*${expectedValue}`, "u")
       );
     }
+  });
+
+  test("applies Transparency and its default level before first paint", () => {
+    const page = runFirstPaint({ theme: "light", transparency: "true" });
+    expect(page.attributes.has("data-transparency")).toBeTruthy();
+    expect(page.styles.get("--transparency-level")).toBe("0.6");
+    expect(page.attributes.has("data-native-glass")).toBeFalsy();
+  });
+
+  test("uses a stored level and marks native glass only on macOS desktop", () => {
+    const mac = runFirstPaint(
+      { theme: "light", transparency: "true", "transparency-level": "75" },
+      "darwin"
+    );
+    expect(mac.styles.get("--transparency-level")).toBe("0.75");
+    expect(mac.attributes.has("data-native-glass")).toBeTruthy();
+    const windows = runFirstPaint(
+      { theme: "light", transparency: "true" },
+      "win32"
+    );
+    expect(windows.attributes.has("data-native-glass")).toBeFalsy();
+  });
+
+  test("ignores a stored level outside the slider range", () => {
+    const page = runFirstPaint({
+      theme: "light",
+      transparency: "true",
+      "transparency-level": "125",
+    });
+    expect(page.styles.get("--transparency-level")).toBe("0.6");
+  });
+
+  test("leaves the root opaque when Transparency is off", () => {
+    const page = runFirstPaint({
+      theme: "light",
+      transparency: "false",
+      "transparency-level": "75",
+    });
+    expect(page.attributes.has("data-transparency")).toBeFalsy();
+    expect(page.styles.has("--transparency-level")).toBeFalsy();
   });
 });

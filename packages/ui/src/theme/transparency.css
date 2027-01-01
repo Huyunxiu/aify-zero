@@ -131,6 +131,7 @@
     }
 
     [data-part="setting-group"] {
+      -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
 
@@ -150,6 +151,7 @@
     [data-slot="toast"],
     [data-slot="command"] {
       background-color: var(--glass-overlay);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.18);
       backdrop-filter: blur(var(--glass-blur)) saturate(1.18);
     }
 
@@ -162,12 +164,13 @@
       background-color: color-mix(
         in srgb,
         var(--glass-overlay),
-        var(--aify-bg-popover) 40%
+        var(--aify-bg-popover) 90%
       );
     }
 
     :is([data-part="dialog"], [data-part="popover"]) > [data-slot="command"] {
       background-color: transparent;
+      -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
 
@@ -176,6 +179,7 @@
       [data-part="deliverable-csv-preview"] thead,
       [data-part="menu"] [data-slot="select-group-label"].sticky {
         background-color: transparent;
+        -webkit-backdrop-filter: blur(var(--glass-blur));
         backdrop-filter: blur(var(--glass-blur));
       }
     }
@@ -191,6 +195,7 @@
     [data-slot="tooltip-content"],
     [data-part="dialog-backdrop"],
     [data-slot="dialog-backdrop"] {
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.18);
       backdrop-filter: blur(var(--glass-blur)) saturate(1.18);
     }
 

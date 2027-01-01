@@ -12,10 +12,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Aify Zero</title>
     <!--
-      Put the mode and theme on `html` before the first paint. ThemeProvider runs
-      after React mounts, and one frame of the default theme is a flash. The keys
-      and defaults here must match `theme-provider.tsx` and the theme modes in
-      `registry.ts`.
+      Put the mode, theme, and transparency on `html` before the first paint.
+      ThemeProvider and TransparencyProvider run after React mounts, and one
+      frame of the default appearance is a flash. The keys and defaults here
+      must match `theme-provider.tsx`, `transparency-provider.tsx`, and the
+      theme modes in `registry.ts`.
     -->
     <script>
       (function () {
@@ -47,6 +48,26 @@
             root.setAttribute("data-theme", uiTheme);
           } else {
             root.removeAttribute("data-theme");
+          }
+          if (localStorage.getItem("transparency") === "true") {
+            root.setAttribute("data-transparency", "");
+            if (
+              window.aifyDesktop &&
+              window.aifyDesktop.platform === "darwin"
+            ) {
+              root.setAttribute("data-native-glass", "");
+            }
+            var storedLevel = localStorage.getItem("transparency-level");
+            var parsedLevel = Number(storedLevel);
+            var level =
+              storedLevel !== null &&
+              storedLevel.trim() !== "" &&
+              Number.isInteger(parsedLevel) &&
+              parsedLevel >= 0 &&
+              parsedLevel <= 100
+                ? parsedLevel
+                : 60;
+            root.style.setProperty("--transparency-level", String(level / 100));
           }
         } catch (error) {
           // localStorage throws in private mode; the provider's defaults take over.

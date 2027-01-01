@@ -19,17 +19,24 @@ function accessImage(
     );
     open.addEventListener("success", () => {
       const db = open.result;
-      const transaction = db.transaction(STORE, mode);
-      const request = run(transaction.objectStore(STORE));
-      transaction.addEventListener("complete", () => resolve(request.result));
-      transaction.addEventListener("abort", () =>
+      try {
+        const transaction = db.transaction(STORE, mode);
+        const request = run(transaction.objectStore(STORE));
+        transaction.addEventListener("complete", () => resolve(request.result));
+        transaction.addEventListener("abort", () =>
+          reject(
+            new Error("Cannot access the background image", {
+              cause: transaction.error,
+            })
+          )
+        );
+      } catch (error) {
         reject(
-          new Error("Cannot access the background image", {
-            cause: transaction.error,
-          })
-        )
-      );
-      db.close();
+          new Error("Cannot access the background image", { cause: error })
+        );
+      } finally {
+        db.close();
+      }
     });
   });
 }

@@ -241,7 +241,7 @@ export function AppearanceSettings() {
         });
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col overflow-y-auto px-2 pb-4">
+    <div className="mx-auto flex w-2xl flex-col">
       <SettingGroupHeader>
         <SettingGroupTitle>{t("settings.appearance.title")}</SettingGroupTitle>
       </SettingGroupHeader>
