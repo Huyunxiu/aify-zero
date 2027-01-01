@@ -19,6 +19,8 @@ const OPEN_BIN = "/usr/bin/open";
 const DISCOVERY_TIMEOUT_MS = 4000;
 const ICON_LOOKUP_TIMEOUT_MS = 6000;
 const MAX_ICON_CACHE_ENTRIES = 256;
+const ICON_DATA_URL_PREFIX = "data:image/png;base64,";
+const MAX_ICON_DATA_URL_LENGTH = 256 * 1024;
 
 // UniformTypeIdentifiers lacks JXA BridgeSupport, so `UTType` must be looked up
 // via `NSClassFromString("UTType")` after loading the framework bundle.
@@ -223,7 +225,11 @@ export function createMacOsPlatformAdapter(
       }
       const parsed = JSON.parse(stdout) as Record<string, unknown>;
       for (const [appPath, value] of Object.entries(parsed)) {
-        if (typeof value === "string" && value.startsWith("data:image/")) {
+        if (
+          typeof value === "string" &&
+          value.startsWith(ICON_DATA_URL_PREFIX) &&
+          value.length <= MAX_ICON_DATA_URL_LENGTH
+        ) {
           found.set(appPath, value);
         }
       }

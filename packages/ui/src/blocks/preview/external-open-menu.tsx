@@ -74,6 +74,7 @@ export interface ExternalOpenContextMenuProps extends ExternalOpenTargetProps {
 }
 
 const MENU_VIEWPORT_MARGIN = 8;
+const MENU_ANCHOR_GAP = 4;
 
 function contextMenuAnchorPoint(
   anchorRect: ExternalOpenAnchorRect | undefined
@@ -83,7 +84,10 @@ function contextMenuAnchorPoint(
   }
   return {
     left: anchorRect.left,
-    top: anchorRect.height === 0 ? anchorRect.top : anchorRect.bottom + 4,
+    top:
+      anchorRect.height === 0
+        ? anchorRect.top
+        : anchorRect.bottom + MENU_ANCHOR_GAP,
   };
 }
 
@@ -446,7 +450,7 @@ export function ExternalOpenContextMenu({
       top =
         anchorRect === undefined
           ? viewportHeight - rect.height - MENU_VIEWPORT_MARGIN
-          : anchorRect.top - rect.height - 4;
+          : anchorRect.top - rect.height - MENU_ANCHOR_GAP;
     }
     if (top < MENU_VIEWPORT_MARGIN) {
       top = MENU_VIEWPORT_MARGIN;
@@ -454,7 +458,15 @@ export function ExternalOpenContextMenu({
     setPosition((previous) =>
       previous.left === left && previous.top === top ? previous : { left, top }
     );
-  }, [anchorRect, showOther]);
+    // Re-run when the async discovery result or submenu changes the menu height.
+  }, [
+    anchorRect,
+    canOpenDefault,
+    executableRestricted,
+    otherApps.length,
+    primaryApps.length,
+    showOther,
+  ]);
 
   React.useEffect(() => {
     const menu = menuRef.current;
@@ -471,8 +483,8 @@ export function ExternalOpenContextMenu({
     if (menu === null) {
       return;
     }
-    // Native listener on the portaled menu keeps arrows/Home/End away from
-    // the tree's shadow-DOM key handler, which blocks those keys while open.
+    // A native listener on the portaled menu handles menu navigation without
+    // relying on React delegated events or the tree's key handlers.
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -491,9 +503,12 @@ export function ExternalOpenContextMenu({
       );
       let nextIndex: number | undefined;
       if (event.key === "ArrowDown") {
-        nextIndex = (currentIndex + 1) % items.length;
+        nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % items.length;
       } else if (event.key === "ArrowUp") {
-        nextIndex = (currentIndex - 1 + items.length) % items.length;
+        nextIndex =
+          currentIndex === -1
+            ? items.length - 1
+            : (currentIndex - 1 + items.length) % items.length;
       } else if (event.key === "Home") {
         nextIndex = 0;
       } else if (event.key === "End") {

@@ -122,6 +122,16 @@ function splitButtons(container: HTMLElement): {
   };
 }
 
+const ORIGINAL_INNER_WIDTH = window.innerWidth;
+const ORIGINAL_INNER_HEIGHT = window.innerHeight;
+
+function activeMenuFocusSnapshot() {
+  return {
+    role: document.activeElement?.getAttribute("role") ?? null,
+    text: (document.activeElement?.textContent ?? "").trim(),
+  };
+}
+
 describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
   beforeEach(async () => {
     await changeLanguage("en-US");
@@ -131,6 +141,14 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
   afterEach(() => {
     delete window.aifyDesktop;
     vi.restoreAllMocks();
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: ORIGINAL_INNER_WIDTH,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: ORIGINAL_INNER_HEIGHT,
+    });
   });
 
   test("renders nothing outside Desktop and hides when attached to a remote server", async () => {
@@ -563,8 +581,6 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
 
   test("ExternalOpenContextMenu portals to the body, clamps inside the viewport, and focuses the first item", async () => {
     installMockDesktop();
-    const originalInnerWidth = window.innerWidth;
-    const originalInnerHeight = window.innerHeight;
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: 1440,
@@ -632,14 +648,117 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
     expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
     expect(document.activeElement?.textContent).toContain("Cursor");
 
+    await view.unmount();
+  });
+
+  test("ExternalOpenContextMenu re-clamps to the bottom edge after the async app list resolves", async () => {
+    let resolveApps: ((value: ExternalAppDiscoveryResult) => void) | undefined;
+    installMockDesktop({
+      listOpenApps: () =>
+        new Promise<ExternalAppDiscoveryResult>((resolve) => {
+          resolveApps = resolve;
+        }),
+    });
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
-      value: originalInnerWidth,
+      value: 1440,
     });
     Object.defineProperty(window, "innerHeight", {
       configurable: true,
-      value: originalInnerHeight,
+      value: 700,
     });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function measuredMenuRect(this: HTMLElement): DOMRect {
+        if (this.getAttribute("role") === "menu") {
+          const itemCount = this.querySelectorAll('[role="menuitem"]').length;
+          const height = itemCount > 1 ? 124 : 52;
+          return {
+            bottom: height,
+            height,
+            left: 0,
+            right: 220,
+            top: 0,
+            width: 220,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+        return {
+          bottom: 0,
+          height: 0,
+          left: 0,
+          right: 0,
+          top: 0,
+          width: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+    );
+
+    const view = await renderWithQuery(
+      <ExternalOpenContextMenu
+        anchorRect={{
+          bottom: 650,
+          height: 0,
+          left: 600,
+          right: 600,
+          top: 650,
+          width: 0,
+          x: 600,
+          y: 650,
+        }}
+        filename="index.ts"
+        kind="file"
+        onClose={() => {}}
+        resolvePath={() => Promise.resolve("/tmp/index.ts")}
+      />
+    );
+    await settle();
+
+    const menu = document.body.querySelector<HTMLDivElement>('[role="menu"]');
+    if (menu === null) {
+      throw new Error("context menu did not portal to the body");
+    }
+    expect(menu.style.top).toBe("594px");
+
+    await act(async () => {
+      resolveApps?.({
+        apps: [
+          {
+            id: "com.todesktop.cursor",
+            name: "Cursor",
+            isDefault: true,
+            category: "primary",
+          },
+          {
+            id: "com.microsoft.VSCode",
+            name: "Visual Studio Code",
+            isDefault: false,
+            category: "primary",
+          },
+          {
+            id: "dev.zed.Zed",
+            name: "Zed",
+            isDefault: false,
+            category: "primary",
+          },
+        ],
+        canOpenDefault: true,
+        executableRestricted: false,
+        preferenceKey: "ext:.ts",
+      });
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect(menu.style.top).toBe("522px");
+    expect(Number.parseFloat(menu.style.top) + 124).toBeLessThanOrEqual(
+      700 - 8
+    );
+
     await view.unmount();
   });
 
@@ -658,37 +777,38 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
     await settle();
 
     const menu = document.body.querySelector<HTMLDivElement>('[role="menu"]');
-    expect(document.activeElement?.textContent).toContain("Cursor");
+    if (menu === null) {
+      throw new Error("context menu did not portal to the body");
+    }
+    const press = async (key: string): Promise<void> => {
+      await act(async () => {
+        menu.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true })
+        );
+        await Promise.resolve();
+      });
+    };
+    const initial = {
+      ...activeMenuFocusSnapshot(),
+      insideMenu: menu.contains(document.activeElement),
+    };
 
-    await act(async () => {
-      menu?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
-      );
-      await Promise.resolve();
-    });
-    expect(document.activeElement?.textContent).toContain("Visual Studio Code");
+    await press("ArrowDown");
+    const afterDown = activeMenuFocusSnapshot();
+    await press("ArrowUp");
+    const afterUp = activeMenuFocusSnapshot();
+    await press("End");
+    const afterEnd = activeMenuFocusSnapshot();
+    await press("Home");
+    const afterHome = activeMenuFocusSnapshot();
+    await press("Escape");
 
-    await act(async () => {
-      menu?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "End", bubbles: true })
-      );
-      await Promise.resolve();
-    });
-    expect(document.activeElement?.textContent).toContain("Show in Finder");
-
-    await act(async () => {
-      menu?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Home", bubbles: true })
-      );
-      await Promise.resolve();
-    });
-    expect(document.activeElement?.textContent).toContain("Cursor");
-
-    await act(async () => {
-      menu?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-      );
-      await Promise.resolve();
+    expect({ afterDown, afterEnd, afterHome, afterUp, initial }).toStrictEqual({
+      afterDown: { role: "menuitem", text: "Visual Studio Code" },
+      afterEnd: { role: "menuitem", text: "Show in Finder" },
+      afterHome: { role: "menuitem", text: "Cursor" },
+      afterUp: { role: "menuitem", text: "Cursor" },
+      initial: { insideMenu: true, role: "menuitem", text: "Cursor" },
     });
     expect(onClose).toHaveBeenCalledOnce();
 

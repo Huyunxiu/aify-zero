@@ -579,11 +579,23 @@ describe("platform adapters and IPC wiring", () => {
         isDefault: false,
       },
     ]);
-    // Both icons come from NSWorkspace via one JXA call and stay cached.
+    // Both icons come from NSWorkspace via one cached JXA call.
     const iconLookups = runCommand.mock.calls.filter(([, args]) =>
       args.includes(MACOS_ICON_JXA)
     );
-    expect(iconLookups).toHaveLength(1);
+    expect(iconLookups).toStrictEqual([
+      [
+        "/usr/bin/osascript",
+        [
+          "-l",
+          "JavaScript",
+          "-e",
+          MACOS_ICON_JXA,
+          JSON.stringify(["/Applications/Cursor.app", "/Applications/Zed.app"]),
+        ],
+        { timeout: 6000, maxBuffer: 4 * 1024 * 1024 },
+      ],
+    ]);
     expect(getFileIcon).not.toHaveBeenCalled();
   });
 
