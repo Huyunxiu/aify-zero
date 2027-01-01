@@ -18,7 +18,11 @@ import {
   DeliverableRevisionControls,
 } from "./deliverable-toolbar";
 import { DELIVERABLE_UI_FEATURES } from "./deliverable-ui-features";
-import { deliverableFileUrl, primaryDeliverableFile } from "./deliverable-url";
+import {
+  deliverableFileUrl,
+  primaryDeliverableFile,
+  resolveDeliverableLocalPath,
+} from "./deliverable-url";
 import { FileViewer } from "./file-viewer";
 
 export type DeliverablePageProps = {
@@ -202,6 +206,15 @@ export function DeliverablePage({
             mode={mode}
             onOpenExternal={openExternal}
             reloadKey={reloadKey}
+            resolveExternalPath={
+              primaryFile
+                ? () =>
+                    resolveDeliverableLocalPath({
+                      deliverableId: detail.id,
+                      revisionId: activeRevision.id,
+                    })
+                : undefined
+            }
             staticHtmlSource={
               primaryFile
                 ? {

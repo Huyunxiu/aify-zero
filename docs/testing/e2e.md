@@ -179,31 +179,46 @@ download; system dependencies still install through `--with-deps`.
 
 Use these cases as a starting point for a change to one surface:
 
-| Surface                                                   | Cases                                                                                |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Sign-in gate (refused stored token, ticket redemption)    | `sign-in-gate.e2e.ts`                                                                |
-| Session panel collapse and layout                         | `session-panel-collapse.e2e.ts`                                                      |
-| Trace View in the Session Panel                           | `trace-view.e2e.ts`                                                                  |
-| Side Session (open, reload, redirect, promote)            | `side-session.e2e.ts`                                                                |
-| Subagent view and approvals                               | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts`                                   |
-| Outputs and interactive Artifacts                         | `artifacts-and-deliverables.e2e.ts`                                                  |
-| Wave 2 Artifacts: pins, context, AI, offline, fileViewers | `artifacts-wave2.e2e.ts`                                                             |
-| Session list and sidebar                                  | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`                                    |
-| Run Guard budgets, Continue, and subagent stop            | `run-guard.e2e.ts`                                                                   |
-| Run Progress bar in Background Dock (short/long/model)    | `run-progress.e2e.ts`                                                                |
-| Outbox notifications and hidden-page Read Mark            | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`                                              |
-| Bot delete (settings, sidebar, hidden Session)            | `bot-delete.e2e.ts`                                                                  |
-| Plugin detail and plugin pages                            | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
-| Main flow (project, session, message, changes)            | `journey.e2e.ts`                                                                     |
-| Composer model picker                                     | `model-select.e2e.ts`                                                                |
-| Bot avatar                                                | `bots-avatar.e2e.ts`                                                                 |
-| Session panel context breakdown                           | `context-breakdown.e2e.ts`                                                           |
-| Background job completion notice                          | `job-notice.e2e.ts`                                                                  |
-| Timer and inbox                                           | `timer.e2e.ts`                                                                       |
-| Storybook desktop update and filter bar                   | `storybook-desktop-update.e2e.ts`, `storybook-filter-bar.e2e.ts`                     |
-| Storybook stories with a `play` function                  | `storybook-play-stories.e2e.ts`                                                      |
+| Surface                                                     | Cases                                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Sign-in gate (refused stored token, ticket redemption)      | `sign-in-gate.e2e.ts`                                                                |
+| Session panel collapse and layout                           | `session-panel-collapse.e2e.ts`                                                      |
+| Trace View in the Session Panel                             | `trace-view.e2e.ts`                                                                  |
+| Side Session (open, reload, redirect, promote)              | `side-session.e2e.ts`                                                                |
+| Subagent view and approvals                                 | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts`                                   |
+| Outputs and interactive Artifacts                           | `artifacts-and-deliverables.e2e.ts`                                                  |
+| Wave 2 Artifacts: pins, context, AI, offline, fileViewers   | `artifacts-wave2.e2e.ts`                                                             |
+| External Open (Files View, Review View, Outputs, tree menu) | `external-open.e2e.ts`                                                               |
+| Session list and sidebar                                    | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`                                    |
+| Run Guard budgets, Continue, and subagent stop              | `run-guard.e2e.ts`                                                                   |
+| Run Progress bar in Background Dock (short/long/model)      | `run-progress.e2e.ts`                                                                |
+| Outbox notifications and hidden-page Read Mark              | `outbox.e2e.ts`, `outbox-hidden.e2e.ts`                                              |
+| Bot delete (settings, sidebar, hidden Session)              | `bot-delete.e2e.ts`                                                                  |
+| Plugin detail and plugin pages                              | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
+| Main flow (project, session, message, changes)              | `journey.e2e.ts`                                                                     |
+| Composer model picker                                       | `model-select.e2e.ts`                                                                |
+| Bot avatar                                                  | `bots-avatar.e2e.ts`                                                                 |
+| Session panel context breakdown                             | `context-breakdown.e2e.ts`                                                           |
+| Background job completion notice                            | `job-notice.e2e.ts`                                                                  |
+| Timer and inbox                                             | `timer.e2e.ts`                                                                       |
+| Storybook desktop update and filter bar                     | `storybook-desktop-update.e2e.ts`, `storybook-filter-bar.e2e.ts`                     |
+| Storybook stories with a `play` function                    | `storybook-play-stories.e2e.ts`                                                      |
 
 ## What the cases do
+
+### External Open (`external-open.e2e.ts`)
+
+Two cases give the page a deterministic macOS desktop bridge before its scripts run.
+
+1. Files View and Review View use the split button and tree context menu. The header targets
+   the Workspace root directory, then the selected file; choosing an app persists per
+   extension across a reload; an installer shows the blocked dropdown without a crash; the
+   menu stays inside the viewport after asynchronous discovery near the bottom edge, moves
+   keyboard focus with ArrowDown/Home/End, returns focus to the tree row on Escape, and
+   reveals exact paths. Review View repeats the menu on a changed file.
+2. Outputs prepares a Deliverable lazily: zero `prepareLocalOpen` requests before the click,
+   one on the click, and the opened path ends with the named file under
+   `/artifacts/open/<revision>/`.
 
 ### Main flow (`journey.e2e.ts`)
 

@@ -10,6 +10,10 @@
 主表面是网页应用：浏览器里的 React 外壳，对着真正的 API 服务。次表面是桌面外壳（同一份
 网页构建装进 Electron）和 API（`/api/rpc/...`、`/health`）。这一页驱动网页应用。
 
+桌面外壳走单独的启动路径：它加载 `aify-app://app/` 并暴露 `window.aifyDesktop`。使用
+`docs/verify-aify-zero/scripts/desktop-scene.ts` 的共享辅助脚本，步骤见
+[桌面端验收](development/desktop-acceptance.zh.md)。
+
 这个文件就是 `/setup-verify` 读的入口。`docs/verify-<app>.md` 这个命名就是识别规则，别改。
 
 ## 起场

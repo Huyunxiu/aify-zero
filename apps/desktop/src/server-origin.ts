@@ -5,6 +5,7 @@
  * `utilityProcess` 的生命周期在 `server-manager.ts` 里。
  */
 import { resolveApiEndpoint } from "@workspace/shared/api-endpoint";
+import { isLoopbackOrigin as isLoopbackOriginUrl } from "@workspace/shared/desktop-open";
 
 const HEALTH_TIMEOUT_MS = 1500;
 
@@ -42,15 +43,9 @@ export const normalizeServerOrigin = (value: string): string => {
  * 用户通过 `AIFY_API_ORIGIN` 显式配置，避免渲染端把本机令牌发给任意主机。
  */
 export const isLoopbackOrigin = (value: string): boolean => {
-  const { hostname } = new URL(value);
-
-  return (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "[::1]" ||
-    hostname === "::1" ||
-    hostname.endsWith(".localhost")
-  );
+  // Preserve throw-on-invalid-URL behavior expected by existing callers/tests.
+  const parsed = new URL(value);
+  return isLoopbackOriginUrl(parsed.href);
 };
 
 /** Probe: is an Aify Zero API server answering here, and not some other process? */

@@ -11,6 +11,8 @@ export const LOCAL_STORAGE_KEYS = {
   COMPOSER_BUSY_MODE: "composer-busy-mode",
   /** 改动视图里差异的排布：堆叠或并排。 */
   REVIEW_DIFF_LAYOUT: "review-diff-layout",
+  /** Preferred external desktop app per file extension or directory. */
+  EXTERNAL_OPEN_APP_PREFS: "external-open-app-prefs",
 };
 
 // languages
@@ -90,6 +92,12 @@ export const IPC_CHANNELS = {
   LANGUAGE: "app-language",
   /** Renderer -> main process: open a local folder or file in the OS file manager. */
   OPEN_PATH: "open-path",
+  /** Renderer -> main process: list OS apps that can open a file or directory type. */
+  LIST_OPEN_APPS: "list-open-apps",
+  /** Renderer -> main process: open a local path with a registered OS app or default handler. */
+  OPEN_PATH_WITH_APP: "open-path-with-app",
+  /** Renderer -> main process: reveal a local path in Finder or the OS file manager. */
+  SHOW_ITEM_IN_FOLDER: "show-item-in-folder",
   /** Renderer -> main process: open an external HTTP(S) URL in the system browser. */
   OPEN_EXTERNAL: "open-external",
   /** Main -> renderer push: current desktop update state snapshot. */

@@ -27,6 +27,7 @@ no longer opens is a doc bug, not a pass.
 
 | [Plugin local-link](plugin-local-link.md) | `Capabilities` → `Plugins` → `Local link` (API `plugin/linkLocal` behind it) | `docs/verify-aify-zero/scenes/plugin-local-link.json`; `slow-answer` for the browser case | `docs/verify-aify-zero/scripts/plugin-local-link.ts`; `docs/verify-aify-zero/scripts/drive-plugins.ts`; `e2e/plugin-capabilities.e2e.ts`; `vp run verify:server-package` (packaged server host version) |
 | [Capabilities plugins](capabilities-plugins.md) | `Capabilities` in the sidebar → `Plugins`, `Skills`, `MCP Servers` | `slow-answer` (E2E); `docs/verify-aify-zero/scenes/plugin-local-link.json` (RPC ledger) | `e2e/plugin-capabilities.e2e.ts`; `docs/verify-aify-zero/scripts/drive-plugins.ts` |
+| [External Open](external-open.md) | Files View / Review View header split button and tree context menu; Outputs toolbar | `edit-then-answer`; `artifacts-and-deliverables` | `e2e/external-open.e2e.ts`; `docs/verify-aify-zero/scripts/desktop-scene.ts --smoke` |
 
 ## Keep the map honest
 

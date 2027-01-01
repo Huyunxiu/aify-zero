@@ -4,7 +4,14 @@
  * 不碰数据库：根由测试直接构造，覆盖路径闸门、列举、分页切行和字节路由
  * 这些真正有风险的部分。会话到根的解析在路由层，由应用装配时注入。
  */
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,6 +21,7 @@ import { serveWorkspaceFile } from "../src/routers/workspace/workspace.file-rout
 import {
   DEFAULT_LIMITS,
   listEntries,
+  locateWorkspacePath,
   readFileBytes,
   readTextPage,
   statWorkspaceFile,
@@ -419,6 +427,49 @@ describe("workspace files", () => {
       await expect(response.json()).resolves.toStrictEqual({
         error: "WORKSPACE_NOT_REGULAR_FILE",
       });
+    });
+  });
+
+  describe(locateWorkspacePath, () => {
+    test("resolves the workspace root, subdirectories, and regular files", async () => {
+      const realRoot = await realpath(root);
+
+      await expect(locateWorkspacePath(workspace, ".")).resolves.toStrictEqual({
+        absolutePath: realRoot,
+        kind: "directory",
+      });
+      await expect(
+        locateWorkspacePath(workspace, "sub")
+      ).resolves.toStrictEqual({
+        absolutePath: join(realRoot, "sub"),
+        kind: "directory",
+      });
+      await expect(
+        locateWorkspacePath(workspace, "sub/b.md")
+      ).resolves.toStrictEqual({
+        absolutePath: join(realRoot, "sub", "b.md"),
+        kind: "file",
+      });
+    });
+
+    test("resolves symlinks inside the workspace and refuses links escaping the workspace", async () => {
+      const realRoot = await realpath(root);
+
+      await expect(
+        locateWorkspacePath(workspace, "link-in")
+      ).resolves.toStrictEqual({
+        absolutePath: join(realRoot, "sub"),
+        kind: "directory",
+      });
+      await expect(
+        locateWorkspacePath(workspace, "link-file")
+      ).resolves.toStrictEqual({
+        absolutePath: join(realRoot, "a.txt"),
+        kind: "file",
+      });
+      await expect(
+        locateWorkspacePath(workspace, "link-out")
+      ).rejects.toMatchObject({ code: "WORKSPACE_OUTSIDE" });
     });
   });
 });

@@ -30,6 +30,7 @@ export type FileViewerProps = {
   ) => string;
   readonly localEntryPath?: string;
   readonly onOpenExternal?: () => void;
+  readonly resolveExternalPath?: () => Promise<string>;
   readonly mode: "preview" | "source";
   readonly reloadKey?: number;
   readonly text?: string;
@@ -73,8 +74,8 @@ export function FileViewer({
   fileCount,
   description,
   buildFileUrl,
-  localEntryPath,
   onOpenExternal,
+  resolveExternalPath,
   mode,
   reloadKey = 0,
   text,
@@ -160,8 +161,9 @@ export function FileViewer({
           fileCount={fileCount}
           filename={filename}
           kind={kind}
-          localPath={localEntryPath}
+          mediaType={mediaType}
           onOpenExternal={onOpenExternal}
+          resolveExternalPath={resolveExternalPath}
           title={title}
           totalBytes={totalBytes}
         />

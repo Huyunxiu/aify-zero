@@ -28,6 +28,7 @@
 
 | [插件 local-link](plugin-local-link.zh.md) | `能力` → `插件` → `本地链接`（背后是 API `plugin/linkLocal`） | `docs/verify-aify-zero/scenes/plugin-local-link.json`；浏览器用例用 `slow-answer` | `docs/verify-aify-zero/scripts/plugin-local-link.ts`；`docs/verify-aify-zero/scripts/drive-plugins.ts`；`e2e/plugin-capabilities.e2e.ts`；`vp run verify:server-package`（打包服务器 host version） |
 | [能力中心插件](capabilities-plugins.zh.md) | 侧栏 `能力` → `插件`、`Skills`、`MCP 服务器` | `slow-answer`（E2E）；`docs/verify-aify-zero/scenes/plugin-local-link.json`（RPC 账本） | `e2e/plugin-capabilities.e2e.ts`；`docs/verify-aify-zero/scripts/drive-plugins.ts` |
+| [外部打开](external-open.zh.md) | 文件视图与改动视图标题栏拆分按钮、文件树右键菜单；产出工具栏 | `edit-then-answer`；`artifacts-and-deliverables` | `e2e/external-open.e2e.ts`；`docs/verify-aify-zero/scripts/desktop-scene.ts --smoke` |
 
 ## 让地图保持诚实
 
