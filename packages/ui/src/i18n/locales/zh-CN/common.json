@@ -100,6 +100,16 @@
     },
     "appearance": {
       "title": "外观",
+      "transparency": {
+        "blur": "背景模糊度",
+        "image": "背景图片",
+        "choose": "选择图片",
+        "replace": "更换图片",
+        "remove": "移除图片",
+        "error": "无法加载或保存背景图片。请更换图片或检查本地存储空间。",
+        "title": "透明效果",
+        "level": "通透度"
+      },
       "theme": {
         "title": "主题",
         "description": "界面的视觉风格、表面质感与色彩",

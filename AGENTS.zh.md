@@ -90,6 +90,8 @@ Evidence 一节必须包含 `- **Uncovered:**`，内容抄自最近一次验收�
 界面使用基于 `--aify-*` 主题令牌的声明式 CSS 主题，所以组件说的是角色，永远不是颜色。写或改组件、选阴影、加主题之前，读
 `DESIGN.md`。
 
+新增或修改可见组件时，按 `DESIGN.zh.md` 中的“透明度层级”选择表面角色，并检查透明效果开启和关闭时的表现。
+
 ### UI SDK
 
 使用 `ui-sdk` 之前，如已安装则遵循 `ui-sdk` skill，并先读 `node_modules/@ui-sdk/react/docs/llms.txt`。要构建新组件时，同时按标题搜索 `node_modules/@ui-sdk/react/docs/core.md`，并读同目录下的 `node_modules/@ui-sdk/react/docs/rendering.md`。

@@ -1,0 +1,210 @@
+@media not (prefers-reduced-transparency: reduce) {
+  :root[data-transparency] {
+    --glass-amount: var(--transparency-level, 0.6);
+    --card: color-mix(
+      in srgb,
+      var(--aify-bg-card),
+      transparent calc(50% * var(--glass-amount))
+    );
+    --glass-tint: color-mix(
+      in srgb,
+      var(--aify-bg-sidebar),
+      transparent calc(36% * var(--glass-amount))
+    );
+    --glass-blur: max(20px, var(--aify-surface-blur));
+    --glass-overlay: color-mix(
+      in srgb,
+      var(--aify-bg-popover),
+      transparent min(34%, calc(45% * var(--glass-amount)))
+    );
+    --glass-background:
+      radial-gradient(
+        ellipse at 5% 8%,
+        color-mix(in srgb, var(--aify-brand) 58%, transparent),
+        transparent 65%
+      ),
+      radial-gradient(
+        ellipse at 94% 86%,
+        color-mix(in srgb, var(--aify-chart-2) 46%, transparent),
+        transparent 60%
+      ),
+      linear-gradient(
+        130deg,
+        var(--aify-bg-page),
+        var(--aify-bg-sidebar) 42%,
+        color-mix(in srgb, var(--aify-chart-4) 42%, var(--aify-bg-page))
+      );
+    --muted-foreground: color-mix(
+      in srgb,
+      var(--aify-text-muted),
+      var(--aify-text-primary) calc(80% * var(--glass-amount))
+    );
+
+    &.dark {
+      --glass-tint: color-mix(
+        in srgb,
+        var(--aify-bg-sidebar),
+        transparent calc(31% * var(--glass-amount))
+      );
+    }
+
+    &[data-native-glass] {
+      --glass-background: none;
+    }
+
+    body,
+    [data-slot="sidebar-wrapper"],
+    [data-part="sidebar"] [data-slot="sidebar-inner"],
+    [data-part="sidebar"] [data-slot="title-bar"],
+    [data-route-overlay] {
+      background-color: transparent;
+    }
+
+    [data-part="sidebar"] {
+      --sidebar-accent: var(--aify-hover-wash);
+
+      [data-sidebar][data-active] {
+        background-color: color-mix(
+          in srgb,
+          var(--aify-text-sidebar) 11%,
+          transparent
+        );
+      }
+    }
+
+    [data-part="sidebar"]
+      :is(
+        .text-sidebar-foreground\/50,
+        .text-sidebar-foreground\/60,
+        .text-sidebar-foreground\/70
+      ) {
+      color: var(--muted-foreground);
+    }
+
+    body::before,
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    body::before {
+      inset: -32px;
+      background-image: var(--background-image-local, var(--glass-background));
+      background-position: center;
+      background-size: cover;
+      filter: blur(var(--background-blur, 16px)) saturate(1.28);
+    }
+
+    body::after {
+      background-color: var(--glass-tint);
+    }
+
+    .island,
+    [data-part="deliverable-page"] {
+      background-color: color-mix(
+        in srgb,
+        var(--aify-bg-page),
+        transparent min(74%, calc(100% * var(--glass-amount)))
+      );
+    }
+
+    [data-part="composer"] > [data-slot="input-group"],
+    [data-slot="questionnaire-card"],
+    [data-slot="plugin-secret-form"] {
+      background-color: var(--card);
+    }
+
+    [data-slot="trace-inspector-pane"],
+    [data-slot="trace-inspector-pane"] > .bg-background {
+      background-color: transparent;
+    }
+
+    [data-slot="waterfall-row"][data-selected] {
+      background-color: color-mix(
+        in srgb,
+        var(--aify-text-primary) 11%,
+        transparent
+      );
+    }
+
+    [data-part="setting-group"] {
+      backdrop-filter: none;
+    }
+
+    [data-part="dialog"]:not([data-route-overlay]),
+    [data-slot="alert-dialog-content"],
+    [data-part="sidebar"][data-mobile] {
+      background-color: var(--glass-overlay);
+    }
+
+    [data-part="popover"],
+    [data-part="menu"],
+    [data-slot="automation-unsaved-bar"],
+    [data-part="plugin-view-prefill-bar"],
+    [data-slot="chart-tooltip"],
+    [data-slot="date-picker-content"],
+    [data-slot="hover-card-content"],
+    [data-slot="toast"],
+    [data-slot="command"] {
+      background-color: var(--glass-overlay);
+      backdrop-filter: blur(var(--glass-blur)) saturate(1.18);
+    }
+
+    /* End the fade in the gap below the sticky bar. */
+    .scroll-fade:has([data-slot="automation-unsaved-bar"]) {
+      --scroll-fade-b-size: calc(var(--spacing) * 4);
+    }
+
+    [data-slot="automation-unsaved-bar"] {
+      background-color: color-mix(
+        in srgb,
+        var(--glass-overlay),
+        var(--aify-bg-popover) 40%
+      );
+    }
+
+    :is([data-part="dialog"], [data-part="popover"]) > [data-slot="command"] {
+      background-color: transparent;
+      backdrop-filter: none;
+    }
+
+    @supports (backdrop-filter: blur(1px)) {
+      [data-slot="waterfall-header-row"],
+      [data-part="deliverable-csv-preview"] thead,
+      [data-part="menu"] [data-slot="select-group-label"].sticky {
+        background-color: transparent;
+        backdrop-filter: blur(var(--glass-blur));
+      }
+    }
+
+    [data-slot="tooltip-content"] {
+      background-color: color-mix(
+        in srgb,
+        var(--aify-text-primary),
+        transparent calc(24% * var(--glass-amount))
+      );
+    }
+
+    [data-slot="tooltip-content"],
+    [data-part="dialog-backdrop"],
+    [data-slot="dialog-backdrop"] {
+      backdrop-filter: blur(var(--glass-blur)) saturate(1.18);
+    }
+
+    body:has([data-route-overlay]) {
+      [data-slot="sidebar-wrapper"]:has(> [data-page-transition])
+        > [data-part="sidebar"],
+      [data-page-transition] > [inert] {
+        visibility: hidden;
+      }
+
+      [data-part="dialog-backdrop"]:has(+ [data-route-overlay]) {
+        background-color: transparent;
+        backdrop-filter: none;
+      }
+    }
+  }
+}

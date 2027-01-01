@@ -82,6 +82,8 @@ The verification policy is in [docs/agents/verification.md](docs/agents/verifica
 
 The interface uses declarative CSS themes built on `--aify-*` Theme Tokens, so a component names a role and never a colour. Read `DESIGN.md` before writing or changing a component, choosing a shadow, or adding a theme.
 
+When you add or change a visual component, use the transparency hierarchy in `DESIGN.md` to select its surface role. Check the component with Transparency on and off.
+
 ### UI SDK
 
 Before you use `ui-sdk`, follow the `ui-sdk` skill if it is installed, and read `node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `node_modules/@ui-sdk/react/docs/core.md` by heading and read `node_modules/@ui-sdk/react/docs/rendering.md`.

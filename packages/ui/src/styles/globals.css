@@ -10,6 +10,7 @@
 @import "../theme/themes/frost.css";
 @import "../theme/themes/paper.css";
 @import "../theme/surfaces.css";
+@import "../theme/transparency.css";
 
 @custom-variant dark (&:is(.dark *));
 @source "../../../../apps/**/*.{ts,tsx}";

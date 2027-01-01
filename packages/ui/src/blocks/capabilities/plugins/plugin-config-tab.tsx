@@ -510,6 +510,7 @@ function SecretFieldRow({
 
       {editing ? (
         <form
+          data-slot="plugin-secret-form"
           className="flex flex-col gap-2 rounded-md border border-border bg-background p-2.5"
           onSubmit={(event) => {
             event.preventDefault();

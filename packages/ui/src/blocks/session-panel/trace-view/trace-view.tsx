@@ -584,7 +584,10 @@ export function TraceWorkbench({
   );
 
   const inspectorPane = (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div
+      data-slot="trace-inspector-pane"
+      className="flex h-full min-h-0 flex-col bg-background"
+    >
       {selectedNode === undefined ? (
         <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
           {t("trace.inspector.selectPrompt")}

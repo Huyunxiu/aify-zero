@@ -100,6 +100,16 @@
     },
     "appearance": {
       "title": "Appearance",
+      "transparency": {
+        "blur": "Background blur",
+        "image": "Background image",
+        "choose": "Choose image",
+        "replace": "Replace image",
+        "remove": "Remove image",
+        "error": "Cannot load or save this image. Try another image or check local storage.",
+        "title": "Transparency",
+        "level": "Transparency level"
+      },
       "theme": {
         "title": "Theme",
         "description": "Visual style, surfaces, and colors of the interface",

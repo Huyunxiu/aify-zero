@@ -21,7 +21,7 @@ metadata:
 - **默认是安静的开发者工作区。** 界面保持克制、紧凑、信息实在，不堆砌装饰性外壳。
 - **结构先于线条。** 用表面层次与发丝级边框（`border-border`）区分区域，不要动辄加粗分隔线或套多层卡片。
 - **克制用色。** 品牌强调色（`bg-primary` 与它承载的焦点线）只留给主要动作与焦点提示。
-- **风格由主题掌控。** 默认 `system` 主题保持干脆、不透明的表面；光学主题（`slate`、
+- **风格由主题掌控。** 关闭**透明效果**时，`system` 主题使用不透明表面。光学主题（`slate`、
   `cinder`、`frost`、`paper`）则通过 `--aify-surface-blur` 与 `[data-part]`
   规则呈现烟熏玻璃与磨砂瓷白质感，而组件代码一行不用改。
 
@@ -36,16 +36,64 @@ metadata:
 因为每个工具类都编译为 `var(--token)`，且 `@layer ui-sdk;` 位于 `packages/ui/src/styles/globals.css`
 第一行，新装进来的 shadcn / `ui-sdk` 组件不用手改映射，就能自动适配浅色、深色与每一套注册主题。
 
+### 新组件如何适配透明效果
+
+**透明效果**是 Web 和 Electron 所有主题共用的外观设置。`bg-popover` 等工具类提供基础颜色。
+只有绘制可见**表面**的元素匹配 `packages/ui/src/theme/transparency.css` 中的选择器，
+才会应用对应的透明效果。
+
+#### 透明度层级
+
+按顺序选择第一个符合可见表面用途的角色。这些角色用于指导组件选型，无需新增同名的 `data-part`。
+
+1. **悬浮提示**。简短提示用 `TooltipContent`。较实的底色让小字在其他内容上方仍然清晰。
+2. **浮层**。在其他内容上方打开的面板和悬浮操作条使用共用的浮层底色。
+   在面板或遮罩上模糊一次。面板内部的标题见第 6 项。
+3. **工作区**。工作区底层和桌面侧边栏直接透出共用背景。移动端侧边栏按浮层处理。
+4. **主面板**。主要工作区域用 `Island`，比卡片透出更多背景。
+5. **卡片**。面板内独立成组的内容用卡片底色，提高文字对比度，无需再加模糊。
+6. **表面内部元素**。沿用父级背景。例如，菜单内的吸顶分组标题保持底色透明，
+   只用共用的模糊效果弱化从背后滚过的选项。
+
+**通透度**统一控制各层。系数、上限、底色和模糊数值由共用主题样式维护，
+计算公式见 [transparency.css](packages/ui/src/theme/transparency.css)。
+如果确实需要新层级，在该文件中统一定义，并在这里补充适用场景。
+
+#### 接入方式
+
+| 新增内容     | 推荐做法                                                                                          | 效果作用在哪里                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 面板内的控件 | 沿用面板背景，悬停时用 `hover:bg-accent`。                                                        | 面板提供表面，控件的文字和图标保持清晰。                                     |
+| 浮层或菜单   | 复用 `@workspace/ui/components` 下的 `PopoverContent`、`DropdownMenuContent` 或 `SelectContent`。 | 可见面板自带 `data-part="popover"` 或 `data-part="menu"`，会模糊背后的内容。 |
+| 模态对话框   | 复用 `DialogContent` 或 `AlertDialogContent`。                                                    | 遮罩负责模糊一次，对话框面板提供半透明底色。                                 |
+| 卡片         | 使用 `bg-card text-card-foreground`。                                                             | 共用的 `--card` 底色随通透度变化。                                           |
+| 一组设置项   | 复用 `SettingGroup`。                                                                             | 设置组自带 `data-part="setting-group"`，使用半透明底色。                     |
+
+如果操作条浮在滚动内容上方，在 `transparency.css` 中用稳定的选择器应用共用的浮层底色和模糊效果。
+没有内容从背后滚过的卡片只需半透明底色。
+
+自定义浮层时，把 `data-part="popover"` 和 `bg-popover text-popover-foreground` 放在实际绘制面板的
+元素上。触发按钮和定位容器无需这个属性。内层的不透明背景会挡住毛玻璃。如果对话框使用
+`surface="child"`，把 `data-part="dialog"` 放在绘制面板的子元素上。
+
+如果新表面没有合适的**界面部件**，先在 `packages/ui/src/theme/contract.ts` 的 `UI_PARTS` 中
+登记名称，再在 `transparency.css` 已有的 `:root[data-transparency]` 和减少透明度媒体查询内
+添加规则。只登记名称不会产生视觉效果。组件内无需写模糊数值、读取图片或判断平台。
+
+分别检查**透明效果**开关前后、有图和无图时的布局。**背景模糊度**为 0 px 时，图片保持清晰，
+浮层仍会模糊背后的内容。检查悬停、选中和文字对比度。系统开启减少透明度时，组件沿用原主题样式。
+
 ## 系统在哪里
 
-| 文件                                 | 它负责                                     | 你可以                                              |
-| ------------------------------------ | ------------------------------------------ | --------------------------------------------------- |
-| `packages/ui/src/theme/contract.ts`  | `--aify-*` 令牌清单、桥接表与界面部件常量  | 只有当每个主题都声明时才新增令牌                    |
-| `packages/ui/src/theme/registry.ts`  | `THEMES` 元信息、模式与语法高亮映射        | 注册新主题；见 `docs/development/adding-a-theme.md` |
-| `packages/ui/src/theme/themes/*.css` | 每个内置主题的声明式 CSS 规则与变量        | 直接用 CSS 编写新主题                               |
-| `packages/ui/src/theme/surfaces.css` | 共用的 `[data-part]` 光学表面规则          | 安全扩展 `[data-part]` 光学效果，且不破坏不透明主题 |
-| `packages/ui/src/styles/globals.css` | Tailwind v4 桥接、`@layer ui-sdk` 与工具类 | 只有在没有令牌能表达时才加工具类                    |
-| `packages/ui/src/components/*`       | 带 `data-part` 的 `ui-sdk` + shadcn 原语   | 先组合它们，再考虑写新的                            |
+| 文件                                     | 它负责                                     | 你可以                                              |
+| ---------------------------------------- | ------------------------------------------ | --------------------------------------------------- |
+| `packages/ui/src/theme/contract.ts`      | `--aify-*` 令牌清单、桥接表与界面部件常量  | 只有当每个主题都声明时才新增令牌                    |
+| `packages/ui/src/theme/registry.ts`      | `THEMES` 元信息、模式与语法高亮映射        | 注册新主题；见 `docs/development/adding-a-theme.md` |
+| `packages/ui/src/theme/themes/*.css`     | 每个内置主题的声明式 CSS 规则与变量        | 直接用 CSS 编写新主题                               |
+| `packages/ui/src/theme/surfaces.css`     | 共用的 `[data-part]` 光学表面规则          | 安全扩展 `[data-part]` 光学效果，且不破坏不透明主题 |
+| `packages/ui/src/theme/transparency.css` | 透明效果的共用规则                         | 在此添加新表面的透明效果                            |
+| `packages/ui/src/styles/globals.css`     | Tailwind v4 桥接、`@layer ui-sdk` 与工具类 | 只有在没有令牌能表达时才加工具类                    |
+| `packages/ui/src/components/*`           | 带 `data-part` 的 `ui-sdk` + shadcn 原语   | 先组合它们，再考虑写新的                            |
 
 ## 词
 
@@ -166,6 +214,7 @@ hover:border-border-strong hover:shadow-sm`。
   `globals.css` 完成桥接且把 `@layer ui-sdk;` 放在第一行，基础对比度达标。
 - `packages/ui/tests/theme-registry.test.ts`——注册表、单模式锁定、语法高亮映射与 `apps/web/index.html` 首帧脚本一致。
 - `packages/ui/tests/theme-syntax.test.ts`——跨主题的代码与差异语法高亮正常。
+- `vp run e2e e2e/transparency.e2e.ts` 检查本地图片、两个滑块、对话框和菜单。
 - `vp check` 与 `vp test`——类型、lint 与测试套件。
 
 ## 无障碍与语言

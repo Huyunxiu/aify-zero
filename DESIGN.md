@@ -23,7 +23,7 @@ This file is for the product interface in `packages/ui`. It is not for marketing
   borders (`border-border`) rather than heavy dividers or nested boxes.
 - **Restrained color.** Reserve the brand accent (`bg-primary`, and the focus line it
   carries) strictly for primary actions and focus cues.
-- **Theme-owned aesthetics.** The default `system` theme keeps crisp, opaque surfaces.
+- **Theme-owned aesthetics.** With **Transparency** off, `system` uses opaque surfaces.
   Optical themes (`slate`, `cinder`, `frost`, `paper`)
   apply translucent smoked or frosted glass through `--aify-surface-blur` and
   `[data-part]` rules without changing component code.
@@ -41,16 +41,79 @@ Because every utility compiles to `var(--token)` and `@layer ui-sdk;` sits on li
 `packages/ui/src/styles/globals.css`, newly installed shadcn / `ui-sdk` components inherit
 light mode, dark mode, and every registered theme with zero hand-mapping.
 
+### Transparency in new components
+
+**Transparency** is an Appearance setting for all themes in Web and Electron.
+A color utility such as `bg-popover` sets the base color. The shared CSS applies
+frosted glass to the visible **Surface** that matches a selector in
+`packages/ui/src/theme/transparency.css`.
+
+#### Transparency hierarchy
+
+Choose the first role that fits the visible surface. These roles describe how
+to use the existing components. They do not add new `data-part` values.
+
+1. **Tooltip.** For a short hint, use `TooltipContent`. Its stronger fill keeps
+   small text legible over other content.
+2. **Overlay.** Use the shared overlay fill for a panel that opens above
+   other content or for a floating action bar. Apply blur once to the panel
+   or its backdrop. For a label inside the panel, see step 6.
+3. **Workspace.** For the workspace background or desktop sidebar, let the
+   shared background show through. The mobile sidebar uses the overlay role.
+4. **Main panel.** For a main work area, use `Island`. Its fill shows more of
+   the background than a card does.
+5. **Card.** For a separate group of content in a panel, use the card fill.
+   It gives text more contrast without another blur.
+6. **Inside a surface.** Let the parent supply the background. For example,
+   a sticky group label in a menu uses the shared blur to soften rows that
+   scroll behind it. Keep the label fill transparent.
+
+The **Transparency Level** controls these roles together. Keep all factors,
+limits, fill colors, and blur values in the shared theme CSS. See
+[transparency.css](packages/ui/src/theme/transparency.css) for the formulas.
+If a new role is necessary, define it there and document when to use it here.
+
+#### Apply the role
+
+| What you add             | What to use                                                                                      | Where the effect applies                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| A control inside a panel | Use the panel background and `hover:bg-accent` for hover feedback.                               | The panel supplies the surface. Keep the control text and icons sharp.                         |
+| A popover or menu        | Use `PopoverContent`, `DropdownMenuContent`, or `SelectContent` from `@workspace/ui/components`. | The visible panel has `data-part="popover"` or `data-part="menu"` and blurs what is behind it. |
+| A modal dialog           | Use `DialogContent` or `AlertDialogContent`.                                                     | The backdrop applies the blur once. The dialog panel supplies the translucent fill.            |
+| A card                   | Use `bg-card text-card-foreground`.                                                              | The shared `--card` fill follows the Transparency Level.                                       |
+| A group of settings      | Use `SettingGroup`.                                                                              | The group has `data-part="setting-group"` and a translucent fill.                              |
+
+For a bar that floats over scrolling content, use a stable selector in
+`transparency.css` to apply the shared overlay fill and blur. A card only needs
+the fill when no content scrolls behind it.
+
+For a custom popover, put `data-part="popover"` and `bg-popover text-popover-foreground`
+on the element that paints the panel. Keep the trigger and positioner free of this
+attribute. An opaque inner wrapper can hide the glass. If a dialog uses
+`surface="child"`, put `data-part="dialog"` on the child that paints the panel.
+
+If no existing **UI Part** fits a new surface, add its name to `UI_PARTS` in
+`packages/ui/src/theme/contract.ts`. Add the rule in `transparency.css` inside
+the existing `:root[data-transparency]` and reduced transparency guards. The name
+alone has no visual effect. Keep blur values, image access, and platform checks
+out of the component.
+
+Check the same layout with **Transparency** off and on, with and without a local
+image. At **Background Blur** 0 px, the image stays sharp and a floating panel
+still blurs the content behind it. Check hover, selection, and text contrast.
+With reduced transparency, the component uses its usual theme styles.
+
 ## Where the system lives
 
-| File                                 | It owns                                         | You may                                                           |
-| ------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------- |
-| `packages/ui/src/theme/contract.ts`  | `--aify-*` token list, bridge map, and UI Parts | add a token only when every theme declares it                     |
-| `packages/ui/src/theme/registry.ts`  | `THEMES` metadata, modes, and syntax linkage    | register a new theme; see `docs/development/adding-a-theme.md`    |
-| `packages/ui/src/theme/themes/*.css` | declarative CSS values for each shipped theme   | author new themes directly in CSS                                 |
-| `packages/ui/src/theme/surfaces.css` | shared optical `[data-part]` surface rules      | extend `[data-part]` optics safely without breaking opaque themes |
-| `packages/ui/src/styles/globals.css` | the Tailwind v4 bridge, `@layer ui-sdk`, utils  | add a utility only when no token expresses the idea               |
-| `packages/ui/src/components/*`       | `ui-sdk` + shadcn primitives with `data-part`   | compose them before writing a new one                             |
+| File                                     | It owns                                         | You may                                                           |
+| ---------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------- |
+| `packages/ui/src/theme/contract.ts`      | `--aify-*` token list, bridge map, and UI Parts | add a token only when every theme declares it                     |
+| `packages/ui/src/theme/registry.ts`      | `THEMES` metadata, modes, and syntax linkage    | register a new theme; see `docs/development/adding-a-theme.md`    |
+| `packages/ui/src/theme/themes/*.css`     | declarative CSS values for each shipped theme   | author new themes directly in CSS                                 |
+| `packages/ui/src/theme/surfaces.css`     | shared optical `[data-part]` surface rules      | extend `[data-part]` optics safely without breaking opaque themes |
+| `packages/ui/src/theme/transparency.css` | shared rules for the Transparency setting       | add a rule for a new surface here                                 |
+| `packages/ui/src/styles/globals.css`     | the Tailwind v4 bridge, `@layer ui-sdk`, utils  | add a utility only when no token expresses the idea               |
+| `packages/ui/src/components/*`           | `ui-sdk` + shadcn primitives with `data-part`   | compose them before writing a new one                             |
 
 ## The words
 
@@ -192,6 +255,7 @@ Do not re-decide these in a component.
 - `packages/ui/tests/theme-registry.test.ts` — the registry, mode locks, syntax mappings,
   and the first-paint script in `apps/web/index.html` agree.
 - `packages/ui/tests/theme-syntax.test.ts` — syntax theme linkage works across themes.
+- `vp run e2e e2e/transparency.e2e.ts` checks local images, the two sliders, a dialog, and a menu.
 - `vp check` and `vp test` — types, lint, and the suite.
 
 ## Accessibility and language
