@@ -522,7 +522,11 @@ function isPrivateOrLoopbackIpv4(a: number, b: number, c: number): boolean {
     (a === 192 && b === 168) ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
   );
 }
@@ -599,6 +603,21 @@ function isPrivateOrLoopbackIpv6(groups: readonly number[]): boolean {
     return true;
   }
   if ((g0 & 0xff_00) === 0xff_00) {
+    return true;
+  }
+  if (g0 === 0x20_02) {
+    return true;
+  }
+  if (g0 === 0x20_01 && g1 === 0x0) {
+    return true;
+  }
+  if (g0 === 0x20_01 && g1 === 0x0d_b8) {
+    return true;
+  }
+  if (g0 === 0x64 && g1 === 0xff_9b && g2 === 0x1) {
+    return true;
+  }
+  if (g0 === 0x1_00 && g1 === 0 && g2 === 0 && g3 === 0) {
     return true;
   }
   const isAllZeroPrefix = (count: number): boolean => {

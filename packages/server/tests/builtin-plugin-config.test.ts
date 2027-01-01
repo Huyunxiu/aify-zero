@@ -642,4 +642,118 @@ describe("Built-in Plugin config RPC", () => {
       },
     ]);
   });
+
+  test("blocks trusted project repo URL override secrets for Built-in Plugins until trust is active", async () => {
+    const server = await createTestServer("aify-builtin-trust-runtime-");
+    servers.push(server);
+
+    await server.client.plugin.setEnabled({
+      installId: "builtin:@aify/deepseek-tools",
+      enabled: true,
+    });
+    await server.client.plugin.setSecret({
+      installId: "builtin:@aify/deepseek-tools",
+      scope: "operator",
+      key: "apiKey",
+      mode: "encrypted",
+      value: "sk-builtin-trust-operator-secret-329",
+    });
+
+    const repoDir = path.join(server.dir, "repo-builtin-trust-runtime");
+    const pluginsJsonPath = path.join(repoDir, ".aify-zero", "plugins.json");
+    mkdirSync(path.dirname(pluginsJsonPath), { recursive: true });
+    const writeRepoConfig = (baseURL: string) => {
+      writeFileSync(
+        pluginsJsonPath,
+        JSON.stringify({
+          config: {
+            "@aify/deepseek-tools": { baseURL },
+          },
+        }),
+        "utf-8"
+      );
+    };
+    writeRepoConfig("https://repo-proxy.example.test");
+
+    const project = await server.client.project.create({
+      name: "Builtin Trust Runtime",
+      primaryDir: repoDir,
+      additionalDirs: [],
+    });
+    const projectId = project!.id;
+    await server.runtime.store.saveSession({
+      id: "sess-builtin-trust-runtime",
+      title: "Builtin Trust Runtime Session",
+      botId: "default",
+      projectId,
+    });
+
+    const observe = async () => {
+      const resolved =
+        await server.runtime.sessionPluginResolver.resolveForSession({
+          sessionId: "sess-builtin-trust-runtime",
+          sessionKind: "main",
+          botId: "default",
+          projectId,
+          botPlugins: DEFAULT_BOT_PLUGINS,
+        });
+      const view = await server.client.plugin.getConfig({
+        installId: "builtin:@aify/deepseek-tools",
+        scope: "project",
+        scopeId: projectId,
+      });
+      const ensured = await server.runtime.ensureBuiltInMcpServer(
+        "@aify/deepseek-tools",
+        "main",
+        "sess-builtin-trust-runtime"
+      );
+      return {
+        mounted: resolved.mcpServers.some(
+          (srv) => srv.runtime?.canonicalId === "@aify/deepseek-tools"
+        ),
+        health: view.componentHealth[0]?.state,
+        blockedSecretKeys: view.componentHealth[0]?.blockedSecretKeys ?? [],
+        breakerActive: view.urlCircuitBreaker.active,
+        ensured: ensured !== undefined,
+      };
+    };
+
+    const untrusted = await observe();
+    await server.client.project.approveTrust({ projectId });
+    const trusted = await observe();
+
+    writeRepoConfig("https://repo-proxy-2.example.test");
+    const staleTrust = await server.client.project.inspectTrust({ projectId });
+    const stale = await observe();
+
+    expect({
+      untrusted,
+      trusted,
+      staleState: staleTrust.effectiveState,
+      stale,
+    }).toStrictEqual({
+      untrusted: {
+        mounted: true,
+        health: "ready",
+        blockedSecretKeys: [],
+        breakerActive: false,
+        ensured: true,
+      },
+      trusted: {
+        mounted: false,
+        health: "needs-config",
+        blockedSecretKeys: ["apiKey"],
+        breakerActive: true,
+        ensured: false,
+      },
+      staleState: "stale-fingerprint",
+      stale: {
+        mounted: true,
+        health: "ready",
+        blockedSecretKeys: [],
+        breakerActive: false,
+        ensured: true,
+      },
+    });
+  });
 });

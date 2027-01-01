@@ -141,6 +141,9 @@ describe("DeepSeek Tools HTTP client", () => {
       "http://localhost./secret",
       "http://[::ffff:0:127.0.0.1]/",
       "http://192.168.1.1/admin",
+      "http://198.51.100.7/private",
+      "http://[2002:7f00:1::]/",
+      "http://[2001:db8::1]/",
     ]) {
       expect(() => assertPublicHttpUrl(url)).toThrow(
         /Blocked private or loopback host/
