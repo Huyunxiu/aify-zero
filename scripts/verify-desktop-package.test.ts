@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { verifyDesktopPackage } from "./verify-desktop-package";
+import type { AsarBundleSnapshot } from "./verify-desktop-package";
 
 const tempDirs: string[] = [];
 const inspectMacBinary = () => "Mach-O 64-bit executable arm64";
@@ -116,6 +117,26 @@ const seedPackage = async (
       path.join(artifactsDir, "runtime", "manifest.json"),
       '{"reactRuntimeVersion":"react-v1"}\n'
     );
+    const deepseekDir = path.join(
+      resources,
+      "resources",
+      "builtin-plugins",
+      "deepseek-tools"
+    );
+    await mkdir(deepseekDir, { recursive: true });
+    await writeFile(
+      path.join(deepseekDir, "aify-plugin.json"),
+      '{"manifestVersion":1,"name":"deepseek-tools","version":"1.0.0"}\n'
+    );
+    for (const [pluginDir, skillName] of [
+      [artifactsDir, "artifacts"],
+      [deepseekDir, "deepseek-tools"],
+    ] as const) {
+      const skillDir = path.join(pluginDir, "skills", skillName);
+      await mkdir(skillDir, { recursive: true });
+      await writeFile(path.join(skillDir, "SKILL.md"), "---\n");
+      await writeFile(path.join(skillDir, "SKILL.zh.md"), "---\n");
+    }
   }
   await writeFile(path.join(resources, "app.asar"), "stub-asar");
 
@@ -134,6 +155,18 @@ const seedPackage = async (
   return { spawnHelper };
 };
 
+const validAsarBundle = (overrides: Partial<AsarBundleSnapshot> = {}) => ({
+  entries: [
+    ".vite/build/main.cjs",
+    ".vite/build/server-entry.cjs",
+    ".vite/build/preload.cjs",
+  ],
+  mainBundle:
+    '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
+  serverBundle: "/* bundled server */",
+  ...overrides,
+});
+
 describe("verify-desktop-package", () => {
   afterEach(async () => {
     await Promise.all(
@@ -149,10 +182,11 @@ describe("verify-desktop-package", () => {
       packageDir: dir,
       expectedPlatform: "linux",
       expectedArch: "x64",
-      readAsarBundle: () => ({
-        entries: [".vite/build/main.cjs", ".vite/build/server-entry.cjs"],
-        mainBundle: 'const ws = require("ws");',
-      }),
+      readAsarBundle: () =>
+        validAsarBundle({
+          entries: [".vite/build/main.cjs", ".vite/build/server-entry.cjs"],
+          mainBundle: 'const ws = require("ws");',
+        }),
     });
 
     expect(problems).toContain(
@@ -177,21 +211,13 @@ describe("verify-desktop-package", () => {
       packageDir: dir,
       expectedPlatform: "linux",
       expectedArch: "x64",
-      readAsarBundle: () => ({
-        entries: [
-          ".vite/build/main.cjs",
-          ".vite/build/server-entry.cjs",
-          ".vite/build/preload.cjs",
-        ],
-        mainBundle:
-          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
-      }),
+      readAsarBundle: () => validAsarBundle(),
     });
 
     expect(problems).toStrictEqual([]);
   });
 
-  it("requires bundled @aify/artifacts manifest and runtime assets", async () => {
+  it("requires bundled Built-in Plugin manifests, runtime assets, and Skills", async () => {
     const dir = await makeTempDir();
     await seedPackage(dir, {
       platform: "linux",
@@ -203,22 +229,42 @@ describe("verify-desktop-package", () => {
       packageDir: dir,
       expectedPlatform: "linux",
       expectedArch: "x64",
-      readAsarBundle: () => ({
-        entries: [
-          ".vite/build/main.cjs",
-          ".vite/build/server-entry.cjs",
-          ".vite/build/preload.cjs",
-        ],
-        mainBundle:
-          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
-      }),
+      readAsarBundle: () => validAsarBundle(),
     });
 
-    expect(problems).toHaveLength(2);
-    expect(problems[0]).toContain("Missing bundled @aify/artifacts manifest");
-    expect(problems[1]).toContain(
-      "Missing bundled @aify/artifacts runtime manifest"
-    );
+    expect(
+      problems.map((problem) => problem.replace(/ at \/.+$/u, ""))
+    ).toStrictEqual([
+      "Missing bundled @aify/artifacts manifest",
+      "Missing bundled @aify/artifacts runtime manifest",
+      "Missing bundled @aify/artifacts skill artifacts/SKILL.md",
+      "Missing bundled @aify/artifacts skill artifacts/SKILL.zh.md",
+      "Missing bundled @aify/deepseek-tools manifest",
+      "Missing bundled @aify/deepseek-tools skill deepseek-tools/SKILL.md",
+      "Missing bundled @aify/deepseek-tools skill deepseek-tools/SKILL.zh.md",
+    ]);
+  });
+
+  it("rejects standalone stdio CLI symbols in desktop bundles", async () => {
+    const dir = await makeTempDir();
+    await seedPackage(dir, { platform: "linux", arch: "x64" });
+
+    const problems = await verifyDesktopPackage({
+      packageDir: dir,
+      expectedPlatform: "linux",
+      expectedArch: "x64",
+      readAsarBundle: () =>
+        validAsarBundle({
+          mainBundle:
+            '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR"; createStdioClientConfig();',
+          serverBundle: "startDeepSeekToolsStdioServer();",
+        }),
+    });
+
+    expect(problems).toStrictEqual([
+      'Stdio CLI symbol "createStdioClientConfig" found in .vite/build/main.cjs',
+      'Stdio CLI symbol "startDeepSeekToolsStdioServer" found in .vite/build/server-entry.cjs',
+    ]);
   });
 
   it("requires the node-pty spawn-helper only on macOS", async () => {
@@ -239,30 +285,14 @@ describe("verify-desktop-package", () => {
       expectedPlatform: "darwin",
       expectedArch: "arm64",
       inspectFileArch: inspectMacBinary,
-      readAsarBundle: () => ({
-        entries: [
-          ".vite/build/main.cjs",
-          ".vite/build/server-entry.cjs",
-          ".vite/build/preload.cjs",
-        ],
-        mainBundle:
-          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
-      }),
+      readAsarBundle: () => validAsarBundle(),
     });
     const withoutHelper = await verifyDesktopPackage({
       packageDir: withoutHelperDir,
       expectedPlatform: "darwin",
       expectedArch: "arm64",
       inspectFileArch: inspectMacBinary,
-      readAsarBundle: () => ({
-        entries: [
-          ".vite/build/main.cjs",
-          ".vite/build/server-entry.cjs",
-          ".vite/build/preload.cjs",
-        ],
-        mainBundle:
-          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
-      }),
+      readAsarBundle: () => validAsarBundle(),
     });
 
     expect(withHelper).toStrictEqual([]);
@@ -284,15 +314,7 @@ describe("verify-desktop-package", () => {
       packageDir: dir,
       expectedPlatform: "linux",
       expectedArch: "x64",
-      readAsarBundle: () => ({
-        entries: [
-          ".vite/build/main.cjs",
-          ".vite/build/server-entry.cjs",
-          ".vite/build/preload.cjs",
-        ],
-        mainBundle:
-          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
-      }),
+      readAsarBundle: () => validAsarBundle(),
     });
 
     expect(problems).toStrictEqual([

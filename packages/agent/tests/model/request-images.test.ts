@@ -1,7 +1,7 @@
 import type { ModelMessage } from "ai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { unseenImageText } from "../../src/attachments/text.js";
+import { unseenMediaText } from "../../src/attachments/text.js";
 import type {
   ModelTarget,
   ModelTargetResolver,
@@ -160,7 +160,7 @@ describe("images in a request", () => {
 
     expect(resultParts(messages)).toStrictEqual([
       envelope,
-      { type: "text", text: unseenImageText("a.png", "image/png") },
+      { type: "text", text: unseenMediaText("a.png", "image/png") },
     ]);
     expect(hasUserFile(messages)).toBeFalsy();
   });

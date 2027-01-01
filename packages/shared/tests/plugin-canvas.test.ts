@@ -65,15 +65,69 @@ describe("plugin-canvas URL and network helpers", () => {
   it("blocks loopback and private hosts for SSRF protection", () => {
     const blocked = [
       "localhost",
+      "localhost.",
+      "api.localhost.",
       "127.0.0.1",
       "192.168.1.5",
       "10.0.0.2",
       "172.16.0.1",
       "169.254.169.254",
       "::1",
+      "[::1]",
+      "::",
+      "::ffff:127.0.0.1",
+      "::ffff:7f00:1",
+      "::ffff:0:127.0.0.1",
+      "::ffff:0:7f00:1",
+      "64:ff9b::7f00:1",
+      "::7f00:1",
+      "::1::2",
+      "::ffff:999.1.1.1",
+      "fd00::1",
+      "fe80::1",
+      "fec0::1",
+      "ff02::1",
+      "192.0.0.1",
+      "192.0.2.1",
+      "192.88.99.1",
+      "198.18.0.1",
+      "198.51.100.1",
+      "203.0.113.1",
+      "224.0.0.1",
+      "2002:7f00:1::",
+      "2001:0:4136:e378::1",
+      "2001:db8::1",
+      "64:ff9b:1::7f00:1",
+      "100::1",
+      "metadata.local",
+      "service.internal",
+      "local",
+      "internal",
     ];
     expect(blocked.every((host) => isLoopbackOrPrivateHost(host))).toBeTruthy();
-    expect(isLoopbackOrPrivateHost("api.example.com")).toBeFalsy();
+    expect(
+      [
+        "api.example.com",
+        "fc2.com",
+        "fdic.gov",
+        "8.8.8.8",
+        "2606:4700::1111",
+        "::ffff:8.8.8.8",
+        "::ffff:808:808",
+        "64:ff9b::8.8.8.8",
+        "64:ff9b::808:808",
+      ].map((host) => isLoopbackOrPrivateHost(host))
+    ).toStrictEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("flattens ui/message and ui/update-model-context text payloads", () => {

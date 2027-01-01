@@ -4,8 +4,8 @@
 
 两个应用都会携带自己的 ripgrep 可执行文件：agent 的 `glob`/`grep` 工具要直接执行它，而可执行文件既不能内联进 JS bundle，也不能从 `asar` 归档里运行。`scripts/stage-ripgrep.ts` 会把 `@vscode/ripgrep` 为当前平台提供的二进制复制过去，并补回可执行权限。
 
-- **桌面端**：`vp run package:desktop` 在打包前把二进制放到 `apps/desktop/resources/bin/rg`，并通过 `scripts/stage-builtin-plugins.ts` 把内置插件（含从 `plugins/artifacts` 构建的离线运行时资源）暂存到 `apps/desktop/resources/builtin-plugins/`；`packagerConfig.extraResource` 会一并带进 `Resources/resources/`，主进程在 fork 内置 server 之前设置 `AIFY_RIPGREP_PATH` 和 `AIFY_BUILTIN_PLUGINS_DIR`（并把 `bin` 加到 `PATH` 前面）。
-- **Server**：`vp run package:server` 先用 Vite 构建 `apps/server/dist`，再执行 `scripts/stage-server-dist.ts` 补上 `node_modules/@libsql/`、`@lydell/node-pty` 的平台包、`@img`（`sharp`）、`bin/rg`、SQL `migrations`、`builtin-plugins/artifacts` 和标记 ESM 的 `package.json`。可用 `node apps/server/dist/index.js` 启动独立产物。
+- **桌面端**：`vp run package:desktop` 在打包前把二进制放到 `apps/desktop/resources/bin/rg`，并通过 `scripts/stage-builtin-plugins.ts` 把内置插件（含从 `plugins/artifacts` 构建的离线运行时资源与 `@aify/deepseek-tools`）暂存到 `apps/desktop/resources/builtin-plugins/`；`packagerConfig.extraResource` 会一并带进 `Resources/resources/`，主进程在 fork 内置 server 之前设置 `AIFY_RIPGREP_PATH` 和 `AIFY_BUILTIN_PLUGINS_DIR`（并把 `bin` 加到 `PATH` 前面）。
+- **Server**：`vp run package:server` 先用 Vite 构建 `apps/server/dist`，再执行 `scripts/stage-server-dist.ts` 补上 `node_modules/@libsql/`、`@lydell/node-pty` 的平台包、`@img`（`sharp`）、`bin/rg`、SQL `migrations`、`builtin-plugins`（含 `artifacts` 与 `deepseek-tools`）和标记 ESM 的 `package.json`。可用 `node apps/server/dist/index.js` 启动独立产物。
 
 agent 的解析顺序是 `AIFY_RIPGREP_PATH` -> 随包的 `bin/rg` -> `PATH` 上的 `rg`，因此本地开发不需要提前打包二进制。
 
@@ -18,7 +18,7 @@ agent 的解析顺序是 `AIFY_RIPGREP_PATH` -> 随包的 `bin/rg` -> `PATH` 上
 - `packagerConfig.asar.unpack` 同时解包 `@lydell`（补回 macOS `spawn-helper` 的 `0o755` 可执行权限）和 `@img`（含 `libvips` `.dylib` 动态库，`AutoUnpackNativesPlugin` 不会自动解包它）。
 - `packagerConfig.extendInfo` 开启 `NSAppTransportSecurity.NSAllowsLocalNetworking`，使 Squirrel.Mac 能读取临时的 `127.0.0.1` 回环更新源。
 
-执行 `vp run package:desktop` 后运行 `vp run verify:desktop`，可校验 bundle 入口、原生模块、动态库、可执行权限、`rg`、SQL 迁移文件、`Info.plist` 和 Mach-O 架构。
+执行 `vp run package:desktop` 后运行 `vp run verify:desktop`，可校验 bundle 入口、原生模块、动态库、可执行权限、`rg`、SQL 迁移文件、`Info.plist`、Mach-O 架构、内置插件清单与 Skills，以及 bundle 中不含独立 stdio CLI 符号。
 
 ## macOS CD 发布流程
 

@@ -15,7 +15,7 @@ Use the fast check in the repair loop. Use the full gate after the code is froze
 | Documents, comments, paths, stories, glossary | Yes                                | Yes                                                                         |
 | `vp check`                                    | Yes                                | Yes                                                                         |
 | Type checks                                   | Yes                                | Yes                                                                         |
-| Tests                                         | `vp test --changed` only           | `vp test`, all tests                                                        |
+| Tests                                         | `vp test --changed main`           | `vp test`, all tests                                                        |
 | Build                                         | No                                 | `vp run -r build`                                                           |
 | E2E                                           | No                                 | No                                                                          |
 | Final gate                                    | No                                 | Yes, for local checks                                                       |
@@ -39,11 +39,11 @@ It runs these checks in this order:
 - `vp run check:glossary --base main`
 - `vp check`
 - `vp run -r typecheck`
-- `vp test --changed`
+- `vp test --changed main`
 
 It covers migration drift, document copies, comment language, document paths, stale
 verification-guide claims, stories, the glossary, format and lint, type checks, and the
-tests that the change touches. It does not run `vp run -r build`, the full `vp test`, or
+tests that the change touches against `main`. It does not run `vp run -r build`, the full `vp test`, or
 e2e. It is not the final gate.
 
 ### `vp run ready`

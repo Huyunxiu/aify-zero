@@ -5,12 +5,18 @@ import path from "node:path";
 
 import { extractFile, listPackage } from "@electron/asar";
 
+import {
+  BUNDLED_BUILTIN_PLUGINS,
+  FORBIDDEN_STDIO_BUNDLE_SYMBOLS,
+} from "./builtin-plugin-catalog";
+
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 /** Result of reading bundle contents from `app.asar`. */
 export type AsarBundleSnapshot = {
   readonly entries: readonly string[];
   readonly mainBundle: string;
+  readonly serverBundle: string;
 };
 
 /** Options for verifying a packaged desktop application directory. */
@@ -44,10 +50,14 @@ const defaultReadAsarBundle = (asarPath: string): AsarBundleSnapshot => {
   const entries = listPackage(asarPath, { isPack: false }).map((entry) =>
     entry.replace(/^[/\\]+/, "").replaceAll("\\", "/")
   );
-  const mainBuffer = extractFile(asarPath, ".vite/build/main.cjs");
+  const readEntry = (entry: string): string =>
+    entries.includes(entry)
+      ? extractFile(asarPath, entry).toString("utf-8")
+      : "";
   return {
     entries,
-    mainBundle: mainBuffer.toString("utf-8"),
+    mainBundle: readEntry(".vite/build/main.cjs"),
+    serverBundle: readEntry(".vite/build/server-entry.cjs"),
   };
 };
 
@@ -143,6 +153,16 @@ export async function verifyDesktopPackage(
       problems.push(
         "main.cjs does not set AIFY_BUILTIN_PLUGINS_DIR for the built-in server"
       );
+    }
+    for (const check of [
+      { label: ".vite/build/main.cjs", content: bundle.mainBundle },
+      { label: ".vite/build/server-entry.cjs", content: bundle.serverBundle },
+    ]) {
+      for (const symbol of FORBIDDEN_STDIO_BUNDLE_SYMBOLS) {
+        if (check.content.includes(symbol)) {
+          problems.push(`Stdio CLI symbol "${symbol}" found in ${check.label}`);
+        }
+      }
     }
   } catch (error) {
     problems.push(
@@ -246,31 +266,42 @@ export async function verifyDesktopPackage(
     problems.push(`Missing bundled .sql migrations in ${migrationsDir}`);
   }
 
-  // Verify bundled @aify/artifacts Built-in Plugin manifest and offline runtime.
-  const artifactsPluginDir = path.join(
+  // Verify bundled Built-in Plugin manifests, Skills, and offline runtime assets.
+  const builtinPluginsDir = path.join(
     resourcesDir,
     "resources",
-    "builtin-plugins",
-    "artifacts"
+    "builtin-plugins"
   );
-  const artifactsManifestPath = path.join(
-    artifactsPluginDir,
-    "aify-plugin.json"
-  );
-  const artifactsRuntimeManifestPath = path.join(
-    artifactsPluginDir,
-    "runtime",
-    "manifest.json"
-  );
-  if (!existsSync(artifactsManifestPath)) {
-    problems.push(
-      `Missing bundled @aify/artifacts manifest at ${artifactsManifestPath}`
-    );
-  }
-  if (!existsSync(artifactsRuntimeManifestPath)) {
-    problems.push(
-      `Missing bundled @aify/artifacts runtime manifest at ${artifactsRuntimeManifestPath}`
-    );
+  for (const plugin of BUNDLED_BUILTIN_PLUGINS) {
+    const pluginDir = path.join(builtinPluginsDir, plugin.dirName);
+    const manifestPath = path.join(pluginDir, "aify-plugin.json");
+    if (!existsSync(manifestPath)) {
+      problems.push(
+        `Missing bundled ${plugin.canonicalId} manifest at ${manifestPath}`
+      );
+    }
+    if (plugin.hasRuntime) {
+      const runtimeManifestPath = path.join(
+        pluginDir,
+        "runtime",
+        "manifest.json"
+      );
+      if (!existsSync(runtimeManifestPath)) {
+        problems.push(
+          `Missing bundled ${plugin.canonicalId} runtime manifest at ${runtimeManifestPath}`
+        );
+      }
+    }
+    for (const skillName of plugin.skillNames) {
+      for (const skillFile of ["SKILL.md", "SKILL.zh.md"]) {
+        const skillPath = path.join(pluginDir, "skills", skillName, skillFile);
+        if (!existsSync(skillPath)) {
+          problems.push(
+            `Missing bundled ${plugin.canonicalId} skill ${skillName}/${skillFile} at ${skillPath}`
+          );
+        }
+      }
+    }
   }
 
   // Verify macOS Info.plist identity, loopback ATS key, and Mach-O architectures.

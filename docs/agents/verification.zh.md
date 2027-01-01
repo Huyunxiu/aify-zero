@@ -9,17 +9,17 @@
 
 修复循环里用快检。代码冻结后用完整门禁。
 
-| 项目                          | `vp run verify:changed`  | `vp run ready`                                         |
-| :---------------------------- | :----------------------- | :----------------------------------------------------- |
-| 何时用                        | 修复循环里，每次修完     | 代码冻结后、标 Ready 前跑一次；或用同一 HEAD 的绿灯 CI |
-| 迁移                          | 有                       | 有                                                     |
-| 文档、注释、路径、story、术语 | 有                       | 有                                                     |
-| `vp check`                    | 有                       | 有                                                     |
-| 类型检查                      | 有                       | 有                                                     |
-| 测试                          | 只跑 `vp test --changed` | 跑全量 `vp test`                                       |
-| 构建                          | 无                       | 有 `vp run -r build`                                   |
-| E2E                           | 无                       | 无                                                     |
-| 最终门禁                      | 不是                     | 是（本地检查）                                         |
+| 项目                          | `vp run verify:changed`       | `vp run ready`                                         |
+| :---------------------------- | :---------------------------- | :----------------------------------------------------- |
+| 何时用                        | 修复循环里，每次修完          | 代码冻结后、标 Ready 前跑一次；或用同一 HEAD 的绿灯 CI |
+| 迁移                          | 有                            | 有                                                     |
+| 文档、注释、路径、story、术语 | 有                            | 有                                                     |
+| `vp check`                    | 有                            | 有                                                     |
+| 类型检查                      | 有                            | 有                                                     |
+| 测试                          | 只跑 `vp test --changed main` | 跑全量 `vp test`                                       |
+| 构建                          | 无                            | 有 `vp run -r build`                                   |
+| E2E                           | 无                            | 无                                                     |
+| 最终门禁                      | 不是                          | 是（本地检查）                                         |
 
 ### `vp run verify:changed`
 
@@ -40,10 +40,10 @@ vp run verify:changed
 - `vp run check:glossary --base main`
 - `vp check`
 - `vp run -r typecheck`
-- `vp test --changed`
+- `vp test --changed main`
 
 它覆盖迁移漂移、文档副本、注释语言、文档路径、验证指南中的过时说法、story、术语表、格式与 lint、类型检查，以及
-改动涉及的测试。它不跑 `vp run -r build`、全量 `vp test` 或 e2e。它不是最终门禁。
+相对 `main` 改动涉及的测试。它不跑 `vp run -r build`、全量 `vp test` 或 e2e。它不是最终门禁。
 
 ### `vp run ready`
 

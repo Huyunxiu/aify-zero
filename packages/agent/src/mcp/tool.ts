@@ -1,17 +1,25 @@
 import type { CallToolResult } from "@ai-sdk/mcp";
+import type { AttachmentRef } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
+import { PLUGIN_VIEW_SNAPSHOT_MAX_BYTES } from "@workspace/shared/plugin";
 import type { PluginViewUiRef } from "@workspace/shared/plugin";
 import { jsonSchema, tool } from "ai";
 import type { Tool } from "ai";
 
+import { DECODE_MAX_BYTES, normalizeImage } from "../attachments/normalize";
+import { readAttachment, saveAttachment } from "../attachments/store";
+import { attachmentStubText } from "../attachments/text";
 import type { ToolOutput } from "../tools/types";
 import { truncateContent } from "../utils/truncate";
 import type { McpServerConfig } from "./config";
 import type { McpToolDefinition } from "./connection";
 import type { RuntimeMcpServer } from "./runtime";
 
-/** 单次结果的上限（256 KB）：再大的内容留给面板，不塞进上下文。 */
+/** Maximum text bytes returned from one MCP call; larger outputs stay out of prompt context. */
 const MAX_OUTPUT_BYTES = 256 * 1024;
+
+/** Maximum cumulative raw image bytes decoded from one MCP tool result. */
+const MCP_IMAGE_DECODE_MAX_BYTES = DECODE_MAX_BYTES;
 
 export type McpContentPartSummary = {
   type: string;
@@ -24,13 +32,21 @@ export type McpToolOutputMetadata = {
   toolName: string;
   isError: boolean;
   truncated: boolean;
-  /** 没有交给模型的二进制部分，只留摘要。 */
+  /** Content parts observed in the MCP response. */
   parts: McpContentPartSummary[];
   /** Lightweight pointer to a Plugin View sidecar snapshot when this tool produces UI. */
   uiRef?: PluginViewUiRef;
 };
 
-type McpToolOutput = ToolOutput<string, McpToolOutputMetadata>;
+export type McpToolOutput = ToolOutput<string, McpToolOutputMetadata> & {
+  /** Immutable normalized Attachments captured from MCP image parts. */
+  attachments?: AttachmentRef[];
+};
+
+export type McpAttachmentTarget = {
+  readonly sessionDir: string;
+  readonly owner: string;
+};
 
 /** base64 的字节数：按填充位扣掉，避免把 5 字节算成 6。 */
 function base64ByteLength(value: string): number {
@@ -84,20 +100,77 @@ function renderResource(resource: Record<string, unknown>): {
   };
 }
 
+type ExtractedImageCandidate = {
+  readonly kind: "image" | "resource";
+  readonly base64: string;
+  readonly name: string;
+};
+
+function extractImageCandidate(
+  record: Record<string, unknown>,
+  server: McpServerConfig,
+  definition: McpToolDefinition,
+  imageIndex: number
+): ExtractedImageCandidate | undefined {
+  if (
+    record.type === "image" &&
+    typeof record.data === "string" &&
+    typeof record.mimeType === "string" &&
+    record.mimeType.startsWith("image/")
+  ) {
+    return {
+      kind: "image",
+      base64: record.data,
+      name: `${server.name}:${definition.name}#image-${imageIndex}`,
+    };
+  }
+
+  if (
+    record.type === "resource" &&
+    record.resource !== null &&
+    typeof record.resource === "object"
+  ) {
+    const resource = record.resource as Record<string, unknown>;
+    if (
+      typeof resource.blob === "string" &&
+      typeof resource.mimeType === "string" &&
+      resource.mimeType.startsWith("image/")
+    ) {
+      const uri =
+        typeof resource.uri === "string" && resource.uri.trim().length > 0
+          ? resource.uri
+          : `${server.name}:${definition.name}#image-${imageIndex}`;
+      return {
+        kind: "resource",
+        base64: resource.blob,
+        name: uri,
+      };
+    }
+  }
+
+  return undefined;
+}
+
 /**
- * 把 MCP 的结果折成一段给模型看的文本。
+ * Convert an MCP tool result into model-facing text and optional immutable Attachments.
  *
- * text 与 structuredContent 原样保留；image、audio、blob 这类东西当前没有
- * 通道回灌模型，降级成一行说明，原文只留类型与大小。超过上限就截断，并告诉
- * 模型怎么缩小范围。
+ * Text and structured content stay inline (capped at MAX_OUTPUT_BYTES). Image parts
+ * (and embedded image resources) are normalized and persisted to session Attachment
+ * storage when `attachments` is configured, falling back to one-line summaries when
+ * storage is absent, decoding fails, or the cumulative decode budget is exceeded.
  */
-function summarizeResult(
+async function summarizeResult(
   result: CallToolResult,
   server: McpServerConfig,
-  definition: McpToolDefinition
-): McpToolOutput {
+  definition: McpToolDefinition,
+  sanitize: (text: string) => string,
+  attachments?: McpAttachmentTarget
+): Promise<McpToolOutput> {
   const lines: string[] = [];
   const parts: McpContentPartSummary[] = [];
+  const savedAttachments: AttachmentRef[] = [];
+  let decodedImageBytes = 0;
+  let imageIndex = 0;
 
   const content = (result.content ?? []) as Record<string, unknown>[];
 
@@ -106,6 +179,60 @@ function summarizeResult(
       lines.push(record.text);
       parts.push({ type: "text" });
       continue;
+    }
+
+    const imageCandidate = extractImageCandidate(
+      record,
+      server,
+      definition,
+      imageIndex + 1
+    );
+    if (imageCandidate !== undefined) {
+      imageIndex += 1;
+      const estimatedBytes = base64ByteLength(imageCandidate.base64);
+      if (
+        attachments !== undefined &&
+        estimatedBytes > 0 &&
+        decodedImageBytes + estimatedBytes <= MCP_IMAGE_DECODE_MAX_BYTES
+      ) {
+        const rawBytes = new Uint8Array(
+          Buffer.from(imageCandidate.base64, "base64")
+        );
+        if (
+          rawBytes.byteLength > 0 &&
+          decodedImageBytes + rawBytes.byteLength <= MCP_IMAGE_DECODE_MAX_BYTES
+        ) {
+          decodedImageBytes += rawBytes.byteLength;
+          try {
+            const safeName = sanitize(imageCandidate.name);
+            const normalized = await normalizeImage(rawBytes);
+            const ref = await saveAttachment({
+              sessionDir: attachments.sessionDir,
+              owner: attachments.owner,
+              data: normalized.data,
+              mediaType: normalized.mediaType,
+              width: normalized.width,
+              height: normalized.height,
+              ...(normalized.originalDimensions === undefined
+                ? {}
+                : { originalDimensions: normalized.originalDimensions }),
+              name: safeName,
+            });
+            savedAttachments.push(ref);
+            lines.push(
+              `[Attached image ${safeName} (${normalized.mediaType}, ${normalized.width}x${normalized.height}, ${normalized.data.byteLength} bytes)]`
+            );
+            parts.push({
+              type: imageCandidate.kind,
+              mimeType: normalized.mediaType,
+              bytes: normalized.data.byteLength,
+            });
+            continue;
+          } catch {
+            // Fall through to one-line description.
+          }
+        }
+      }
     }
 
     if (record.type === "resource" && record.resource !== null) {
@@ -131,8 +258,6 @@ function summarizeResult(
   }
 
   const text = lines.length > 0 ? lines.join("\n") : "(empty result)";
-  // 只按字节截断：行数上限由字节数自然约束（最坏情况每行 2 字节），
-  // 再加一条行规则只会让提示说错原因。
   const truncated = truncateContent({
     content: text,
     maxBytes: MAX_OUTPUT_BYTES,
@@ -155,7 +280,48 @@ function summarizeResult(
       truncated: wasTruncated,
       parts,
     },
+    ...(savedAttachments.length > 0 ? { attachments: savedAttachments } : {}),
   };
+}
+
+function boundSnapshotResult(
+  toolInput: unknown,
+  redactedResult: CallToolResult
+): CallToolResult {
+  const estimated = Buffer.byteLength(
+    JSON.stringify({ input: toolInput, result: redactedResult }) ?? "",
+    "utf-8"
+  );
+  if (estimated <= PLUGIN_VIEW_SNAPSHOT_MAX_BYTES) {
+    return redactedResult;
+  }
+  const rawContent = Array.isArray(redactedResult.content)
+    ? (redactedResult.content as Record<string, unknown>[])
+    : [];
+  const content = rawContent.map((record) => {
+    if (record.type === "image" && typeof record.data === "string") {
+      return {
+        type: "text" as const,
+        text: describePart(record).line ?? "[image]",
+      };
+    }
+    if (
+      record.type === "resource" &&
+      record.resource !== null &&
+      typeof record.resource === "object" &&
+      typeof (record.resource as Record<string, unknown>).blob === "string"
+    ) {
+      const rendered = renderResource(
+        record.resource as Record<string, unknown>
+      );
+      return {
+        type: "text" as const,
+        text: rendered.lines.join("\n"),
+      };
+    }
+    return record;
+  });
+  return { ...redactedResult, content } as CallToolResult;
 }
 
 export type CreateMcpToolOptions = {
@@ -165,6 +331,8 @@ export type CreateMcpToolOptions = {
     input: unknown,
     options: { abortSignal?: AbortSignal }
   ) => Promise<CallToolResult>;
+  /** Optional session Attachment target enabling MCP image passthrough. */
+  attachments?: McpAttachmentTarget;
   /** Optional text redactor applied to tool output and error messages. */
   redactText?: (text: string) => string;
   /** Optional hook that stores a redacted sidecar snapshot and returns a lightweight `uiRef`. */
@@ -211,6 +379,7 @@ export function createMcpTool({
   server,
   definition,
   call,
+  attachments,
   redactText,
   onUiToolResult,
 }: CreateMcpToolOptions): Tool {
@@ -228,22 +397,29 @@ export function createMcpTool({
     execute: async (input: unknown, { abortSignal }) => {
       try {
         const result = await call(input, { abortSignal });
-        const summarized = summarizeResult(result, server, definition);
-        const redactedResult = redactText
-          ? redactUnknownStrings(result, sanitize)
-          : result;
-        const uiRef =
-          onUiToolResult === undefined
-            ? undefined
-            : await onUiToolResult({
-                server,
-                definition,
-                toolInput: redactText
-                  ? redactUnknownStrings(input, sanitize)
-                  : input,
-                result,
-                redactedResult,
-              });
+        const summarized = await summarizeResult(
+          result,
+          server,
+          definition,
+          sanitize,
+          attachments
+        );
+        let uiRef: PluginViewUiRef | undefined;
+        if (onUiToolResult !== undefined) {
+          const sanitizedInput = redactText
+            ? redactUnknownStrings(input, sanitize)
+            : input;
+          const redactedResult = redactText
+            ? redactUnknownStrings(result, sanitize)
+            : result;
+          uiRef = await onUiToolResult({
+            server,
+            definition,
+            toolInput: sanitizedInput,
+            result,
+            redactedResult: boundSnapshotResult(sanitizedInput, redactedResult),
+          });
+        }
         return {
           ...summarized,
           output: sanitize(summarized.output),
@@ -268,19 +444,52 @@ export function createMcpTool({
         } satisfies McpToolOutput;
       }
     },
-    toModelOutput({ output }) {
+    async toModelOutput({ output }) {
       const result = output;
       if (result.code === "error") {
         return { type: "error-text", value: result.output };
       }
       const viewHandle = result.metadata?.uiRef?.viewHandle;
-      return {
-        type: "text",
-        value:
-          viewHandle === undefined
-            ? result.output
-            : `${result.output}\n\nPlugin View handle: ${viewHandle}\nUse this handle in an \`aify-view\` Markdown block to embed the view inline.`,
-      };
+      const text =
+        viewHandle === undefined
+          ? result.output
+          : `${result.output}\n\nPlugin View handle: ${viewHandle}\nUse this handle in an \`aify-view\` Markdown block to embed the view inline.`;
+      const refs = result.attachments ?? [];
+      if (refs.length === 0 || attachments === undefined) {
+        return { type: "text", value: text };
+      }
+
+      const content: (
+        | { type: "text"; text: string }
+        | {
+            type: "file";
+            data: { type: "data"; data: string };
+            mediaType: string;
+            filename?: string;
+          }
+      )[] = [{ type: "text", text }];
+
+      for (const ref of refs) {
+        try {
+          const bytes = await readAttachment(attachments.sessionDir, ref);
+          content.push({
+            type: "file",
+            data: {
+              type: "data",
+              data: Buffer.from(bytes).toString("base64"),
+            },
+            mediaType: ref.mediaType,
+            ...(ref.name === undefined ? {} : { filename: ref.name }),
+          });
+        } catch {
+          content.push({
+            type: "text",
+            text: attachmentStubText(ref.name, ref.mediaType),
+          });
+        }
+      }
+
+      return { type: "content", value: content };
     },
   });
 }

@@ -1858,3 +1858,23 @@ export const step_tag_table = sqliteTable(
 
 export type StepTagModel = InferSelectModel<typeof step_tag_table>;
 export type StepTagInsertModel = InferInsertModel<typeof step_tag_table>;
+
+/** Persisted Operator enablement and component-disable overrides for Built-in Plugins. */
+export const builtin_plugin_state_table = sqliteTable("builtin_plugin_state", {
+  canonicalId: text("canonical_id").primaryKey(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  disabledComponentsJson: text("disabled_components_json", { mode: "json" })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
+export type BuiltInPluginStateModel = InferSelectModel<
+  typeof builtin_plugin_state_table
+>;
+export type BuiltInPluginStateInsertModel = InferInsertModel<
+  typeof builtin_plugin_state_table
+>;

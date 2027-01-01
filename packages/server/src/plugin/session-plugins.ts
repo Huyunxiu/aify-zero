@@ -23,7 +23,10 @@ import type {
 } from "@workspace/shared/plugin";
 
 import type { ProjectRepository } from "../routers/project/project.repository";
-import { buildBuiltInRuntimeMcpServer } from "./builtin-plugins";
+import {
+  buildBuiltInRuntimeMcpServer,
+  listBuiltInServerConfigSpecs,
+} from "./builtin-plugins";
 import type { BuiltInPluginRegistry } from "./builtin-plugins";
 import type { PluginConfigService } from "./config/plugin-config.service";
 import {
@@ -538,6 +541,38 @@ export function createSessionPluginResolver(
           const disabled = new Set(
             builtInPlugins.getDisabledComponents(def.canonicalId)
           );
+          const serverSpecs = listBuiltInServerConfigSpecs(def, disabled);
+          const repoConfig = trustEvaluation.trusted
+            ? trustEvaluation.repoConfigByCanonicalId.get(def.canonicalId)
+            : undefined;
+          const resolvedBuiltIn =
+            await configService.resolveBuiltInPluginRuntime({
+              canonicalId: def.canonicalId,
+              schema: def.manifest.config ?? {},
+              serverSpecs,
+              botId: input.botId,
+              ...(input.projectId === undefined
+                ? {}
+                : { projectId: input.projectId }),
+              ...(repoConfig === undefined ? {} : { repoConfig }),
+            });
+          for (const secret of resolvedBuiltIn.activeSecretValues) {
+            activeSecrets.add(secret);
+          }
+          const builtInScope: CapabilityScope =
+            input.projectId !== undefined ? "project" : "bot";
+          const builtInScopeId = input.projectId ?? input.botId;
+          for (const health of resolvedBuiltIn.componentHealth) {
+            componentHealth.push(health);
+            scopedComponentDiagnostics.push({
+              installId,
+              canonicalId: def.canonicalId,
+              scope: builtInScope,
+              scopeId: builtInScopeId,
+              health,
+              urlCircuitBreaker: resolvedBuiltIn.urlCircuitBreaker,
+            });
+          }
           for (const skill of def.skills ?? []) {
             if (disabled.has(`skill:${skill.name}`)) {
               continue;
@@ -557,8 +592,21 @@ export function createSessionPluginResolver(
             if (disabled.has(`mcp:${serverKey}`)) {
               continue;
             }
+            if (!resolvedBuiltIn.readyServerKeys.has(serverKey)) {
+              continue;
+            }
             const transportKey = `builtin:${def.canonicalId}:${serverKey}:${input.sessionId}`;
-            registerInProcessTransport?.(transportKey, () =>
+            const runtimeServer = buildBuiltInRuntimeMcpServer({
+              definition: def,
+              serverKey,
+              transportKey,
+              effectiveConfigFingerprint:
+                resolvedBuiltIn.effectiveConfigFingerprint,
+              exposure: srv.exposure ?? "direct",
+            });
+            const registeredKey =
+              runtimeServer.runtime?.inProcessTransportKey ?? transportKey;
+            registerInProcessTransport?.(registeredKey, () =>
               srv.createTransport({
                 sessionId: input.sessionId,
                 ancestorSessionIds,
@@ -567,16 +615,11 @@ export function createSessionPluginResolver(
                   ? {}
                   : { projectId: input.projectId }),
                 workspaceDir: def.dataDir,
+                config: resolvedBuiltIn.configValues,
+                secrets: resolvedBuiltIn.secretValues,
               })
             );
-            mcpServers.push(
-              buildBuiltInRuntimeMcpServer({
-                definition: def,
-                serverKey,
-                transportKey,
-                exposure: srv.exposure ?? "direct",
-              })
-            );
+            mcpServers.push(runtimeServer);
           }
           mkdirSync(def.dataDir, { recursive: true });
           writableDirSet.add(def.dataDir);

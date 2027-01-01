@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "name": "deepseek-tools",
+  "displayName": "DeepSeek Tools",
+  "version": "1.0.0",
+  "description": "Official DeepSeek standalone Tool APIs: web search, image search (text-to-image and image-to-image), and server-side web fetch.",
+  "skills": ["./skills/deepseek-tools"],
+  "config": {
+    "apiKey": {
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "title": "DeepSeek API Key",
+      "description": "API key from platform.deepseek.com used as Bearer token for DeepSeek Tool APIs."
+    },
+    "baseURL": {
+      "type": "string",
+      "format": "url",
+      "default": "https://api.deepseek.com",
+      "title": "API Base URL",
+      "description": "Root URL for DeepSeek API requests."
+    },
+    "localization": {
+      "type": "string",
+      "title": "Localization IP",
+      "description": "Optional IP address forwarded to DeepSeek Search for regional ranking."
+    }
+  }
+}

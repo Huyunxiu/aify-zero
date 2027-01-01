@@ -1,3 +1,4 @@
+import { attachmentOwner } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
 
@@ -83,6 +84,17 @@ export class McpExtension extends Extension {
         continue;
       }
 
+      const sessionDir = api.environment?.sessionDir;
+      const attachmentTarget =
+        typeof sessionDir === "string" && sessionDir.length > 0
+          ? {
+              sessionDir,
+              owner: attachmentOwner(
+                api.environment.blobOwnerSessionId ?? api.environment.sessionId
+              ),
+            }
+          : undefined;
+
       for (const definition of lease.tools) {
         const name = mcpToolName(server.name, definition.name);
         try {
@@ -93,6 +105,9 @@ export class McpExtension extends Extension {
               definition,
               call: (input, options) =>
                 lease.callTool(definition.name, input, options),
+              ...(attachmentTarget === undefined
+                ? {}
+                : { attachments: attachmentTarget }),
               ...(this.#redactText === undefined
                 ? {}
                 : { redactText: this.#redactText }),

@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import type { PluginViewCsp, PluginViewTrust } from "./plugin-manifest";
+import type {
+  ConfigFieldValue,
+  PluginViewCsp,
+  PluginViewTrust,
+} from "./plugin-manifest";
 
 /** SEP-1865 MCP Apps protocol version supported by the host bridge. */
 export const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
@@ -201,6 +205,10 @@ export interface GenericPluginSessionContext {
   readonly botId: string;
   readonly projectId?: string;
   readonly workspaceDir: string;
+  /** Resolved plain configuration values for the active Capability Scope. */
+  readonly config?: Readonly<Record<string, ConfigFieldValue>>;
+  /** Resolved Managed Secret plaintext values for the active Capability Scope. */
+  readonly secrets?: Readonly<Record<string, string>>;
 }
 
 /** Target file bound to a `ui.fileViewers` Sandbox Proxy render ticket. */
@@ -504,6 +512,143 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
 }
 
+function isPrivateOrLoopbackIpv4(a: number, b: number, c: number): boolean {
+  return (
+    a === 127 ||
+    a === 10 ||
+    a === 0 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
+  );
+}
+
+function parseIpv6HalfGroups(half: string): number[] | undefined {
+  if (half.length === 0) {
+    return [];
+  }
+  const groups = half.split(":");
+  const parsed: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/u.test(group)) {
+      return undefined;
+    }
+    parsed.push(Number.parseInt(group, 16));
+  }
+  return parsed;
+}
+
+function parseIpv6Groups(host: string): number[] | undefined {
+  let normalizedHost = host;
+  const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(
+    host
+  );
+  if (dotted !== null) {
+    const octets = [
+      Number(dotted[2]),
+      Number(dotted[3]),
+      Number(dotted[4]),
+      Number(dotted[5]),
+    ];
+    if (octets.some((octet) => octet > 255)) {
+      return undefined;
+    }
+    const hi = ((octets[0]! << 8) | octets[1]!).toString(16);
+    const lo = ((octets[2]! << 8) | octets[3]!).toString(16);
+    normalizedHost = `${dotted[1]}${hi}:${lo}`;
+  }
+  const halves = normalizedHost.split("::");
+  if (halves.length > 2) {
+    return undefined;
+  }
+  const left = parseIpv6HalfGroups(halves[0] ?? "");
+  const right = parseIpv6HalfGroups(halves[1] ?? "");
+  if (left === undefined || right === undefined) {
+    return undefined;
+  }
+  if (halves.length === 1) {
+    return left.length === 8 ? left : undefined;
+  }
+  const missing = 8 - left.length - right.length;
+  if (missing < 1) {
+    return undefined;
+  }
+  const zeros = Array.from({ length: missing }, () => 0);
+  return [...left, ...zeros, ...right];
+}
+
+function isPrivateOrLoopbackIpv6(groups: readonly number[]): boolean {
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if ((g0 & 0xfe_00) === 0xfc_00) {
+    return true;
+  }
+  if ((g0 & 0xff_c0) === 0xfe_80 || (g0 & 0xff_c0) === 0xfe_c0) {
+    return true;
+  }
+  if ((g0 & 0xff_00) === 0xff_00) {
+    return true;
+  }
+  if (g0 === 0x20_02) {
+    return true;
+  }
+  if (g0 === 0x20_01 && g1 === 0x0) {
+    return true;
+  }
+  if (g0 === 0x20_01 && g1 === 0x0d_b8) {
+    return true;
+  }
+  if (g0 === 0x64 && g1 === 0xff_9b && g2 === 0x1) {
+    return true;
+  }
+  if (g0 === 0x1_00 && g1 === 0 && g2 === 0 && g3 === 0) {
+    return true;
+  }
+  const isAllZeroPrefix = (count: number): boolean => {
+    for (let index = 0; index < count; index += 1) {
+      if (groups[index] !== 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const embeddedIpv4IsPrivate = (): boolean =>
+    isPrivateOrLoopbackIpv4(g6 >> 8, g6 & 0xff, g7 >> 8);
+  const isIpv4Mapped = isAllZeroPrefix(5) && g5 === 0xff_ff;
+  const isIpv4Translated = isAllZeroPrefix(4) && g4 === 0xff_ff && g5 === 0;
+  const isIpv4Compatible = isAllZeroPrefix(6);
+  const isNat64 =
+    g0 === 0x64 &&
+    g1 === 0xff_9b &&
+    g2 === 0 &&
+    g3 === 0 &&
+    g4 === 0 &&
+    g5 === 0;
+  if (isIpv4Mapped || isIpv4Translated || isIpv4Compatible || isNat64) {
+    if (g6 === 0 && g7 <= 1) {
+      return true;
+    }
+    return embeddedIpv4IsPrivate();
+  }
+  return false;
+}
+
 /**
  * Determine whether a hostname refers to a loopback, link-local, or private LAN address.
  *
@@ -514,49 +659,36 @@ export function isLoopbackOrPrivateHost(hostname: string): boolean {
   const normalized = hostname
     .trim()
     .toLowerCase()
-    .replace(/^\[|\]$/gu, "");
+    .replace(/^\[|\]$/gu, "")
+    .replace(/\.+$/u, "");
   if (
     normalized === "" ||
     normalized === "localhost" ||
     normalized.endsWith(".localhost") ||
-    normalized === "0.0.0.0" ||
-    normalized === "::1" ||
-    normalized === "::"
+    normalized.endsWith(".local") ||
+    normalized.endsWith(".internal") ||
+    normalized === "local" ||
+    normalized === "internal" ||
+    normalized === "0.0.0.0"
   ) {
     return true;
   }
 
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(normalized);
   if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    if (a === 127 || a === 10 || a === 0) {
-      return true;
-    }
-    if (a === 169 && b === 254) {
-      return true;
-    }
-    if (a === 172 && b >= 16 && b <= 31) {
-      return true;
-    }
-    if (a === 192 && b === 168) {
-      return true;
-    }
-    if (a === 100 && b >= 64 && b <= 127) {
-      return true;
-    }
+    return isPrivateOrLoopbackIpv4(
+      Number(ipv4[1]),
+      Number(ipv4[2]),
+      Number(ipv4[3])
+    );
   }
 
-  if (
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    normalized.startsWith("fe80:") ||
-    normalized.startsWith("::ffff:127.") ||
-    normalized.startsWith("::ffff:10.") ||
-    normalized.startsWith("::ffff:192.168.") ||
-    normalized.startsWith("::ffff:169.254.")
-  ) {
-    return true;
+  if (normalized.includes(":")) {
+    const groups = parseIpv6Groups(normalized);
+    if (groups === undefined) {
+      return true;
+    }
+    return isPrivateOrLoopbackIpv6(groups);
   }
 
   return false;
