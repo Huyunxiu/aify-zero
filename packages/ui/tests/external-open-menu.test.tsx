@@ -671,7 +671,7 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
       function measuredMenuRect(this: HTMLElement): DOMRect {
         if (this.getAttribute("role") === "menu") {
           const itemCount = this.querySelectorAll('[role="menuitem"]').length;
-          const height = itemCount > 1 ? 124 : 52;
+          const height = 20 + 32 * itemCount;
           return {
             bottom: height,
             height,
@@ -745,6 +745,12 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
             isDefault: false,
             category: "primary",
           },
+          {
+            id: "com.barebones.bbedit",
+            name: "BBEdit",
+            isDefault: false,
+            category: "other",
+          },
         ],
         canOpenDefault: true,
         executableRestricted: false,
@@ -753,11 +759,24 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
       await Promise.resolve();
     });
     await settle();
+    const resolvedTop = menu.style.top;
 
-    expect(menu.style.top).toBe("522px");
-    expect(Number.parseFloat(menu.style.top) + 124).toBeLessThanOrEqual(
-      700 - 8
-    );
+    const otherToggle = [
+      ...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.includes("Other apps"));
+    await act(async () => {
+      otherToggle?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const expandedTop = menu.style.top;
+
+    expect(["594px", "466px", "434px"]).toStrictEqual([
+      "594px",
+      resolvedTop,
+      expandedTop,
+    ]);
+    expect(Number.parseFloat(expandedTop) + 212).toBeLessThanOrEqual(700 - 8);
 
     await view.unmount();
   });
@@ -801,9 +820,25 @@ describe("ExternalOpenSplitButton & ExternalOpenContextMenu", () => {
     const afterEnd = activeMenuFocusSnapshot();
     await press("Home");
     const afterHome = activeMenuFocusSnapshot();
+    menu.focus();
+    await press("ArrowUp");
+    const afterContainerUp = activeMenuFocusSnapshot();
+    menu.focus();
+    await press("ArrowDown");
+    const afterContainerDown = activeMenuFocusSnapshot();
     await press("Escape");
 
-    expect({ afterDown, afterEnd, afterHome, afterUp, initial }).toStrictEqual({
+    expect({
+      afterContainerDown,
+      afterContainerUp,
+      afterDown,
+      afterEnd,
+      afterHome,
+      afterUp,
+      initial,
+    }).toStrictEqual({
+      afterContainerDown: { role: "menuitem", text: "Cursor" },
+      afterContainerUp: { role: "menuitem", text: "Show in Finder" },
       afterDown: { role: "menuitem", text: "Visual Studio Code" },
       afterEnd: { role: "menuitem", text: "Show in Finder" },
       afterHome: { role: "menuitem", text: "Cursor" },

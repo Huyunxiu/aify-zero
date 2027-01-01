@@ -175,6 +175,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 子代理视图与审批                                            | `subagent-view.e2e.ts`、`subagent-approval.e2e.ts`                                   |
 | 产出文件与交互式产物                                        | `artifacts-and-deliverables.e2e.ts`                                                  |
 | 第二轮产物：图钉批注、上下文、AI 授权、离线导出、文件查看器 | `artifacts-wave2.e2e.ts`                                                             |
+| 外部打开（文件视图、改动视图、产出、文件树右键菜单）        | `external-open.e2e.ts`                                                               |
 | 会话列表与侧栏                                              | `sidebar-collapse.e2e.ts`、`session-order.e2e.ts`                                    |
 | 运行护栏预算、继续运行与子代理拦停                          | `run-guard.e2e.ts`                                                                   |
 | Background Dock 运行进度条（短/长运行与模型路径）           | `run-progress.e2e.ts`                                                                |
@@ -191,6 +192,17 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 带 `play` 函数的 Storybook 故事                             | `storybook-play-stories.e2e.ts`                                                      |
 
 ## 用例做什么
+
+### 外部打开（`external-open.e2e.ts`）
+
+两条用例在页面脚本运行前注入确定的 macOS 桌面桥接。
+
+1. 文件视图与改动视图使用拆分按钮和树右键菜单。标题栏先指向工作区根目录，再指向选中的
+   文件；选择 App 后按扩展名持久化并在刷新后保留；安装包显示受限下拉而不崩溃；靠近底部
+   边缘异步发现后菜单仍留在视口内，ArrowDown/Home/End 移动键盘焦点，Escape 把焦点还给
+   树节点，并能显示精确路径。改动视图对改动文件重复同样的菜单检查。
+2. 产出延迟落盘：点击前 `prepareLocalOpen` 请求为 0，点击时为 1，打开路径以
+   `/artifacts/open/<revision>/` 下的具名文件结尾。
 
 ### 主流程（`journey.e2e.ts`）
 

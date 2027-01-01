@@ -599,6 +599,97 @@ describe("platform adapters and IPC wiring", () => {
     expect(getFileIcon).not.toHaveBeenCalled();
   });
 
+  it("macOS adapter rejects non-PNG or oversized icon data URLs and caches the fallback", async () => {
+    const validPng = "data:image/png;base64,VALID";
+    const svgDataUrl = "data:image/svg+xml;base64,SVG";
+    const hugePng = `data:image/png;base64,${"A".repeat(256 * 1024)}`;
+    const apps = [
+      {
+        appPath: "/Applications/Cursor.app",
+        bundleId: "com.todesktop.cursor",
+        name: "Cursor",
+      },
+      {
+        appPath: "/Applications/Evil.app",
+        bundleId: "com.example.evil",
+        name: "Evil",
+      },
+      {
+        appPath: "/Applications/Huge.app",
+        bundleId: "com.example.huge",
+        name: "Huge",
+      },
+      {
+        appPath: "/Applications/Empty.app",
+        bundleId: "com.example.empty",
+        name: "Empty",
+      },
+    ];
+    const iconPayload = {
+      "/Applications/Cursor.app": validPng,
+      "/Applications/Evil.app": svgDataUrl,
+      "/Applications/Huge.app": hugePng,
+      "/Applications/Empty.app": svgDataUrl,
+    };
+    const runCommand = vi.fn<RunExternalCommand>((file, args) => {
+      if (file === "/usr/bin/osascript") {
+        if (args.includes(MACOS_ICON_JXA)) {
+          return Promise.resolve({ stdout: JSON.stringify(iconPayload) });
+        }
+        return Promise.resolve({
+          stdout: JSON.stringify({
+            defaultPath: "/Applications/Cursor.app",
+            apps,
+          }),
+        });
+      }
+      return Promise.resolve({ stdout: "" });
+    });
+    const getFileIcon = vi.fn<(path: string) => Promise<NativeImage>>(
+      (appPath) =>
+        Promise.resolve({
+          isEmpty: () => appPath === "/Applications/Empty.app",
+          toDataURL: () => `data:image/png;base64,FALLBACK:${appPath}`,
+        } as unknown as NativeImage)
+    );
+    const adapter = createMacOsPlatformAdapter({
+      app: { getFileIcon },
+      runCommand,
+      shell: {
+        openPath: vi.fn<() => Promise<string>>(() => Promise.resolve("")),
+        showItemInFolder: vi.fn<(p: string) => void>(),
+      },
+    });
+
+    const first = await adapter.discover(
+      classifyExternalOpenTarget({ kind: "file", filename: "index.ts" })
+    );
+    await adapter.discover(
+      classifyExternalOpenTarget({ kind: "file", filename: "index.ts" })
+    );
+
+    expect({
+      icons: first.map((app) => [app.name, app.iconDataUrl]),
+      iconLookups: runCommand.mock.calls.filter(([, args]) =>
+        args.includes(MACOS_ICON_JXA)
+      ).length,
+      fallbackPaths: getFileIcon.mock.calls.map(([appPath]) => appPath),
+    }).toStrictEqual({
+      icons: [
+        ["Cursor", validPng],
+        ["Evil", "data:image/png;base64,FALLBACK:/Applications/Evil.app"],
+        ["Huge", "data:image/png;base64,FALLBACK:/Applications/Huge.app"],
+        ["Empty", undefined],
+      ],
+      iconLookups: 1,
+      fallbackPaths: [
+        "/Applications/Evil.app",
+        "/Applications/Huge.app",
+        "/Applications/Empty.app",
+      ],
+    });
+  });
+
   it("macOS adapter launches with execFile argument arrays separated from the target path", async () => {
     const runCommand = vi.fn<RunExternalCommand>(() =>
       Promise.resolve({ stdout: "" })
