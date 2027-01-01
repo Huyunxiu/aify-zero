@@ -136,12 +136,16 @@ describe("DeepSeek Tools HTTP client", () => {
     expect(() => assertPublicHttpUrl("file:///etc/passwd")).toThrow(
       /Unsupported URL protocol/
     );
-    expect(() => assertPublicHttpUrl("http://localhost:3000/secret")).toThrow(
-      /Blocked private or loopback host/
-    );
-    expect(() => assertPublicHttpUrl("http://192.168.1.1/admin")).toThrow(
-      /Blocked private or loopback host/
-    );
+    for (const url of [
+      "http://localhost:3000/secret",
+      "http://localhost./secret",
+      "http://[::ffff:0:127.0.0.1]/",
+      "http://192.168.1.1/admin",
+    ]) {
+      expect(() => assertPublicHttpUrl(url)).toThrow(
+        /Blocked private or loopback host/
+      );
+    }
   });
 
   it("allows public fc/fd domains and blocks IPv6-mapped private hosts", () => {
