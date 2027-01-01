@@ -1,6 +1,7 @@
 import type { ModelMessage, ToolResultPart } from "ai";
 
 import { attachmentStubText } from "../attachments/text";
+import { isToolFilePart } from "../model/tool-result-content";
 import { isSkillBlock, toolResultText } from "../skill/format";
 import { estimateMessageTokens } from "./estimate";
 
@@ -80,8 +81,15 @@ function pruneOutput(
       };
     }
     case "content": {
+      const hasBinaryFile = output.value.some((part) => isToolFilePart(part));
       const rendered = renderContentOutput(output.value);
       const capped = capText(rendered, options);
+      // Always collapse older binary attachments (images and PDFs) outside the
+      // protected tail even when accompanying text is short, so stale base64
+      // payloads are not re-uploaded on every turn.
+      if (hasBinaryFile) {
+        return { type: "text", value: capped ?? rendered };
+      }
       return capped === undefined ? undefined : { type: "text", value: capped };
     }
     case "execution-denied": {

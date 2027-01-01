@@ -16,7 +16,7 @@
 
 import type { ModelMessage } from "ai";
 
-import { unseenImageText } from "../attachments/text";
+import { unseenMediaText } from "../attachments/text";
 import type { ToolValuePart } from "./tool-result-content";
 import { isToolFilePart } from "./tool-result-content";
 
@@ -57,26 +57,23 @@ export class ModelInputRefusedError extends Error {
 }
 
 /**
- * Replace images a route cannot accept with a sentence.
+ * Replace binary attachments whose media kind a route cannot accept with a sentence.
  *
  * Every step calls this because a session can change models, and the history it
- * replays still holds the images an earlier model read. Removing them would make the
- * history claim something it never said; stopping the run would punish a user who
+ * replays still holds images or PDFs an earlier model read. Removing them would make
+ * the history claim something it never said; stopping the run would punish a user who
  * only wants to continue in text.
  *
  * The result is a copy, never the history itself: the stored messages are the record,
- * and a model switch back to a route that reads images must find them still there.
+ * and a model switch back to a route that reads that media kind must find them still there.
  * @param messages - the request messages, left untouched.
  * @param kinds - the kinds the route accepts.
  * @returns the messages to send: the same array when nothing changes.
  */
-export function hideUnsupportedImages(
+export function hideUnsupportedMedia(
   messages: ModelMessage[],
   kinds: readonly string[]
 ): ModelMessage[] {
-  if (kinds.includes("image")) {
-    return messages;
-  }
   let changed = false;
   const projected: ModelMessage[] = [];
   for (const message of messages) {
@@ -89,21 +86,24 @@ export function hideUnsupportedImages(
       if (part.type !== "tool-result" || part.output.type !== "content") {
         return part;
       }
+      let partChanged = false;
       const value: ToolValuePart[] = [];
       for (const item of part.output.value) {
-        if (!isToolFilePart(item) || !item.mediaType.startsWith("image/")) {
+        if (!isToolFilePart(item) || acceptsInput(kinds, item.mediaType)) {
           value.push(item);
           continue;
         }
-        messageChanged = true;
+        partChanged = true;
         value.push({
           type: "text",
-          text: unseenImageText(item.filename, item.mediaType),
+          text: unseenMediaText(item.filename, item.mediaType),
         });
       }
-      return messageChanged
-        ? { ...part, output: { ...part.output, value } }
-        : part;
+      if (!partChanged) {
+        return part;
+      }
+      messageChanged = true;
+      return { ...part, output: { ...part.output, value } };
     });
     if (messageChanged) {
       changed = true;

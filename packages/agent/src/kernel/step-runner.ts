@@ -42,7 +42,7 @@ import {
   applyRuntimeSettingsPatches,
   TOOL_DENIED_TEXT,
 } from "../hooks-manager";
-import { hideUnsupportedImages } from "../model/input-kinds";
+import { hideUnsupportedMedia } from "../model/input-kinds";
 import type { ModelRoute } from "../model/route";
 import { liftToolResultFiles } from "../model/tool-result-media";
 import { buildStepRequest } from "../requests/store";
@@ -677,7 +677,7 @@ export class StepRunner {
     // could move it.
     const route = this.#deps.route();
     const requestMessages = liftToolResultFiles(
-      hideUnsupportedImages(messages, route.inputKinds),
+      hideUnsupportedMedia(messages, route.inputKinds),
       route.protocol
     );
 

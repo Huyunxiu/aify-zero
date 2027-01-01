@@ -17,11 +17,18 @@ export function attachmentStubText(
   return `[Attached file ${label} (${mediaType}); read it again with read-file if you need it]`;
 }
 
-/** The stand-in for an image this route cannot receive, which says it was not seen. */
-export function unseenImageText(
+/** The stand-in for an attachment whose media kind this route cannot accept. */
+export function unseenMediaText(
   name: string | undefined,
   mediaType: string
 ): string {
   const label = name ?? "attachment";
-  return `[Attached file ${label} (${mediaType}). This model cannot see images; you did not see its content.]`;
+  if (mediaType.startsWith("image/")) {
+    return `[Attached file ${label} (${mediaType}). This model cannot see images; you did not see its content.]`;
+  }
+  const kind =
+    mediaType === "application/pdf"
+      ? "PDF"
+      : (mediaType.split("/")[0] ?? "binary");
+  return `[Attached file ${label} (${mediaType}). This model cannot read ${kind} input; you did not see its content.]`;
 }

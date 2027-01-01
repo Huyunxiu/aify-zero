@@ -175,4 +175,90 @@ describe(pruneOlderToolResults, () => {
       "read it again with read-file"
     );
   });
+
+  test("prunes short content results containing images outside the protected tail", () => {
+    const messages: ModelMessage[] = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-img",
+            toolName: "browser__screenshot",
+            output: {
+              type: "content",
+              value: [
+                { type: "text", text: "ok" },
+                {
+                  type: "file",
+                  data: { type: "data", data: "A".repeat(400) },
+                  mediaType: "image/webp",
+                  filename: "browser:screenshot#image-1",
+                },
+              ],
+            },
+          },
+        ],
+      },
+      { role: "user", content: "recent" },
+    ];
+
+    const once = pruneOlderToolResults(messages, {
+      ...options,
+      thresholdChars: 8192,
+    });
+    const [part] = (once[0] as Extract<ModelMessage, { role: "tool" }>).content;
+    const output = part as { output?: { type?: string; value?: string } };
+
+    expect(output.output?.type).toBe("text");
+    expect(output.output?.value).toContain(
+      "[Attached file browser:screenshot#image-1 (image/webp)"
+    );
+    expect(
+      pruneOlderToolResults(once, { ...options, thresholdChars: 8192 })
+    ).toBe(once);
+  });
+
+  test("prunes short content results containing PDFs outside the protected tail", () => {
+    const messages: ModelMessage[] = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-pdf",
+            toolName: "read-file",
+            output: {
+              type: "content",
+              value: [
+                { type: "text", text: "spec.pdf" },
+                {
+                  type: "file",
+                  data: { type: "data", data: "B".repeat(400) },
+                  mediaType: "application/pdf",
+                  filename: "/tmp/spec.pdf",
+                },
+              ],
+            },
+          },
+        ],
+      },
+      { role: "user", content: "recent" },
+    ];
+
+    const once = pruneOlderToolResults(messages, {
+      ...options,
+      thresholdChars: 8192,
+    });
+    const [part] = (once[0] as Extract<ModelMessage, { role: "tool" }>).content;
+    const output = part as { output?: { type?: string; value?: string } };
+
+    expect(output.output?.type).toBe("text");
+    expect(output.output?.value).toContain(
+      "[Attached file /tmp/spec.pdf (application/pdf)"
+    );
+    expect(
+      pruneOlderToolResults(once, { ...options, thresholdChars: 8192 })
+    ).toBe(once);
+  });
 });

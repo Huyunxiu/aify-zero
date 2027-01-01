@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   acceptsInput,
-  hideUnsupportedImages,
+  hideUnsupportedMedia,
   inputKindOf,
   ModelInputRefusedError,
 } from "../../src/model/input-kinds";
@@ -61,7 +61,7 @@ describe("input kinds", () => {
       ]),
     ];
 
-    const projected = hideUnsupportedImages(messages, ["text"]);
+    const projected = hideUnsupportedMedia(messages, ["text"]);
 
     const content = projected[0]?.content as { output: { value: unknown[] } }[];
     const [part] = content;
@@ -88,7 +88,7 @@ describe("input kinds", () => {
       ]),
     ];
 
-    const projected = hideUnsupportedImages(messages, ["text"]);
+    const projected = hideUnsupportedMedia(messages, ["text"]);
 
     expect(projected).not.toBe(messages);
     const original = messages[0]?.content as { output: { value: unknown[] } }[];
@@ -106,10 +106,10 @@ describe("input kinds", () => {
       ]),
     ];
 
-    expect(hideUnsupportedImages(messages, ["text", "image"])).toBe(messages);
+    expect(hideUnsupportedMedia(messages, ["text", "image"])).toBe(messages);
   });
 
-  test("should leave a PDF alone for a route that reads files but not images", () => {
+  test("should replace an unsupported PDF with a sentence for routes without pdf input", () => {
     const messages = [
       toolResultMessage([
         {
@@ -120,6 +120,65 @@ describe("input kinds", () => {
       ]),
     ];
 
-    expect(hideUnsupportedImages(messages, ["text"])).toBe(messages);
+    const projected = hideUnsupportedMedia(messages, ["text", "image"]);
+    const content = projected[0]?.content as { output: { value: unknown[] } }[];
+    expect(content[0]?.output.value).toStrictEqual([
+      {
+        type: "text",
+        text: expect.stringContaining("cannot read PDF input") as string,
+      },
+    ]);
+  });
+
+  test("should keep a PDF and hide an image when a route accepts pdf but not image", () => {
+    const messages = [
+      toolResultMessage([
+        {
+          type: "file",
+          data: { type: "data", data: "AAAA" },
+          mediaType: "application/pdf",
+        },
+        {
+          type: "file",
+          data: { type: "data", data: "BBBB" },
+          mediaType: "image/png",
+        },
+      ]),
+    ];
+
+    const projected = hideUnsupportedMedia(messages, ["text", "pdf"]);
+    const content = projected[0]?.content as { output: { value: unknown[] } }[];
+    expect(content[0]?.output.value).toStrictEqual([
+      {
+        type: "file",
+        data: { type: "data", data: "AAAA" },
+        mediaType: "application/pdf",
+      },
+      {
+        type: "text",
+        text: expect.stringContaining("cannot see images") as string,
+      },
+    ]);
+  });
+
+  test("should leave both image and PDF intact when the route accepts both", () => {
+    const messages = [
+      toolResultMessage([
+        {
+          type: "file",
+          data: { type: "data", data: "AAAA" },
+          mediaType: "image/png",
+        },
+        {
+          type: "file",
+          data: { type: "data", data: "BBBB" },
+          mediaType: "application/pdf",
+        },
+      ]),
+    ];
+
+    expect(hideUnsupportedMedia(messages, ["text", "image", "pdf"])).toBe(
+      messages
+    );
   });
 });
