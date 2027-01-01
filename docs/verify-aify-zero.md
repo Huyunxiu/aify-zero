@@ -10,6 +10,11 @@ The primary surface is the web app: a React shell in a browser against the real 
 Secondary surfaces are the desktop shell (the same web build inside Electron) and the API
 (`/api/rpc/...`, `/health`). This guide drives the web app.
 
+The desktop shell uses a separate launch path: it loads `aify-app://app/` and exposes
+`window.aifyDesktop`. Use the shared helper in
+`docs/verify-aify-zero/scripts/desktop-scene.ts` and the recipe in
+[Desktop acceptance](development/desktop-acceptance.md).
+
 This file is the entry point that `/setup-verify` reads. The name `docs/verify-<app>.md` is
 the detection rule; keep it.
 
