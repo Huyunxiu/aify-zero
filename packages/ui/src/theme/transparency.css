@@ -208,6 +208,7 @@
 
       [data-part="dialog-backdrop"]:has(+ [data-route-overlay]) {
         background-color: transparent;
+        -webkit-backdrop-filter: none;
         backdrop-filter: none;
       }
     }

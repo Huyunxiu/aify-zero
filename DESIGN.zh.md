@@ -217,6 +217,8 @@ hover:border-border-strong hover:shadow-sm`。
   `globals.css` 完成桥接且把 `@layer ui-sdk;` 放在第一行，基础对比度达标。
 - `packages/ui/tests/theme-registry.test.ts`——注册表、单模式锁定、语法高亮映射与 `apps/web/index.html` 首帧脚本一致。
 - `packages/ui/tests/theme-syntax.test.ts`——跨主题的代码与差异语法高亮正常。
+- `packages/ui/tests/transparency-contract.test.ts`——`transparency.css` 始终位于减少透明度媒体查询内，
+  每个 `backdrop-filter` 都有对应的 webkit 前缀，底色只使用主题令牌。
 - `vp run e2e e2e/transparency.e2e.ts` 检查本地图片、两个滑块、对话框和菜单。
 - `vp check` 与 `vp test`——类型、lint 与测试套件。
 

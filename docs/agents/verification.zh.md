@@ -59,6 +59,10 @@ e2e。
 「按界面找用例」表给出每个界面的起点用例。单条命令是
 `vp run e2e e2e/<file>.e2e.ts`。
 
+改动新增或修改 e2e 用例时，同时把用例登记到 `docs/testing/e2e.md` 的「按界面找用例」表和
+`docs/verify-aify-zero/features/README.md` 的特性地图。缺少任意一处时，
+`check:verify-guide` 会失败。
+
 最终输出里的 `N passed` 行是 Audit 证据的一部分。`verify:changed` 或 `vp run ready`
 通过不能代替它：这两条命令不会启动浏览器或 API 进程。用例还没跑时，Audit 的界面覆盖表把
 该行标为 `UNEXECUTED`，不是 `PROVEN`。

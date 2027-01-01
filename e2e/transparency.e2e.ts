@@ -1,6 +1,19 @@
 import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 import { startStack } from "./harness";
+
+const alphaOf = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) {
+      throw new Error("Canvas is unavailable");
+    }
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = getComputedStyle(element).backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data[3] ?? 0;
+  });
 
 test("Transparency keeps the chosen level across reloads and toggles", async ({
   page,
@@ -56,6 +69,7 @@ test("A local image shows through the glass until the reader removes it", async 
     const choose = page.getByRole("button", { name: "Choose image" });
     const replace = page.getByRole("button", { name: "Replace image" });
     const blur = page.getByRole("slider", { name: "Background blur" });
+    const level = page.getByRole("slider", { name: "Transparency level" });
     const filter = () =>
       page.evaluate(() => getComputedStyle(document.body, "::before").filter);
     await expect(choose).toBeVisible();
@@ -134,11 +148,16 @@ test("A local image shows through the glass until the reader removes it", async 
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Appearance" }).click();
+    await expect(level).toHaveValue("60");
+    const island = page.locator(".island").first();
+    const layout = await island.boundingBox();
     await blur.press("End");
     await expect(blur).toHaveValue("32");
     await expect.poll(filter).toContain("blur(32px)");
     await blur.press("ArrowLeft");
     await expect.poll(filter).toContain("blur(31px)");
+    await expect(level).toHaveValue("60");
+    expect(await island.boundingBox()).toEqual(layout);
     await expect.poll(redness).toBeGreaterThan(35);
     const invalidImage = page.waitForEvent("filechooser");
     await replace.click();
@@ -160,7 +179,6 @@ test("A local image shows through the glass until the reader removes it", async 
     await cdp.send("Emulation.setEmulatedMedia", { features: [] });
     await cdp.detach();
     await expect.poll(redness).toBeGreaterThan(35);
-    const level = page.getByRole("slider", { name: "Transparency level" });
     await level.press("Home");
     await expect.poll(redness).toBeLessThan(15);
     await level.press("End");
@@ -183,9 +201,50 @@ test("A local image shows through the glass until the reader removes it", async 
     await expect(choose).toBeVisible();
     await expect(blur).toHaveCount(0);
     await expect.poll(filter).toContain("blur(16px)");
+    const fallback = await page.evaluate(
+      () => getComputedStyle(document.body, "::before").backgroundImage
+    );
+    expect(fallback).toContain("gradient");
+    expect(fallback).not.toContain("blob:");
     await expect.poll(redness).toBeGreaterThan(-60);
     await page.reload();
     await expect(choose).toBeVisible();
+    failed = false;
+  } finally {
+    await stack.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
+test("the sidebar uses 6% hover and 11% selected washes in both modes", async ({
+  page,
+}) => {
+  const stack = await startStack({ scenario: "slow-answer" });
+  let failed = true;
+  try {
+    await page.goto(stack.loginUrl);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("switch", { name: "Transparency" }).click();
+    const row = page.getByRole("button", { name: "General", exact: true });
+    const selected = page.getByRole("button", {
+      name: "Appearance",
+      exact: true,
+    });
+    for (const mode of ["light", "dark"]) {
+      if (mode === "dark") {
+        await page.evaluate(() => localStorage.setItem("theme", "dark"));
+        await page.reload();
+        await expect(
+          page.getByRole("switch", { name: "Transparency" })
+        ).toBeChecked();
+      }
+      await row.hover();
+      await expect
+        .poll(async () => [await alphaOf(row), await alphaOf(selected)])
+        .toStrictEqual([15, 28]);
+    }
     failed = false;
   } finally {
     await stack.stop({

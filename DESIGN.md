@@ -259,6 +259,9 @@ Do not re-decide these in a component.
 - `packages/ui/tests/theme-registry.test.ts` — the registry, mode locks, syntax mappings,
   and the first-paint script in `apps/web/index.html` agree.
 - `packages/ui/tests/theme-syntax.test.ts` — syntax theme linkage works across themes.
+- `packages/ui/tests/transparency-contract.test.ts` — `transparency.css` stays inside the
+  reduced-transparency guard, pairs every `backdrop-filter` with its webkit prefix, and uses
+  Theme Tokens for its fills.
 - `vp run e2e e2e/transparency.e2e.ts` checks local images, the two sliders, a dialog, and a menu.
 - `vp check` and `vp test` — types, lint, and the suite.
 

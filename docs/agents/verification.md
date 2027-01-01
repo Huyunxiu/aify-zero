@@ -60,6 +60,11 @@ When a change touches a UI surface, run its e2e case before the Audit gate. The
 "Cases by surface" table in `docs/testing/e2e.md` names a starting case for each surface.
 Start one case with `vp run e2e e2e/<file>.e2e.ts`.
 
+When a change adds or changes an e2e case, map the case in both the "Cases by surface"
+table in `docs/testing/e2e.md` and the feature map in
+`docs/verify-aify-zero/features/README.md`. `check:verify-guide` fails when either
+mapping is missing.
+
 The final `N passed` line is part of the Audit evidence. A green `verify:changed` or
 `vp run ready` does not replace it: those commands do not start the browser or the API
 process. While the case has not run, the Audit surface table marks that row `UNEXECUTED`,

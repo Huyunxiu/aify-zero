@@ -68,7 +68,7 @@ for (const problem of problems) {
 }
 for (const problem of unmappedE2e) {
   console.error(
-    `${problem.file}: add this case to docs/testing/e2e.md Cases by surface or docs/verify-aify-zero/features/README.md.`
+    `${problem.file}: add this case to docs/testing/e2e.md Cases by surface and docs/verify-aify-zero/features/README.md.`
   );
 }
 process.exit(1);

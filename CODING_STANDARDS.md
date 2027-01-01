@@ -56,6 +56,13 @@ An assertion must fail when the value is missing. `a?.b !== null` is true also w
 is `undefined`; a nullable value needs a missing counterexample, or that line is
 decoration.
 
+A UI acceptance assertion names the user-visible result: a measured contrast ratio, a
+pixel difference, a panel or row bound, a persisted read-back, or a visible element. Do
+not assert a CSS implementation threshold that matches the current code, such as an alpha
+range that matches the current fill. That threshold can pass while the interface still
+fails the requirement. Measure text contrast with the shared helper,
+`docs/verify-aify-zero/scripts/contrast.ts`, instead of copying a local approximation.
+
 When a case stays alive by a longer delay or by writing a row directly into the database,
 state the premise and assert it: the premise is part of the test, and a broken premise
 must fail on the premise, not on an unrelated wait.
