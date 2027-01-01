@@ -570,8 +570,8 @@ export function isLoopbackOrPrivateHost(hostname: string): boolean {
     }
 
     if (
-      /^f[cd][0-9a-f]{0,2}:/u.test(normalized) ||
-      /^fe[89ab][0-9a-f]?:/u.test(normalized)
+      /^f[cd][0-9a-f]{2}:/u.test(normalized) ||
+      /^fe[89ab][0-9a-f]:/u.test(normalized)
     ) {
       return true;
     }

@@ -34,7 +34,3 @@ export {
   BUILTIN_PLUGINS_DIR_ENV,
   resolveDeepSeekToolsPluginRoot,
 } from "./paths";
-export {
-  createStdioClientConfig,
-  startDeepSeekToolsStdioServer,
-} from "./stdio";

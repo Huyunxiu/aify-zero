@@ -332,9 +332,11 @@ describe("@aify/deepseek-tools MCP server & stdio config", () => {
   });
 
   it("propagates transport.send AbortSignal and notifications/cancelled to abort in-flight fetch", async () => {
-    let observedSignal: AbortSignal | undefined;
+    const observedSignals: AbortSignal[] = [];
     const hangingFetch: DeepSeekFetchLike = (_url, init) => {
-      observedSignal = init?.signal ?? undefined;
+      if (init?.signal) {
+        observedSignals.push(init.signal);
+      }
       return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => {
           reject(new DOMException("Aborted", "AbortError"));
@@ -361,35 +363,47 @@ describe("@aify/deepseek-tools MCP server & stdio config", () => {
     });
 
     await transport.start();
+    const typedTransport = transport as unknown as {
+      send(msg: unknown, opts?: { signal?: AbortSignal }): Promise<void>;
+    };
+
     const callController = new AbortController();
-    await (
-      transport.send as (
-        msg: unknown,
-        opts?: { signal?: AbortSignal }
-      ) => Promise<void>
-    )(
+    await typedTransport.send(
       {
         jsonrpc: "2.0",
         id: 21,
         method: "tools/call",
-        params: { name: "deepseek_web_search", arguments: { query: "slow" } },
+        params: { name: "deepseek_web_search", arguments: { query: "slow-1" } },
       },
       { signal: callController.signal }
     );
     callController.abort();
 
-    await vi.waitFor(() => {
-      expect(observedSignal?.aborted).toBeTruthy();
-      expect(replies).toHaveLength(1);
+    await typedTransport.send({
+      jsonrpc: "2.0",
+      id: 22,
+      method: "tools/call",
+      params: { name: "deepseek_web_search", arguments: { query: "slow-2" } },
     });
-    expect(replies[0]?.result).toMatchObject({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: expect.stringContaining("aborted") as string,
-        },
-      ],
+    await typedTransport.send({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 22 },
+    });
+
+    await vi.waitFor(() => {
+      expect(replies).toHaveLength(2);
+    });
+    expect({
+      abortedSignals: observedSignals.map((sig) => sig.aborted),
+      replyIds: replies.map((reply) => reply.id),
+      allErrors: replies.every(
+        (reply) => (reply.result as { isError?: boolean } | undefined)?.isError
+      ),
+    }).toStrictEqual({
+      abortedSignals: [true, true],
+      replyIds: [21, 22],
+      allErrors: true,
     });
     await transport.close();
   });

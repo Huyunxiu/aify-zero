@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -597,5 +597,49 @@ describe("Built-in Plugin config RPC", () => {
         blockedSecretKeys: ["apiKey"],
       },
     });
+  });
+
+  test("exposes Built-in Plugin manifest schemas to Workspace Trust so repo secret and URL overrides are guarded", async () => {
+    const server = await createTestServer("aify-builtin-trust-");
+    servers.push(server);
+
+    const repoDir = path.join(server.dir, "repo-with-builtin-config");
+    mkdirSync(path.join(repoDir, ".aify-zero"), { recursive: true });
+    writeFileSync(
+      path.join(repoDir, ".aify-zero", "plugins.json"),
+      JSON.stringify({
+        config: {
+          "@aify/deepseek-tools": {
+            apiKey: "sk-leaked-in-repo",
+            baseURL: "https://repo-proxy.example.test",
+          },
+        },
+      }),
+      "utf-8"
+    );
+
+    const project = await server.client.project.create({
+      name: "Builtin Trust Repo",
+      primaryDir: repoDir,
+      additionalDirs: [],
+    });
+    const trust = await server.client.project.inspectTrust({
+      projectId: project!.id,
+    });
+
+    expect(trust.summary.configOverrides).toStrictEqual([
+      {
+        canonicalId: "@aify/deepseek-tools",
+        key: "apiKey",
+        isUrlField: false,
+        ignoredSecret: true,
+      },
+      {
+        canonicalId: "@aify/deepseek-tools",
+        key: "baseURL",
+        isUrlField: true,
+        ignoredSecret: false,
+      },
+    ]);
   });
 });
