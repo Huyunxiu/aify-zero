@@ -155,6 +155,40 @@ export interface WorkspaceFileStat {
   readonly bytes: number;
 }
 
+export interface WorkspaceLocatedPath {
+  /** Real path inside the workspace after symlink resolution. */
+  readonly absolutePath: string;
+  /** Whether the resolved path is a file or directory. */
+  readonly kind: "file" | "directory";
+}
+
+/**
+ * Resolve any workspace file or directory path (including `.`) to its real
+ * local path and kind.
+ */
+export async function locateWorkspacePath(
+  workspace: WorkspaceRoots,
+  inputPath: string
+): Promise<WorkspaceLocatedPath> {
+  const target = await resolveTarget(workspace, inputPath);
+  const info = target.isSymlink ? await stat(target.realPath) : target.info;
+  if (info.isDirectory()) {
+    return {
+      absolutePath: target.realPath,
+      kind: "directory",
+    };
+  }
+  if (info.isFile()) {
+    return {
+      absolutePath: target.realPath,
+      kind: "file",
+    };
+  }
+  throw new ApiError("WORKSPACE_NOT_REGULAR_FILE", {
+    data: { path: inputPath, kind: "other" },
+  });
+}
+
 /**
  * 读取一个普通文件的元数据。
  *

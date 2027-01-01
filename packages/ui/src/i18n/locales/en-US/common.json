@@ -1280,6 +1280,18 @@
     "openWith": "Open with",
     "viewerBuiltIn": "Built-in"
   },
+  "externalOpen": {
+    "open": "Open",
+    "openWithApp": "Open with {{app}}",
+    "openMenu": "Choose app to open",
+    "systemDefault": "System default",
+    "otherApps": "Other apps",
+    "showInFinder": "Show in Finder",
+    "showInFolder": "Show in folder",
+    "openFailed": "Could not open",
+    "revealFailed": "Could not show in folder",
+    "executableBlocked": "Executables cannot run directly"
+  },
   "capabilities": {
     "open": "Capabilities",
     "title": "Capabilities",

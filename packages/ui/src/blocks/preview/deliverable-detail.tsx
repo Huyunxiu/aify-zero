@@ -11,7 +11,11 @@ import { useTranslation } from "react-i18next";
 import { Hint } from "../session-panel/hint";
 import { useDeliverableDetail } from "./deliverable-detail-hooks";
 import { DeliverableRevisionControls } from "./deliverable-toolbar";
-import { deliverableFileUrl, primaryDeliverableFile } from "./deliverable-url";
+import {
+  deliverableFileUrl,
+  primaryDeliverableFile,
+  resolveDeliverableLocalPath,
+} from "./deliverable-url";
 import { FileViewer } from "./file-viewer";
 import { PluginFileViewerHost } from "./file-viewer-open-with";
 
@@ -165,6 +169,15 @@ export function DeliverableDetailTab({
             mode={mode}
             onOpenExternal={openExternal}
             reloadKey={reloadKey}
+            resolveExternalPath={
+              primaryFile
+                ? () =>
+                    resolveDeliverableLocalPath({
+                      deliverableId: detail.id,
+                      revisionId: activeRevision.id,
+                    })
+                : undefined
+            }
             staticHtmlSource={deliverableTarget}
             title={detail.title}
             totalBytes={activeRevision.totalBytes}

@@ -174,14 +174,22 @@ export type OpenDeliverableInSystemAppInput = {
   readonly revisionId: string;
 };
 
-/** Open a Deliverable in the user's system app via a named materialized file path. */
-export async function openDeliverableInSystemApp(
+/** Materialize a named local path for one Deliverable Revision on demand. */
+export async function resolveDeliverableLocalPath(
   input: OpenDeliverableInSystemAppInput
-): Promise<void> {
+): Promise<string> {
   const { path } = await client.deliverable.prepareLocalOpen({
     deliverableId: input.deliverableId,
     revisionId: input.revisionId,
   });
+  return path;
+}
+
+/** Open a Deliverable in the user's system app via a named materialized file path. */
+export async function openDeliverableInSystemApp(
+  input: OpenDeliverableInSystemAppInput
+): Promise<void> {
+  const path = await resolveDeliverableLocalPath(input);
   await openLocalPath(path);
 }
 

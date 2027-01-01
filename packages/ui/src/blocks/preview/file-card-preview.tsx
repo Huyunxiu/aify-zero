@@ -9,21 +9,23 @@ import {
   PackageIcon,
   PresentationIcon,
 } from "@workspace/ui/icons";
-import { hasDesktopBridge, openLocalPath } from "@workspace/ui/lib/desktop";
+import { useCanOpenLocally } from "@workspace/ui/lib/desktop";
 import { useTranslation } from "react-i18next";
 
 import { extensionOfPath, formatDeliverableBytes } from "./deliverable-url";
+import { ExternalOpenSplitButton } from "./external-open-menu";
 
 export type FileCardPreviewProps = {
   readonly title: string;
   readonly filename: string;
   readonly kind: DeliverableKind;
+  readonly mediaType?: string;
   readonly totalBytes: number;
   readonly fileCount: number;
   readonly description?: string | null;
   readonly downloadUrl: string;
-  readonly localPath?: string;
   readonly onOpenExternal?: () => void;
+  readonly resolveExternalPath?: () => Promise<string>;
 };
 
 function iconForFile(kind: DeliverableKind, filename: string) {
@@ -56,14 +58,16 @@ export function FileCardPreview({
   title,
   filename,
   kind,
+  mediaType,
   totalBytes,
   fileCount,
   description,
   downloadUrl,
-  localPath,
   onOpenExternal,
+  resolveExternalPath,
 }: FileCardPreviewProps) {
   const { t } = useTranslation();
+  const canOpen = useCanOpenLocally();
   const Icon = iconForFile(kind, filename);
   const ext = extensionOfPath(filename).replace(/^\./, "").toUpperCase();
 
@@ -114,18 +118,18 @@ export function FileCardPreview({
             <DownloadIcon className="size-3.5" />
             {t("outputs.download")}
           </a>
-          {hasDesktopBridge() &&
-          (onOpenExternal !== undefined || localPath !== undefined) ? (
+          {canOpen && resolveExternalPath !== undefined ? (
+            <ExternalOpenSplitButton
+              filename={filename}
+              kind="file"
+              mediaType={mediaType}
+              resolvePath={resolveExternalPath}
+              size="sm"
+              variant="outline"
+            />
+          ) : canOpen && onOpenExternal !== undefined ? (
             <Button
-              onClick={() => {
-                if (onOpenExternal !== undefined) {
-                  onOpenExternal();
-                  return;
-                }
-                if (localPath !== undefined) {
-                  void openLocalPath(localPath);
-                }
-              }}
+              onClick={onOpenExternal}
               size="sm"
               type="button"
               variant="outline"

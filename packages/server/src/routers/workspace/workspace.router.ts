@@ -5,11 +5,13 @@ import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import {
   listEntries,
+  locateWorkspacePath,
   readTextPage,
   statWorkspaceFile,
 } from "./workspace.files";
 import {
   listWorkspaceInput,
+  locateWorkspaceInput,
   readWorkspaceInput,
   statWorkspaceInput,
 } from "./workspace.schema";
@@ -34,6 +36,15 @@ export function createWorkspaceRouter(runtime: ServerRuntime) {
       return await statWorkspaceFile(workspace, input.path);
     });
 
+  // GET /workspace/locate — real path and kind of a workspace file or directory
+  const locate = publicProcedure
+    .route({ method: "GET", path: "/workspace/locate" })
+    .input(locateWorkspaceInput)
+    .handler(async ({ input }) => {
+      const workspace = await runtime.resolveSessionWorkspace(input.sessionId);
+      return await locateWorkspacePath(workspace, input.path);
+    });
+
   // GET /workspace/read — read UTF-8 text by line page
   const read = publicProcedure
     .route({ method: "GET", path: "/workspace/read" })
@@ -48,5 +59,5 @@ export function createWorkspaceRouter(runtime: ServerRuntime) {
       );
     });
 
-  return { list, read, stat };
+  return { list, locate, read, stat };
 }

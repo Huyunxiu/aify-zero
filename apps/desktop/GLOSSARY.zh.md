@@ -37,3 +37,7 @@ _Avoid_: 下载策略、更新行为
 **更新清单 (Update Manifest)**:
 附在 GitHub Release 上的按架构拆分的静态 JSON 文件（`update-darwin-arm64.json` 或 `update-darwin-x64.json`）。它记录压缩包地址、版本号、SHA-256 摘要、字节大小、发布日期和可选的发布说明。
 _Avoid_: feed 文件、发布元数据 JSON
+
+**外部打开 (External Open)**:
+使用本机已安装的操作系统应用打开本地工作区文件、工作区目录或物化后的 **Deliverable**，或在系统文件管理器中显示该路径。它与应用内切换插件视图的 **Viewer Registry**（`Open with` / 打开方式）相互独立。
+_Avoid_: 打开方式、系统启动器、原生打开
