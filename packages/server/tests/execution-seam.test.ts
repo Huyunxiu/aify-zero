@@ -84,6 +84,17 @@ class RecordingRemotePty implements SandboxPty {
   }
 }
 
+async function captureErrorCode(work: Promise<unknown>): Promise<string> {
+  try {
+    await work;
+    return "OK";
+  } catch (error: unknown) {
+    return typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code)
+      : String(error);
+  }
+}
+
 async function configureModel(
   server: TestServer,
   baseURL: string
@@ -140,6 +151,8 @@ describe("Unified execution seam without host backdoors (AIFY0-334)", () => {
       files: {
         [`${remoteRoot}/src/index.ts`]: "export const fromRemote = 2;\n",
         [`${remoteRoot}/README.md`]: "# Remote Workspace\nline 2\n",
+        [`${remoteRoot}/preview/index.html`]:
+          "<!doctype html><h1>Remote Preview</h1>\n",
       },
       execFile: (file, args, options) => {
         if (file !== "git") {
@@ -310,6 +323,13 @@ describe("Unified execution seam without host backdoors (AIFY0-334)", () => {
       fileRedirect.headers.get("location") ?? "",
       { headers: server.authHeaders }
     );
+    const previewTicket =
+      await server.client.deliverable.createStaticHtmlPreviewTicket({
+        sessionId: "sess-remote-views",
+        source: "workspace",
+        path: "preview/index.html",
+      });
+    const previewServed = await server.app.request(previewTicket.renderUrl);
 
     // 2. Changes View (git status + diff sides through Sandbox.execFile & Sandbox.readFileBuffer)
     const changes = await server.client.review.changes({
@@ -378,15 +398,19 @@ describe("Unified execution seam without host backdoors (AIFY0-334)", () => {
         entries: listing.entries.map((e) => e.name),
         pageText: page.kind === "text" ? page.text : null,
         fileBody: await fileServed.text(),
+        previewStatus: previewServed.status,
+        previewBody: await previewServed.text(),
         changes,
         reviewFile,
         openedPtys,
         terminalReady: JSON.parse(frames[0]!.text) as unknown,
         terminalOutput: frames[1]!.text,
       }).toStrictEqual({
-        entries: ["src", "README.md"],
+        entries: ["preview", "src", "README.md"],
         pageText: "# Remote Workspace",
         fileBody: "# Remote Workspace\nline 2\n",
+        previewStatus: 200,
+        previewBody: "<!doctype html><h1>Remote Preview</h1>\n",
         changes: {
           kind: "changes",
           hasHead: true,
@@ -651,12 +675,15 @@ describe("Unified execution seam without host backdoors (AIFY0-334)", () => {
     });
   });
 
-  test("preserves an active session Sandbox when workspace routes inspect the session", async () => {
+  test("preserves an active session Sandbox when core config matches and re-acquires when Project moves", async () => {
     let acquireCount = 0;
     const activeSandbox = createFakeSandbox({
       cwd: "/active-repo",
-      roots: ["/active-repo"],
-      files: { "/active-repo/hello.txt": "still alive\n" },
+      roots: ["/active-repo", "/active-repo-v2"],
+      files: {
+        "/active-repo/hello.txt": "still alive\n",
+        "/active-repo-v2/hello.txt": "moved repo\n",
+      },
     });
 
     const server = await createTestServer("execution-seam-active-", {
@@ -690,27 +717,249 @@ describe("Unified execution seam without host backdoors (AIFY0-334)", () => {
       computerId: LOCAL_COMPUTER_ID,
     });
 
+    const resolvedDirs = await server.runtime.resolveSessionDirectories({
+      botId: DEFAULT_BOT_ID,
+      projectId: project!.id,
+    });
+
     // Simulate an active run acquiring the sandbox with extra writableDirs.
     await server.runtime.sandboxes.acquire({
       sessionId: "sess-active-reuse",
       computerId: LOCAL_COMPUTER_ID,
-      projectDirs: ["/active-repo"],
+      projectDirs: resolvedDirs.projectDirs,
       sessionDir: server.runtime.paths.getSessionDir("sess-active-reuse"),
+      sandbox: resolvedDirs.bot.sandbox,
+      env: resolvedDirs.bot.env,
       writableDirs: ["/tmp/some-plugin-data"],
     });
 
     // Inspecting via Files View must reuse the live sandbox without re-acquiring.
-    const page = await server.client.workspace.read({
+    const pageBeforeMove = await server.client.workspace.read({
+      sessionId: "sess-active-reuse",
+      path: "hello.txt",
+    });
+
+    // Updating Project primaryDir must invalidate the stale sandbox and re-acquire.
+    await server.client.project.update({
+      projectId: project!.id,
+      name: "Active Project",
+      computerId: LOCAL_COMPUTER_ID,
+      primaryDir: "/active-repo-v2",
+      additionalDirs: [],
+    });
+    const pageAfterMove = await server.client.workspace.read({
       sessionId: "sess-active-reuse",
       path: "hello.txt",
     });
 
     expect({
       acquireCount,
-      pageText: page.kind === "text" ? page.text : null,
+      pageBeforeMove:
+        pageBeforeMove.kind === "text" ? pageBeforeMove.text : null,
+      pageAfterMove: pageAfterMove.kind === "text" ? pageAfterMove.text : null,
     }).toStrictEqual({
-      acquireCount: 1,
-      pageText: "still alive",
+      acquireCount: 2,
+      pageBeforeMove: "still alive",
+      pageAfterMove: "moved repo",
     });
+  });
+
+  test("fails closed on offline and version_mismatch Remote Computers across Files, Changes, Terminal, and session resources", async () => {
+    // Create a real directory on the Brain host matching the Remote Computer path
+    // so any accidental Brain host fallback would leak host AGENTS.md and skills.
+    const collidingDir = mkdtempSync(path.join(tmpdir(), "aify-brain-leak-"));
+    tempDirs.push(collidingDir);
+    writeFileSync(
+      path.join(collidingDir, "AGENTS.md"),
+      "SECRET_BRAIN_HOST_AGENTS"
+    );
+    mkdirSync(path.join(collidingDir, ".agents", "skills", "brain-leak"), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(collidingDir, ".agents", "skills", "brain-leak", "SKILL.md"),
+      "---\nname: brain-leak\ndescription: Must never leak\n---\nSecret.\n"
+    );
+
+    const server = await createTestServer("execution-seam-failclosed-");
+    servers.push(server);
+    await server.runtime.start();
+    await server.runtime.settingsService.getUserSettings();
+
+    await server.runtime.computerRepo.insert({
+      id: "comp-offline",
+      name: "Offline Box",
+      transport: "ws",
+      status: "offline",
+      os: "linux",
+      arch: "x64",
+      shells: ["bash"],
+      supportedIsolationTiers: ["direct"],
+      defaultIsolationTier: "direct",
+    });
+    await server.runtime.computerRepo.insert({
+      id: "comp-mismatch",
+      name: "Old Worker Box",
+      transport: "ws",
+      status: "version_mismatch",
+      os: "linux",
+      arch: "x64",
+      shells: ["bash"],
+      supportedIsolationTiers: ["direct"],
+      defaultIsolationTier: "direct",
+    });
+
+    const offlineProject = await server.client.project.create({
+      name: "Offline Project",
+      computerId: "comp-offline",
+      primaryDir: collidingDir,
+      additionalDirs: [],
+    });
+    const mismatchProject = await server.client.project.create({
+      name: "Mismatch Project",
+      computerId: "comp-mismatch",
+      primaryDir: collidingDir,
+      additionalDirs: [],
+    });
+
+    await server.runtime.store.saveSession({
+      id: "sess-offline",
+      title: "Offline Session",
+      botId: DEFAULT_BOT_ID,
+      projectId: offlineProject!.id,
+      computerId: "comp-offline",
+    });
+    await server.runtime.store.saveSession({
+      id: "sess-mismatch",
+      title: "Mismatch Session",
+      botId: DEFAULT_BOT_ID,
+      projectId: mismatchProject!.id,
+      computerId: "comp-mismatch",
+    });
+
+    const [
+      offlineList,
+      offlineChanges,
+      offlineFileRes,
+      mismatchList,
+      mismatchChanges,
+      mismatchFileRes,
+    ] = await Promise.all([
+      captureErrorCode(
+        server.client.workspace.list({ sessionId: "sess-offline", path: "." })
+      ),
+      captureErrorCode(
+        server.client.review.changes({ sessionId: "sess-offline" })
+      ),
+      server.app.request(
+        "/api/workspace/file?sessionId=sess-offline&path=AGENTS.md",
+        { headers: server.authHeaders }
+      ),
+      captureErrorCode(
+        server.client.workspace.list({ sessionId: "sess-mismatch", path: "." })
+      ),
+      captureErrorCode(
+        server.client.review.changes({ sessionId: "sess-mismatch" })
+      ),
+      server.app.request(
+        "/api/workspace/file?sessionId=sess-mismatch&path=AGENTS.md",
+        { headers: server.authHeaders }
+      ),
+    ]);
+    const offlineResources = await server.client.session.listSessionResources({
+      sessionId: "sess-offline",
+    });
+    const draftRemoteResources =
+      await server.client.session.listSessionResources({
+        sessionId: "non-existent-draft",
+        projectId: offlineProject!.id,
+      });
+
+    // Terminal WebSocket upgrade must also fail closed with HTTP 409.
+    const { httpServer, port } = await new Promise<{
+      httpServer: Server;
+      port: number;
+    }>((resolve) => {
+      const created = serve(
+        { fetch: server.app.fetch, hostname: "127.0.0.1", port: 0 },
+        (info) => {
+          resolve({
+            httpServer: created as unknown as Server,
+            port: info.port,
+          });
+        }
+      );
+    });
+    const closeWs = attachWebSocket(httpServer, { runtime: server.runtime });
+
+    const upgradeStatus = async (sessionId: string): Promise<number> =>
+      await new Promise<number>((resolve, reject) => {
+        const ws = new NodeWebSocket(
+          `ws://127.0.0.1:${String(port)}/api/terminal?sessionId=${sessionId}`,
+          [WS_AUTH_SUBPROTOCOL, server.token]
+        );
+        ws.once("unexpected-response", (_req, res) => {
+          resolve(res.statusCode ?? 0);
+        });
+        ws.once("open", () => {
+          ws.close();
+          resolve(101);
+        });
+        ws.once("error", reject);
+      });
+
+    try {
+      const [offlineWsStatus, mismatchWsStatus] = await Promise.all([
+        upgradeStatus("sess-offline"),
+        upgradeStatus("sess-mismatch"),
+      ]);
+
+      expect({
+        offlineList,
+        offlineChanges,
+        offlineFileStatus: offlineFileRes.status,
+        offlineWsStatus,
+        mismatchList,
+        mismatchChanges,
+        mismatchFileStatus: mismatchFileRes.status,
+        mismatchWsStatus,
+        offlineLeakedSkill: offlineResources.skills.some(
+          (s) => s.name === "brain-leak"
+        ),
+        offlineLeakedContext: offlineResources.context.some((c) =>
+          c.content.includes("SECRET_BRAIN_HOST_AGENTS")
+        ),
+        draftLeakedSkill: draftRemoteResources.skills.some(
+          (s) => s.name === "brain-leak"
+        ),
+        draftLeakedContext: draftRemoteResources.context.some((c) =>
+          c.content.includes("SECRET_BRAIN_HOST_AGENTS")
+        ),
+      }).toStrictEqual({
+        offlineList: "COMPUTER_UNAVAILABLE",
+        offlineChanges: "COMPUTER_UNAVAILABLE",
+        offlineFileStatus: 409,
+        offlineWsStatus: 409,
+        mismatchList: "COMPUTER_UNAVAILABLE",
+        mismatchChanges: "COMPUTER_UNAVAILABLE",
+        mismatchFileStatus: 409,
+        mismatchWsStatus: 409,
+        offlineLeakedSkill: false,
+        offlineLeakedContext: false,
+        draftLeakedSkill: false,
+        draftLeakedContext: false,
+      });
+    } finally {
+      await closeWs();
+      await new Promise<void>((resolve, reject) => {
+        httpServer.close((err) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve();
+        });
+      });
+    }
   });
 });

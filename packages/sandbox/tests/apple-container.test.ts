@@ -555,6 +555,63 @@ describe("apple container sandbox", () => {
     });
     expect(stubSeen[0]?.timeoutMs).toBeGreaterThan(2000);
   });
+
+  test("should deny out-of-mount openPty and readByteStream while allowing in-mount openPty", async () => {
+    const input = await createInput();
+    const outside = await createTempDir();
+    await writeFile(join(outside, "secret.txt"), "secret", "utf-8");
+
+    const spawnedCwds: (string | undefined)[] = [];
+    const adapter = createAppleContainerSandboxAdapter({
+      runtime: createHostRuntime(),
+      spawnPty: (ptyOpts) => {
+        spawnedCwds.push(ptyOpts.cwd);
+        return {
+          pid: 4321,
+          write() {},
+          resize() {},
+          pause() {},
+          resume() {},
+          kill() {},
+          onData: () => ({ dispose() {} }),
+          onExit: () => ({ dispose() {} }),
+        };
+      },
+    });
+    const handle = await adapter.acquire(input);
+    const { sandbox } = handle;
+
+    await expect(
+      sandbox.openPty?.({ cwd: outside, cols: 80, rows: 24 })
+    ).rejects.toBeInstanceOf(SandboxPathDeniedError);
+
+    const readOutsideStream = async (): Promise<number> => {
+      let bytes = 0;
+      const stream = sandbox.readByteStream?.(join(outside, "secret.txt"));
+      if (stream !== undefined) {
+        for await (const chunk of stream) {
+          bytes += chunk.byteLength;
+        }
+      }
+      return bytes;
+    };
+    await expect(readOutsideStream()).rejects.toBeInstanceOf(
+      SandboxPathDeniedError
+    );
+
+    const allowedPty = await sandbox.openPty?.({
+      cwd: firstProject(input),
+      cols: 80,
+      rows: 24,
+    });
+    expect({
+      pid: allowedPty?.pid,
+      spawnedCount: spawnedCwds.length,
+    }).toStrictEqual({
+      pid: 4321,
+      spawnedCount: 1,
+    });
+  });
 });
 
 describe(buildExecArgv, () => {

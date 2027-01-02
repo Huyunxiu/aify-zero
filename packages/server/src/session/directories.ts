@@ -110,6 +110,8 @@ export interface SessionSkillOptions {
   readonly disabledGlobalSkills?: readonly string[];
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly homeDir?: string;
+  /** Override whether to scan Project skill directories (defaults to `dirs.hasProject`). */
+  readonly scanProject?: boolean;
 }
 
 /**
@@ -122,7 +124,7 @@ function botSkillScope(
 ) {
   return {
     botSkillsDir: dirs.botSkillsDir,
-    scanProject: dirs.hasProject,
+    scanProject: options.scanProject ?? dirs.hasProject,
     globalMode: dirs.bot.skills.globalMode,
     globalNames: dirs.bot.skills.globalNames,
     ...(options.disabledGlobalSkills === undefined
@@ -168,11 +170,12 @@ export async function loadSessionSkillManager(
 
 /** Create the filesystem context source matching a Bot session's inheritance rules. */
 export function createBotContextSource(
-  dirs: SessionDirectoryResolution
+  dirs: SessionDirectoryResolution,
+  options: { readonly scanProject?: boolean } = {}
 ): FileSystemContextSource {
   return new FileSystemContextSource({
     globalDirs: dirs.bot.includeGlobalContext ? undefined : [],
     botHomeDir: dirs.botHomeDir,
-    scanProject: dirs.hasProject,
+    scanProject: options.scanProject ?? dirs.hasProject,
   });
 }

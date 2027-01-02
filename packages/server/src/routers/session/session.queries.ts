@@ -1,6 +1,11 @@
 import { type } from "@orpc/server";
 import { loadContextFiles } from "@workspace/agent";
-import { allowRuleSchema, DEFAULT_BOT_ID } from "@workspace/agent-client";
+import {
+  allowRuleSchema,
+  DEFAULT_BOT_ID,
+  LOCAL_COMPUTER_ID,
+} from "@workspace/agent-client";
+import type { Sandbox } from "@workspace/sandbox";
 import z from "zod";
 
 import { ErrorMap } from "../../errors";
@@ -184,12 +189,27 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
         }),
       ]);
 
-      const workspace = session
-        ? await runtime
-            .resolveSessionWorkspace(input.sessionId)
-            .catch(() => undefined)
-        : undefined;
-      const sandbox = workspace?.sandbox;
+      let sandbox: Sandbox | undefined;
+      let scanProject = dirs.hasProject;
+
+      if (session !== null) {
+        try {
+          const workspace = await runtime.resolveSessionWorkspace(
+            input.sessionId
+          );
+          ({ sandbox } = workspace);
+        } catch {
+          // Never fall back to Brain host disk when the session's Computer
+          // is unavailable; return Brain-owned skills and context only.
+          scanProject = false;
+        }
+      } else if (dirs.hasProject && projectId !== undefined) {
+        const project = await runtime.projectRepo.findById(projectId);
+        if (project !== null && project.computerId !== LOCAL_COMPUTER_ID) {
+          // Pre-session drafts for Remote Computers cannot probe Brain disk.
+          scanProject = false;
+        }
+      }
 
       const skillManager = await loadSessionSkillManager(dirs, {
         disabledGlobalSkills: settings.disabledGlobalSkills,
@@ -197,13 +217,17 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
           ? {}
           : { homeDir: runtime.skillHomeDir }),
         extraSources: [resolvedPlugins.skillSource],
+        scanProject,
         ...(sandbox === undefined ? {} : { sandbox }),
       });
 
-      const context = await loadContextFiles([createBotContextSource(dirs)], {
-        projectDir: dirs.primaryDir,
-        ...(sandbox === undefined ? {} : { sandbox }),
-      });
+      const context = await loadContextFiles(
+        [createBotContextSource(dirs, { scanProject })],
+        {
+          projectDir: dirs.primaryDir,
+          ...(sandbox === undefined ? {} : { sandbox }),
+        }
+      );
 
       return { skills: skillManager.listUserAvailableSkills(), context };
     });

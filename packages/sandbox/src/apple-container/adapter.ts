@@ -297,7 +297,17 @@ class AppleContainerSandbox implements Sandbox {
     };
     if (this.#host.openPty !== undefined) {
       const hostOpenPty = this.#host.openPty.bind(this.#host);
-      this.openPty = (ptyOptions: SandboxPtyOptions) => hostOpenPty(ptyOptions);
+      // Operator interactive terminals run on the Computer host rather than
+      // inside the Linux container, while enforcing mounted-root cwd containment.
+      this.openPty = async (ptyOptions: SandboxPtyOptions) => {
+        const absolute = await this.#assertInside(
+          "openPty",
+          ptyOptions.cwd ?? this.#cwd,
+          true,
+          "read"
+        );
+        return await hostOpenPty({ ...ptyOptions, cwd: absolute });
+      };
     }
   }
 

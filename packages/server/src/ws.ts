@@ -343,7 +343,9 @@ export const attachWebSocket = (
       if (error instanceof ApiError) {
         rejectUpgrade(
           socket,
-          error.status === 404 || error.status === 409 ? error.status : 500
+          error.status === 400 || error.status === 404 || error.status === 409
+            ? error.status
+            : 500
         );
       } else {
         logger.error("[ws] terminal workspace resolution failed", error);

@@ -97,6 +97,12 @@ async function runGit(
     if (result.exitCode === 0 && !result.aborted && !result.timedOut) {
       return { kind: "ok", stdout: Buffer.concat(chunks) };
     }
+    if (result.exitCode === 127) {
+      return {
+        kind: "missing",
+        error: new Error("git executable not found (exit code 127)"),
+      };
+    }
     return {
       kind: "failed",
       error: new Error(

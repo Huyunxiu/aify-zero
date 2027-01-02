@@ -64,7 +64,12 @@ export {
 } from "./host/ripgrep";
 export type { ResolveRipgrepOptions } from "./host/ripgrep";
 export { defaultShellProgram, detectLocalShells } from "./host/shell-program";
-export { normalizeOsAbsoluteDir, validateLocalDir } from "./host/validate-dir";
+export {
+  isWindowsAbsolutePath,
+  normalizeOsAbsoluteDir,
+  pathApiFor,
+  validateLocalDir,
+} from "./host/validate-dir";
 export {
   ISOLATED_ADAPTER,
   createIsolatedSandboxAdapter,

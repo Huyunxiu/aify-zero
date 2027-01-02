@@ -5,8 +5,8 @@
  * text sides without direct host `node:fs` or `node:child_process` calls.
  */
 import { ApiError } from "../../errors";
-import { DEFAULT_LIMITS } from "../workspace/workspace.files";
-import { basenameOf, resolveRegularFile } from "../workspace/workspace.paths";
+import { DEFAULT_LIMITS, readFileBytes } from "../workspace/workspace.files";
+import { basenameOf } from "../workspace/workspace.paths";
 import type { WorkspaceRoots } from "../workspace/workspace.paths";
 import {
   locateRepository,
@@ -50,7 +50,8 @@ export type ReviewFileResult =
   | { readonly kind: "unsupported"; readonly reason: ReviewUnsupportedReason };
 
 function checkedPathOf(input: string): string {
-  const absolute = input.startsWith("/") || /^[a-z]:/iu.test(input);
+  const absolute =
+    input.startsWith("/") || input.includes("\\") || /^[a-z]:/iu.test(input);
   const segments = input.split("/");
   const escaped = segments.some(
     (segment) => segment === "" || segment === "." || segment === ".."
@@ -171,25 +172,19 @@ async function readNewBytes(
   path: string
 ): Promise<SideRead> {
   try {
-    const target = await resolveRegularFile(workspace, path);
-
-    if (
-      target.fileInfo.size !== undefined &&
-      target.fileInfo.size > DEFAULT_LIMITS.maxBytes
-    ) {
-      return { kind: "too-large" };
-    }
-
-    const bytes = Buffer.from(
-      await workspace.sandbox.readFileBuffer(target.realPath)
-    );
-    if (bytes.byteLength > DEFAULT_LIMITS.maxBytes) {
-      return { kind: "too-large" };
-    }
-    return { kind: "bytes", bytes };
+    const file = await readFileBytes(workspace, path, {
+      limits: {
+        ...DEFAULT_LIMITS,
+        maxFileBytes: DEFAULT_LIMITS.maxBytes,
+      },
+    });
+    return { kind: "bytes", bytes: Buffer.from(file.data) };
   } catch (error: unknown) {
     if (error instanceof ApiError && error.code === "WORKSPACE_NOT_FOUND") {
       return { kind: "missing" };
+    }
+    if (error instanceof ApiError && error.code === "WORKSPACE_TOO_LARGE") {
+      return { kind: "too-large" };
     }
     throw error;
   }

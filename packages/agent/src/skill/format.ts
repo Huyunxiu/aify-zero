@@ -1,16 +1,10 @@
 import { readdir } from "node:fs/promises";
-import path from "node:path";
 
+import { pathApiFor } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelMessage } from "ai";
 
 import { getStringField, parseSkillSource } from "./front-matter";
-
-const WINDOWS_ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
-
-function pathApiFor(targetPath: string) {
-  return WINDOWS_ABSOLUTE_PATH.test(targetPath) ? path.win32 : path.posix;
-}
 
 /**
  * The most entries a rendered skill lists beside its own file.
@@ -170,7 +164,7 @@ export function skillFileFrom(
   return {
     name:
       getStringField(parsed.parsed.data.name) ??
-      path.basename(skillDirectory(location)),
+      pathApiFor(location).basename(skillDirectory(location)),
     location,
     body: parsed.parsed.content.trim(),
   };

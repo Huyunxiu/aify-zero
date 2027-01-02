@@ -3,7 +3,12 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-/** Environment variable overriding the resolved ripgrep binary path. */
+/**
+ * Environment variable overriding the resolved ripgrep binary path.
+ *
+ * Aligns with `RIPGREP_PATH_ENV` in `@workspace/shared/constants` (duplicated
+ * here because `@workspace/sandbox` is a zero-dependency leaf package).
+ */
 export const RIPGREP_PATH_ENV = "AIFY_RIPGREP_PATH";
 
 const RG_BINARY = process.platform === "win32" ? "rg.exe" : "rg";

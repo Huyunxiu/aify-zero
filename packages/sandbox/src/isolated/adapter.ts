@@ -219,6 +219,7 @@ class IsolatedSandbox implements Sandbox {
     };
     if (host.openPty !== undefined) {
       const hostOpenPty = host.openPty.bind(host);
+      // Operator interactive terminals run on the Computer host shell rather than under OS isolation.
       this.openPty = (ptyOptions: SandboxPtyOptions) => hostOpenPty(ptyOptions);
     }
   }

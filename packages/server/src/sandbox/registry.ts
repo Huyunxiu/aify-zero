@@ -188,6 +188,7 @@ interface CachedSandboxLifecycle {
 
 interface CachedSandbox {
   readonly configKey: string;
+  readonly coreConfigKey: string;
   readonly handle: Promise<SandboxHandle>;
   readonly lifecycle: CachedSandboxLifecycle;
 }
@@ -212,10 +213,14 @@ export interface SandboxRegistry {
   acquire(input: AcquireSessionSandboxInput): Promise<Sandbox>;
   /**
    * Return the currently cached live Sandbox for `sessionId` if present, without
-   * rebuilding or invalidating it. Used by read-only UI views and terminals so
-   * inspecting a running session never tears down its active sandbox.
+   * rebuilding or invalidating it. When `expected` is provided, returns `undefined`
+   * if the cached entry's core target (Computer, Isolation Tier, image, project/session
+   * dirs, homeDir, or env) has diverged so the caller re-acquires cleanly.
    */
-  getActive(sessionId: string): Promise<Sandbox | undefined>;
+  getActive(
+    sessionId: string,
+    expected?: AcquireSessionSandboxInput
+  ): Promise<Sandbox | undefined>;
   release(sessionId: string): Promise<void>;
   clear(): Promise<void>;
 }
@@ -239,6 +244,29 @@ export interface SandboxRegistryOptions {
   ) => SandboxAdapter | undefined;
 }
 
+function buildCoreConfigKey(input: {
+  computerId: string;
+  isolationTier: IsolationTier;
+  image?: string;
+  projectDirs: readonly string[];
+  sessionDir: string;
+  env?: Readonly<Record<string, string>>;
+  homeDir?: string;
+}): string {
+  const sortedEnv = input.env
+    ? Object.entries(input.env).toSorted(([a], [b]) => a.localeCompare(b))
+    : [];
+  return JSON.stringify({
+    computerId: input.computerId,
+    isolationTier: input.isolationTier,
+    image: input.isolationTier === "container" ? input.image : undefined,
+    projectDirs: input.projectDirs,
+    sessionDir: input.sessionDir,
+    env: sortedEnv,
+    homeDir: input.homeDir,
+  });
+}
+
 function buildConfigKey(input: {
   computerId: string;
   isolationTier: IsolationTier;
@@ -250,22 +278,13 @@ function buildConfigKey(input: {
   env?: Readonly<Record<string, string>>;
   homeDir?: string;
 }): string {
-  const sortedEnv = input.env
-    ? Object.entries(input.env).toSorted(([a], [b]) => a.localeCompare(b))
-    : [];
   const sortedWritableDirs = input.writableDirs
     ? [...new Set(input.writableDirs)].toSorted((a, b) => a.localeCompare(b))
     : [];
   return JSON.stringify({
-    computerId: input.computerId,
-    isolationTier: input.isolationTier,
-    image: input.isolationTier === "container" ? input.image : undefined,
-    projectDirs: input.projectDirs,
-    sessionDir: input.sessionDir,
+    core: buildCoreConfigKey(input),
     readOnlyDirs: input.readOnlyDirs ?? [],
     writableDirs: sortedWritableDirs,
-    env: sortedEnv,
-    homeDir: input.homeDir,
   });
 }
 
@@ -349,13 +368,58 @@ export function createSandboxRegistry(
   };
 
   return {
-    async getActive(sessionId: string): Promise<Sandbox | undefined> {
+    async getActive(
+      sessionId: string,
+      expected?: AcquireSessionSandboxInput
+    ): Promise<Sandbox | undefined> {
       const entry = sandboxes.get(sessionId);
       if (entry === undefined) {
         return undefined;
       }
+      if (expected !== undefined) {
+        const expectedComputerId = expected.computerId ?? LOCAL_COMPUTER_ID;
+        let expectedTier: IsolationTier;
+        try {
+          expectedTier = resolveRequestedIsolationTier(
+            expected.sandbox,
+            readEnv(),
+            expected.computerDefaultIsolationTier
+          );
+        } catch {
+          return undefined;
+        }
+        if (
+          expected.supportedIsolationTiers !== undefined &&
+          !expected.supportedIsolationTiers.includes(expectedTier)
+        ) {
+          return undefined;
+        }
+        const expectedImage =
+          expectedTier === "container"
+            ? resolveContainerImage(expected.sandbox)
+            : undefined;
+        const expectedCoreKey = buildCoreConfigKey({
+          computerId: expectedComputerId,
+          isolationTier: expectedTier,
+          image: expectedImage,
+          projectDirs: expected.projectDirs,
+          sessionDir: expected.sessionDir,
+          env: expected.env,
+          homeDir: expected.homeDir,
+        });
+        if (entry.coreConfigKey !== expectedCoreKey) {
+          return undefined;
+        }
+      }
       try {
         const handle = await entry.handle;
+        if (
+          entry.lifecycle.released ||
+          entry.lifecycle.cleared ||
+          sandboxes.get(sessionId) !== entry
+        ) {
+          return undefined;
+        }
         return handle.sandbox;
       } catch {
         return undefined;
@@ -435,6 +499,16 @@ export function createSandboxRegistry(
           ? resolveContainerImage(input.sandbox)
           : undefined;
 
+      const coreConfigKey = buildCoreConfigKey({
+        computerId,
+        isolationTier,
+        image,
+        projectDirs: input.projectDirs,
+        sessionDir: input.sessionDir,
+        env: input.env,
+        homeDir: input.homeDir,
+      });
+
       const configKey = buildConfigKey({
         computerId,
         isolationTier,
@@ -470,6 +544,7 @@ export function createSandboxRegistry(
 
       const cached: CachedSandbox = {
         configKey,
+        coreConfigKey,
         lifecycle,
         handle: (async (): Promise<SandboxHandle> => {
           if (invalidatedExisting !== undefined) {

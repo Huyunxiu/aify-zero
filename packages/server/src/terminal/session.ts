@@ -46,6 +46,12 @@ const OUTPUT_LOW_WATER = 256 * 1024;
 /** 检查积压的间隔；16 ms 约等于一帧。 */
 const OUTPUT_RESUME_INTERVAL_MS = 16;
 
+/** Maximum queued client frames before an async PTY finishes opening. */
+const MAX_PENDING_FRAMES = 256;
+
+/** Maximum queued client bytes before an async PTY finishes opening. */
+const MAX_PENDING_BYTES = 1024 * 1024;
+
 /**
  * 接管一条已经升级的连接，并在给定的工作目录里启动 shell。
  *
@@ -62,6 +68,7 @@ export function acceptTerminal(
   let resumeTimer: NodeJS.Timeout | null = null;
   const subscriptions: TerminalSubscription[] = [];
   const pendingFrames: ReturnType<typeof decodeTerminalFrame>[] = [];
+  let pendingBytes = 0;
 
   const clearResumeTimer = (): void => {
     if (resumeTimer !== null) {
@@ -77,6 +84,7 @@ export function acceptTerminal(
 
     disposed = true;
     pendingFrames.length = 0;
+    pendingBytes = 0;
     clearResumeTimer();
 
     for (const subscription of subscriptions.splice(0)) {
@@ -211,6 +219,7 @@ export function acceptTerminal(
 
     sendControl({ cwd: options.cwd, pid: processPty.pid, type: "ready" });
 
+    pendingBytes = 0;
     for (const queued of pendingFrames.splice(0)) {
       if (disposed) {
         break;
@@ -253,7 +262,17 @@ export function acceptTerminal(
     }
 
     if (pty === null) {
+      const frameBytes = frame.kind === "input" ? frame.data.byteLength : 0;
+      if (
+        pendingFrames.length >= MAX_PENDING_FRAMES ||
+        pendingBytes + frameBytes > MAX_PENDING_BYTES
+      ) {
+        dispose();
+        transport.close(1008, "terminal input buffer overflow");
+        return;
+      }
       pendingFrames.push(frame);
+      pendingBytes += frameBytes;
       return;
     }
 
@@ -267,7 +286,7 @@ export function acceptTerminal(
       rows: options.rows,
     });
     if (opened instanceof Promise) {
-      void opened.then(attachPty, failSpawn);
+      void opened.then(attachPty).catch(failSpawn);
     } else {
       attachPty(opened);
     }

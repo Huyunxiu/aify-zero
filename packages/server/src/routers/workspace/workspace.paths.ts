@@ -8,20 +8,10 @@
  */
 import { posix, win32 } from "node:path";
 
-import { SandboxPathDeniedError } from "@workspace/sandbox";
+import { pathApiFor, SandboxPathDeniedError } from "@workspace/sandbox";
 import type { FileStat, Sandbox } from "@workspace/sandbox";
 
 import { ApiError } from "../../errors";
-
-const WINDOWS_ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
-
-function isWindowsPath(value: string): boolean {
-  return WINDOWS_ABSOLUTE_PATH.test(value);
-}
-
-function pathApiFor(root: string) {
-  return isWindowsPath(root) ? win32 : posix;
-}
 
 /** Return the trailing directory/file name of a POSIX or Windows path. */
 export function basenameOf(value: string): string {

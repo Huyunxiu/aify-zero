@@ -7,6 +7,7 @@ import {
   attachmentOwner,
 } from "@workspace/agent-client";
 import type { AttachmentRef, AttachmentRegion } from "@workspace/agent-client";
+import { pathApiFor } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import { tool } from "ai";
 import { z } from "zod";
@@ -502,7 +503,7 @@ async function readSkillFile(
   sandbox: Sandbox,
   filepath: string
 ): Promise<ReadFileToolOutput | undefined> {
-  if (basename(filepath) !== SKILL_FILE_NAME) {
+  if (pathApiFor(filepath).basename(filepath) !== SKILL_FILE_NAME) {
     return undefined;
   }
 
@@ -528,7 +529,10 @@ async function readSkillFile(
   const totalLines = source.split("\n").length;
 
   return {
-    output: renderSkillContent(skill, await listSkillResources(filepath)),
+    output: renderSkillContent(
+      skill,
+      await listSkillResources(filepath, sandbox)
+    ),
     code: "ok",
     metadata: {
       type: "file",

@@ -6,12 +6,18 @@ import type { ValidateDirResult } from "../types";
 const WINDOWS_DRIVE_ABSOLUTE = /^[A-Za-z]:[\\/]/u;
 const WINDOWS_UNC_ABSOLUTE = /^\\\\[^\\/]+[\\/][^\\/]+/u;
 
-function isWindowsAbsolute(value: string): boolean {
+/** Return true when `value` uses Windows drive-letter or UNC absolute syntax. */
+export function isWindowsAbsolutePath(value: string): boolean {
   return WINDOWS_DRIVE_ABSOLUTE.test(value) || WINDOWS_UNC_ABSOLUTE.test(value);
 }
 
+/** Choose the `node:path` flavor matching `targetPath` syntax (Windows vs POSIX). */
+export function pathApiFor(targetPath: string): typeof posix {
+  return isWindowsAbsolutePath(targetPath) ? win32 : posix;
+}
+
 function isPosixAbsolute(value: string): boolean {
-  return posix.isAbsolute(value) && !isWindowsAbsolute(value);
+  return posix.isAbsolute(value) && !isWindowsAbsolutePath(value);
 }
 
 /** Normalize an absolute directory string using the target OS path semantics. */
@@ -25,7 +31,7 @@ export function normalizeOsAbsoluteDir(
   }
 
   if (targetOs === "win32") {
-    if (!isWindowsAbsolute(trimmed)) {
+    if (!isWindowsAbsolutePath(trimmed)) {
       return null;
     }
     const normalized = win32.normalize(trimmed.replaceAll("/", "\\"));

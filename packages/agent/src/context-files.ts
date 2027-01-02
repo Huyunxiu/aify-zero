@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, posix, resolve, sep, win32 } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
+import { pathApiFor } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import { logger } from "@workspace/shared/logger";
 
@@ -261,12 +262,6 @@ export function loadProjectContextFiles(
   return contextFiles;
 }
 
-const WINDOWS_ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
-
-function pathApiFor(targetPath: string) {
-  return WINDOWS_ABSOLUTE_PATH.test(targetPath) ? win32 : posix;
-}
-
 async function canonicalizeSandboxPath(
   sandbox: Sandbox,
   targetPath: string
@@ -284,7 +279,7 @@ async function canonicalizeSandboxPath(
 async function loadContextFileFromDirViaSandbox(
   sandbox: Sandbox,
   dir: string,
-  api: typeof posix
+  api: ReturnType<typeof pathApiFor>
 ): Promise<ContextFile | null> {
   for (const filename of CONTEXT_FILE_NAMES) {
     const filePath = api.join(dir, filename);
@@ -307,7 +302,7 @@ async function loadContextFileFromDirViaSandbox(
 async function findGitPathsViaSandbox(
   sandbox: Sandbox,
   cwd: string,
-  api: typeof posix
+  api: ReturnType<typeof pathApiFor>
 ): Promise<GitPaths | null> {
   let dir = cwd;
 
@@ -352,7 +347,7 @@ async function findGitPathsViaSandbox(
 async function findShadowedContextFileViaSandbox(
   sandbox: Sandbox,
   cwd: string,
-  api: typeof posix
+  api: ReturnType<typeof pathApiFor>
 ): Promise<string | undefined> {
   const gitPaths = await findGitPathsViaSandbox(sandbox, cwd, api);
   if (!gitPaths) {
@@ -421,8 +416,8 @@ export async function loadProjectContextFilesViaSandbox(
   }
 
   const { sandbox } = options;
-  const api = pathApiFor(options.cwd);
-  const resolvedCwd = api.normalize(options.cwd);
+  const resolvedCwd = sandbox.resolvePath(options.cwd);
+  const api = pathApiFor(resolvedCwd);
   const ancestorContextFiles: ContextFile[] = [];
   const shadowedContextFile = await findShadowedContextFileViaSandbox(
     sandbox,

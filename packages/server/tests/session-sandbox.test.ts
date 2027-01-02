@@ -547,6 +547,83 @@ describe(createSandboxRegistry, () => {
     }
   });
 
+  test("should return undefined from getActive when release or clear races an in-flight acquire, or when core config diverges", async () => {
+    const resolvers: (() => void)[] = [];
+    const registry = createRegistry({
+      adapterFactories: {
+        container: () => ({
+          name: "slow-active-container",
+          acquire(acquireInput) {
+            return new Promise((resolve) => {
+              resolvers.push(() => {
+                resolve({
+                  physicalId: `phys-${acquireInput.id}`,
+                  sandbox: createFakeSandbox({
+                    cwd: acquireInput.projectDirs[0],
+                  }),
+                });
+              });
+            });
+          },
+        }),
+      },
+    });
+
+    // 1) release() while getActive() awaits an in-flight acquire returns undefined.
+    const baseInput = {
+      ...input("sess-race-active"),
+      computerId: "local",
+      supportedIsolationTiers: ["direct", "os", "container"] as const,
+      sandbox: sandboxConfig("container"),
+    };
+    const pAcquire = registry.acquire(baseInput);
+    const pActiveRelease = registry.getActive("sess-race-active", baseInput);
+    const pRelease = registry.release("sess-race-active");
+    resolvers.shift()?.();
+    const [, activeAfterRelease] = await Promise.all([
+      pAcquire,
+      pActiveRelease,
+      pRelease,
+    ]);
+
+    // 2) clear() while getActive() awaits an in-flight acquire returns undefined.
+    const pAcquire2 = registry.acquire(baseInput);
+    const pActiveClear = registry.getActive("sess-race-active", baseInput);
+    const pClear = registry.clear();
+    resolvers.shift()?.();
+    const [, activeAfterClear] = await Promise.all([
+      pAcquire2,
+      pActiveClear,
+      pClear,
+    ]);
+
+    // 3) Matching core config reuses active sandbox (ignoring plugin writableDirs);
+    //    changing projectDirs returns undefined so caller re-acquires.
+    const pAcquire3 = registry.acquire({
+      ...baseInput,
+      writableDirs: ["/tmp/plugin-data"],
+    });
+    resolvers.shift()?.();
+    const live = await pAcquire3;
+    const sameCore = await registry.getActive("sess-race-active", baseInput);
+    const movedProject = await registry.getActive("sess-race-active", {
+      ...baseInput,
+      projectDirs: ["/tmp/moved-project"],
+    });
+
+    expect({
+      activeAfterRelease,
+      activeAfterClear,
+      reusedSameCore: sameCore === live,
+      movedProject,
+    }).toStrictEqual({
+      activeAfterRelease: undefined,
+      activeAfterClear: undefined,
+      reusedSameCore: true,
+      movedProject: undefined,
+    });
+  });
+
   test("should fail closed when acquiring a remote Computer without an active Worker transport", async () => {
     const sandboxes = createRegistry();
 

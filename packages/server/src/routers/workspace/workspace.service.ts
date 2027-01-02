@@ -8,7 +8,10 @@
 import type { DataPaths } from "../../config";
 import { ApiError } from "../../errors";
 import type { NormalizedComputer } from "../../routers/computer/computer.service";
-import type { SandboxRegistry } from "../../sandbox/registry";
+import type {
+  AcquireSessionSandboxInput,
+  SandboxRegistry,
+} from "../../sandbox/registry";
 import type { SessionDirectoryResolver } from "../../session/directories";
 import type { SQLiteStore } from "../../storage/sqlite-store";
 import type { WorkspaceRoots } from "./workspace.paths";
@@ -41,22 +44,25 @@ export function createWorkspaceService(deps: {
     ]);
 
     const sessionDir = deps.paths.getSessionDir(sessionId);
-    const activeSandbox = await deps.sandboxes.getActive(sessionId);
+    const acquireInput: AcquireSessionSandboxInput = {
+      sessionId,
+      computerId: computer.id,
+      supportedIsolationTiers: computer.supportedIsolationTiers,
+      computerDefaultIsolationTier: computer.defaultIsolationTier,
+      projectDirs: resolved.projectDirs,
+      sessionDir,
+      sandbox: resolved.bot.sandbox,
+      env: { ...computer.env, ...resolved.bot.env },
+      ...(resolved.botIsolatedHomeDir === undefined
+        ? {}
+        : { homeDir: resolved.botIsolatedHomeDir }),
+    };
+    const activeSandbox = await deps.sandboxes.getActive(
+      sessionId,
+      acquireInput
+    );
     const sandbox =
-      activeSandbox ??
-      (await deps.sandboxes.acquire({
-        sessionId,
-        computerId: computer.id,
-        supportedIsolationTiers: computer.supportedIsolationTiers,
-        computerDefaultIsolationTier: computer.defaultIsolationTier,
-        projectDirs: resolved.projectDirs,
-        sessionDir,
-        sandbox: resolved.bot.sandbox,
-        env: { ...computer.env, ...resolved.bot.env },
-        ...(resolved.botIsolatedHomeDir === undefined
-          ? {}
-          : { homeDir: resolved.botIsolatedHomeDir }),
-      }));
+      activeSandbox ?? (await deps.sandboxes.acquire(acquireInput));
 
     return {
       primaryDir: resolved.primaryDir,

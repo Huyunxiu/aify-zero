@@ -6,6 +6,7 @@ import type {
   BotGlobalSkillsMode,
   SkillDiagnostic,
 } from "@workspace/agent-client";
+import { pathApiFor } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import { glob } from "glob";
 
@@ -55,12 +56,6 @@ export type SkillScanOptions = {
   /** How many SKILL.md files this scan may read. Defaults to 2000. */
   maxSkillFiles?: number;
 };
-
-const WINDOWS_ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
-
-function pathApiFor(targetPath: string) {
-  return WINDOWS_ABSOLUTE_PATH.test(targetPath) ? path.win32 : path.posix;
-}
 
 async function scanProjectSkillRootViaSandbox(
   sandbox: Sandbox,

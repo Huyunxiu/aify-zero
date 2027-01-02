@@ -1,5 +1,4 @@
-import path from "node:path";
-
+import { pathApiFor } from "@workspace/sandbox";
 import {
   fileViewerTargetSchema,
   uiAiCompleteParamsSchema,
@@ -208,11 +207,12 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
             workspace,
             input.fileTarget.path
           );
+          const api = pathApiFor(resolvedFile.realPath);
           fileViewerTarget = {
             kind: "workspace",
             sessionId: input.fileTarget.sessionId,
-            rootPath: path.dirname(resolvedFile.realPath),
-            entryPath: path.basename(resolvedFile.realPath),
+            rootPath: api.dirname(resolvedFile.realPath),
+            entryPath: api.basename(resolvedFile.realPath),
           };
         }
       }
