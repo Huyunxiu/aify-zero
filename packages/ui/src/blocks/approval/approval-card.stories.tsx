@@ -9,8 +9,8 @@ import type { ApprovalRequestDescriptor } from "@workspace/agent-client";
 import { fn, userEvent, within } from "storybook/test";
 
 import {
-  activities,
   backgroundActivity,
+  waitingActivities,
 } from "../../../.storybook/fixtures/session";
 import { BackgroundActivityProvider } from "../background-activity/context";
 import { SubagentApprovalBar } from "../background-activity/subagent-approval-bar";
@@ -98,49 +98,13 @@ export const Denied: Story = {
   ),
 };
 
-const WAITING = {
-  ...activities(),
-  subagents: [
-    {
-      createdAt: Date.now() - 60_000,
-      description: "Find which stories a block needs",
-      name: "Stories scout",
-      runningSince: Date.now() - 50_000,
-      sessionId: "subagent-1",
-      status: "running" as const,
-      subagentType: "explore",
-      updatedAt: Date.now(),
-      pendingApprovals: [
-        {
-          approvalId: "approval-mcp-held",
-          createdAt: Date.now(),
-          inputText: JSON.stringify({ issue: "AIFYO-269" }, null, 2),
-          requestReason: "This MCP tool sits outside the Fast Path.",
-          descriptor: {
-            suggestion: {
-              rule: {
-                kind: "mcp" as const,
-                serverName: "github",
-                toolName: "mcp__github__get_issue",
-              },
-              persistentScope: "project" as const,
-            },
-          },
-          stepId: "step-1",
-          toolCallId: "call-mcp-held",
-          toolName: "mcp__github__get_issue",
-          turnId: "turn-1",
-        },
-      ],
-    },
-  ],
-};
-
 /** The bar mount with one decision: the card draws at once. */
 export const ApprovalBar: Story = {
   render: () => (
     <div className="@container mx-auto flex w-full max-w-3xl flex-col p-6">
-      <BackgroundActivityProvider value={backgroundActivity(WAITING)}>
+      <BackgroundActivityProvider
+        value={backgroundActivity(waitingActivities())}
+      >
         <SubagentApprovalBar />
       </BackgroundActivityProvider>
     </div>
@@ -150,13 +114,14 @@ export const ApprovalBar: Story = {
 /** Two decisions: one card, a pager at the right, and the Later icon. */
 export const ApprovalBarMany: Story = {
   render: () => {
-    const [first] = WAITING.subagents;
+    const waiting = waitingActivities();
+    const [first] = waiting.subagents;
     if (first === undefined) {
       return <div />;
     }
 
-    const waiting = {
-      ...WAITING,
+    const many = {
+      ...waiting,
       subagents: [
         first,
         {
@@ -173,7 +138,7 @@ export const ApprovalBarMany: Story = {
 
     return (
       <div className="@container mx-auto flex w-full max-w-3xl flex-col p-6">
-        <BackgroundActivityProvider value={backgroundActivity(waiting)}>
+        <BackgroundActivityProvider value={backgroundActivity(many)}>
           <SubagentApprovalBar />
         </BackgroundActivityProvider>
       </div>

@@ -282,6 +282,49 @@ export const activities = (): SessionBackgroundActivities => {
   };
 };
 
+/** Background work with a Subagent that waits on one Tool decision. */
+export const waitingActivities = (): SessionBackgroundActivities => {
+  const now = Date.now();
+
+  return {
+    ...activities(),
+    subagents: [
+      {
+        createdAt: now - 60_000,
+        description: "Find which stories a block needs",
+        name: "Stories scout",
+        runningSince: now - 50_000,
+        sessionId: "subagent-1",
+        status: "wait_review",
+        subagentType: "explore",
+        updatedAt: now,
+        pendingApprovals: [
+          {
+            approvalId: "approval-mcp-held",
+            createdAt: now,
+            inputText: JSON.stringify({ issue: "AIFYO-269" }, null, 2),
+            requestReason: "This MCP tool sits outside the Fast Path.",
+            descriptor: {
+              suggestion: {
+                rule: {
+                  kind: "mcp",
+                  serverName: "github",
+                  toolName: "mcp__github__get_issue",
+                },
+                persistentScope: "project",
+              },
+            },
+            stepId: "step-1",
+            toolCallId: "call-mcp-held",
+            toolName: "mcp__github__get_issue",
+            turnId: "turn-1",
+          },
+        ],
+      },
+    ],
+  };
+};
+
 /** A sample active Run Progress snapshot for Background Dock stories. */
 export const sampleRunProgress = (): RunProgressSnapshot => ({
   phase: "active",

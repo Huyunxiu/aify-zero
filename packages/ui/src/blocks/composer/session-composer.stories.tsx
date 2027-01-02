@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import type { ChatStatus } from "ai";
 import { fn, userEvent, within } from "storybook/test";
 
@@ -17,6 +18,7 @@ import {
   sampleRunProgress,
   selectedModel,
   skills,
+  waitingActivities,
 } from "../../../.storybook/fixtures/session";
 import { i18n } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -30,8 +32,12 @@ type SessionComposerStoryArgs = {
   attachments: number;
   /** Whether background work runs above the Composer. */
   hasBackgroundUnits: boolean;
+  /** Whether a Subagent waits on one Tool decision. */
+  hasSubagentApproval: boolean;
   /** Whether an active Run Progress bar is shown in the Background Dock. */
   hasRunProgress: boolean;
+  /** Whether Run Guard interrupted the last turn. */
+  hasInterruptedTurn: boolean;
   /** Whether the Bot's Model no longer resolves. */
   hasMissingModel: boolean;
   /** Whether the server holds items for the next run. */
@@ -56,6 +62,7 @@ const actions = {
   onBusyModeChange: fn(),
   onCompact: fn(),
   onConfigureModel: fn(),
+  onContinueInterrupted: fn(),
   onModelChange: fn(),
   onModelEffortChange: fn(),
   onProjectChange: fn(),
@@ -72,6 +79,7 @@ const actions = {
   | "onBusyModeChange"
   | "onCompact"
   | "onConfigureModel"
+  | "onContinueInterrupted"
   | "onModelChange"
   | "onModelEffortChange"
   | "onProjectChange"
@@ -84,9 +92,27 @@ const actions = {
   | "onStopReplyOnly"
 >;
 
+/**
+ * A turn that Run Guard interrupted.
+ *
+ * The bar reads only the last turn and the reason, so the story needs no
+ * transcript content.
+ */
+const INTERRUPTED_TURN: AgentTurn<AgentToolSet> = {
+  id: "turn-interrupted",
+  type: "assistant",
+  status: "interrupted",
+  interruptReason: "budget",
+  createdAt: 100,
+  completedAt: 200,
+  content: [],
+};
+
 const SessionComposerStory = ({
   attachments,
   hasBackgroundUnits,
+  hasSubagentApproval,
+  hasInterruptedTurn,
   hasMissingModel,
   hasPendingMessages,
   hasQuestionnaire,
@@ -99,14 +125,14 @@ const SessionComposerStory = ({
 }: SessionComposerStoryArgs) => {
   const draft = useSeededDraft({ attachments, text });
   const generating = status === "submitted" || status === "streaming";
-  const activityValue = hasBackgroundUnits
-    ? backgroundActivity(
-        undefined,
-        hasRunProgress ? sampleRunProgress() : undefined
-      )
-    : hasRunProgress
-      ? { ...idleActivity(), runProgress: sampleRunProgress() }
-      : idleActivity();
+  const runProgress = hasRunProgress ? sampleRunProgress() : undefined;
+  const activityValue = hasSubagentApproval
+    ? backgroundActivity(waitingActivities(), runProgress)
+    : hasBackgroundUnits
+      ? backgroundActivity(undefined, runProgress)
+      : runProgress === undefined
+        ? idleActivity()
+        : { ...idleActivity(), runProgress };
 
   return (
     <div className="flex min-h-screen w-full flex-col justify-end">
@@ -145,7 +171,7 @@ const SessionComposerStory = ({
               revisionKey="story-revision"
               skills={skills}
               status={status}
-              turns={[]}
+              turns={hasInterruptedTurn ? [INTERRUPTED_TURN] : []}
               unloadedTurnCount={0}
               usedTokens={usedTokens}
             />
@@ -175,6 +201,8 @@ const meta = {
   args: {
     attachments: 0,
     hasBackgroundUnits: false,
+    hasSubagentApproval: false,
+    hasInterruptedTurn: false,
     hasMissingModel: false,
     hasPendingMessages: false,
     hasQuestionnaire: false,
@@ -235,6 +263,23 @@ export const RunProgressOnly: Story = {
 /** The Bot points at a Model that settings no longer resolve. */
 export const MissingModel: Story = {
   args: { hasMissingModel: true },
+};
+
+/** Run Guard interrupted the last turn, so the bar offers Continue. */
+export const RunGuardInterrupted: Story = {
+  args: { hasInterruptedTurn: true },
+};
+
+/** Every surface above the Composer, all at once. */
+export const EverythingAboveComposer: Story = {
+  args: {
+    hasBackgroundUnits: true,
+    hasInterruptedTurn: true,
+    hasMissingModel: true,
+    hasPendingMessages: true,
+    hasRunProgress: true,
+    hasSubagentApproval: true,
+  },
 };
 
 /** A held questionnaire takes the Composer's place. */
