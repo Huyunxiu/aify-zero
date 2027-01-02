@@ -15,6 +15,12 @@
   最后在线时间、配对向导（10 分钟一次性配对码与可复制的 `install.sh`、`install.ps1` 与
   `aify worker join` 命令）、按电脑配置的环境变量编辑器、默认隔离等级选择、令牌吊销，以及带
   活跃会话保护（`COMPUTER_BUSY`）的删除操作。
+- `Settings → Computers` 的 `Network Access` 显示永久 `Brain ID`、访问模式（`Local only`、
+  `LAN`、`Public`），以及诚实的回环警告与一键 `Enable LAN Access`。开启局域网访问后锁定持久
+  固定端口、监听 `0.0.0.0`，并通过 mDNS 广播 `_aify-brain._tcp.local`。
+- `Pair Computer` 弹窗只签发一个配对码；操作者切换候选可达端点或填写自定义 `http://` /
+  `https://` 地址时，实时更新 `install.sh`、`install.ps1`、`aify worker join` 与配对二维码
+  深链。
 - 纯 Worker 分发路由（`/api/worker/pair`、`/api/worker/bundle`、`/api/worker/bundle.sha256`、
   `/api/worker/install.sh`、`/api/worker/install.ps1`）无需操作者访问令牌即可分发单文件
   Node 22 Worker 产物并校验其 SHA-256 摘要。
@@ -35,10 +41,15 @@
 
 ## 如何进入（用户视角）
 
-打开登录链接，进入 `Settings` → `Computers`。点击 `Pair Computer` 生成 10 分钟一次性配对码，
-在目标机器上运行复制的 `aify worker join`（或 `install.sh` / `install.ps1`）命令。确认远端
-电脑上线并显示系统、shell 与隔离等级，可配置默认隔离等级与环境变量，并在空闲时测试吊销令牌
-或删除电脑。
+打开登录链接，进入 `Settings` → `Computers`。确认 `Network Access` 显示永久 `Brain ID`。
+当大脑显示 `Local only` 时，点击 `Enable LAN Access`（或在 `Pair Computer` 弹窗内点击同一
+按钮）。确认徽标变为 `LAN`、警告消失，且重启后固定端口保持不变。
+
+点击 `Pair Computer` 生成 10 分钟一次性配对码，在目标机器上运行复制的 `aify worker join`
+（或 `install.sh` / `install.ps1`）命令。在「大脑接入地址」下拉列表中切换候选可达端点，或
+选择「手动填写地址…」；确认三条命令与二维码深链实时更新且不重新消耗配对码。确认远端电脑
+上线并显示系统、shell 与隔离等级，可配置默认隔离等级与环境变量，并在空闲时测试吊销令牌或
+删除电脑。
 
 新建项目：存在多台电脑时，`Computer` 位于 `Directory` 上方。在远端项目中新建会话：执行工具并
 在 `Files`、`Changes`、`Terminal` 视图核对远端工作区。停止 Worker 后确认新发消息以
@@ -53,6 +64,12 @@
 
 ```bash
 vp run e2e e2e/remote-computer-worker.e2e.ts
+```
+
+网络接入与配对端点切换使用 `slow-answer` 现场：
+
+```bash
+vp run e2e e2e/network-access-pairing.e2e.ts
 ```
 
 API 回读使用 `.e2e/verify/current.json` 中的机器令牌和 `Bearer` 鉴权：
@@ -73,9 +90,12 @@ API 回读使用 `.e2e/verify/current.json` 中的机器令牌和 `Bearer` 鉴�
 启动 Apple container 服务。
 
 自动化检查：`e2e/remote-computer-worker.e2e.ts`、
+`e2e/network-access-pairing.e2e.ts`、
 `packages/worker/tests/worker-sandbox-contract.test.ts`、
 `packages/server/tests/computer-worker-ws.test.ts`、
 `packages/server/tests/computer-domain.test.ts`、
+`packages/server/tests/brain-identity-access.test.ts`、
+`packages/server/tests/web-dist.test.ts`、
 `packages/server/tests/session-sandbox.test.ts` 与
 `packages/agent/tests/approval/computer-allow-rule.test.ts`。
 

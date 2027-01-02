@@ -490,6 +490,128 @@ describe("ComputersSettings Network Access and Pairing Dialog", () => {
     });
   });
 
+  test("keeps an explicit Local endpoint selection after LAN access is already enabled", async () => {
+    currentAccess = makeLanEnabledSnapshot();
+    mocks.getAccessMock.mockResolvedValue({ ...currentAccess });
+    mocks.createPairingCodeMock.mockResolvedValue({
+      id: "pair-1",
+      code: "aify-pair-once-123456",
+      expiresAt: Date.now() + 6e5,
+      brainId: currentAccess.brainId,
+      brainPublicKey: currentAccess.ed25519PublicKey,
+      brainOrigin: currentAccess.recommendedEndpoint?.url ?? "",
+      installShCommand:
+        "curl -fsSL 'http://127.0.0.1:18086/api/worker/install.sh?code=aify-pair-once-123456' | sh",
+      installPs1Command: "irm 'http://127.0.0.1:18086' | iex",
+      cliCommand:
+        "aify worker join 'http://127.0.0.1:18086' 'aify-pair-once-123456'",
+      deepLink:
+        "aify://pair?origin=http%3A%2F%2F127.0.0.1%3A18086&code=aify-pair-once-123456&brainId=aify_br_uiTestBrainId000001",
+      endpoints: currentAccess.endpoints,
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient = client;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    act(() => {
+      root?.render(
+        <QueryClientProvider client={client}>
+          <ComputersSettings />
+        </QueryClientProvider>
+      );
+    });
+
+    await waitForUi(() => {
+      const pairBtn = [...(container?.querySelectorAll("button") ?? [])].find(
+        (btn) => btn.textContent?.includes("Pair Computer")
+      );
+      if (pairBtn === undefined) {
+        throw new Error("Pair Computer button not rendered.");
+      }
+    });
+
+    act(() => {
+      [...container!.querySelectorAll("button")]
+        .find((btn) => btn.textContent?.includes("Pair Computer"))!
+        .click();
+    });
+
+    await waitForUi(() => {
+      const genBtn = [...document.body.querySelectorAll("button")].find((btn) =>
+        btn.textContent?.includes("Generate Pairing Code")
+      );
+      if (genBtn === undefined) {
+        throw new Error("Generate Pairing Code button not rendered.");
+      }
+    });
+
+    act(() => {
+      [...document.body.querySelectorAll("button")]
+        .find((btn) => btn.textContent?.includes("Generate Pairing Code"))!
+        .click();
+    });
+
+    await waitForUi(() => {
+      const cmdInput = document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Worker command"]'
+      );
+      if (!cmdInput?.value.includes("http://192.168.1.42:18086")) {
+        throw new Error("Initial LAN command did not render.");
+      }
+    });
+
+    const trigger = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Brain address"]'
+    );
+    if (trigger === null) {
+      throw new Error("Brain address trigger did not render.");
+    }
+    act(() => {
+      trigger.click();
+    });
+    await waitForUi(() => {
+      const option = [
+        ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find((el) => el.textContent?.includes("[Local]"));
+      if (option === undefined) {
+        throw new Error("Local endpoint option did not render.");
+      }
+      act(() => {
+        option.click();
+      });
+    });
+    await waitForUi(() => {
+      const cmdInput = document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Worker command"]'
+      );
+      if (!cmdInput?.value.includes("http://127.0.0.1:18086")) {
+        throw new Error("Local endpoint selection did not update the command.");
+      }
+    });
+
+    // Simulate the periodic network access refetch returning a fresh snapshot.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["network_access"] });
+    });
+    await settleUi();
+
+    const commandAfterRefetch = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Worker command"]'
+    )?.value;
+    expect({
+      commandAfterRefetch,
+      mintCalls: mocks.createPairingCodeMock.mock.calls.length,
+    }).toStrictEqual({
+      commandAfterRefetch:
+        "curl -fsSL 'http://127.0.0.1:18086/api/worker/install.sh?code=aify-pair-once-123456' | sh",
+      mintCalls: 1,
+    });
+  });
+
   test("handles partial and invalid custom Brain addresses without crashing and updates live once valid", async () => {
     currentAccess = makeLanEnabledSnapshot();
     const client = new QueryClient({

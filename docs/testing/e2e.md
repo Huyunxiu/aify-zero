@@ -202,6 +202,7 @@ Use these cases as a starting point for a change to one surface:
 | Bot delete (settings, sidebar, hidden Session)              | `bot-delete.e2e.ts`                                                                  |
 | Bot and Settings addresses                                  | `bots-settings.e2e.ts`, `settings-focus.e2e.ts`, `settings-keepalive.e2e.ts`         |
 | Remote Computer Worker and Computers settings               | `remote-computer-worker.e2e.ts`                                                      |
+| Network Access and Pair Computer endpoint switching         | `network-access-pairing.e2e.ts`                                                      |
 | Automation overview and list                                | `automation.e2e.ts`                                                                  |
 | Plugin detail and plugin pages                              | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
 | Main flow (project, session, message, changes)              | `journey.e2e.ts`                                                                     |

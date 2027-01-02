@@ -225,6 +225,7 @@ function PairComputerDialog({
   const [tab, setTab] = useState<PairingTab>("sh");
   const [pairing, setPairing] = useState<PairingResult | null>(null);
   const [selectedEndpoint, setSelectedEndpoint] = useState<string>("");
+  const [selectionTouched, setSelectionTouched] = useState(false);
   const [customOrigin, setCustomOrigin] = useState("");
 
   const candidateEndpoints = useMemo(
@@ -235,40 +236,46 @@ function PairComputerDialog({
   const defaultEndpointUrl = useMemo(
     () =>
       access?.recommendedEndpoint?.url ??
-      pairing?.brainOrigin ??
       candidateEndpoints.find((ep) => ep.reachable)?.url ??
+      pairing?.brainOrigin ??
       candidateEndpoints[0]?.url ??
       "",
     [access?.recommendedEndpoint?.url, candidateEndpoints, pairing?.brainOrigin]
   );
 
-  // When LAN access is enabled while the dialog is open, automatically switch
-  // from a loopback or unreachable endpoint to the newly reachable endpoint
-  // without re-minting or consuming the Pairing Code.
+  // Auto-select a recommended or fallback endpoint while the operator has not
+  // explicitly chosen one. An explicit selection (including Local loopback) stays
+  // put across LAN toggles and poll refetches; only a missing candidate falls back.
   useEffect(() => {
     if (!open || selectedEndpoint === CUSTOM_ENDPOINT_VALUE) {
-      return;
-    }
-    const recommendedUrl = access?.recommendedEndpoint?.url;
-    if (recommendedUrl === undefined) {
       return;
     }
     const current = candidateEndpoints.find(
       (ep) => ep.url === selectedEndpoint
     );
+    const recommendedUrl = access?.recommendedEndpoint?.url;
+    if (selectedEndpoint === "" || current === undefined) {
+      const fallback = recommendedUrl ?? defaultEndpointUrl;
+      if (fallback.length > 0 && fallback !== selectedEndpoint) {
+        setSelectedEndpoint(fallback);
+      }
+      return;
+    }
     if (
-      selectedEndpoint === "" ||
-      current === undefined ||
-      !current.reachable ||
-      current.kind === "loopback"
+      !selectionTouched &&
+      (current.kind === "loopback" || !current.reachable) &&
+      recommendedUrl !== undefined &&
+      recommendedUrl !== selectedEndpoint
     ) {
       setSelectedEndpoint(recommendedUrl);
     }
   }, [
     access?.recommendedEndpoint?.url,
     candidateEndpoints,
+    defaultEndpointUrl,
     open,
     selectedEndpoint,
+    selectionTouched,
   ]);
 
   const mintMutation = useMutation({
@@ -296,6 +303,7 @@ function PairComputerDialog({
       setPairing(null);
       setTab("sh");
       setSelectedEndpoint("");
+      setSelectionTouched(false);
       setCustomOrigin("");
     }
   }, [open]);
@@ -448,6 +456,7 @@ function PairComputerDialog({
                   }
                   onValueChange={(value) => {
                     if (value) {
+                      setSelectionTouched(true);
                       setSelectedEndpoint(value);
                     }
                   }}
