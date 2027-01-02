@@ -28,7 +28,14 @@ import type {
   Sandbox,
   SandboxAdapter,
   SandboxDescription,
+  SandboxGlobOptions,
+  SandboxGlobResult,
+  SandboxGrepOptions,
+  SandboxGrepResult,
   SandboxHandle,
+  SandboxPty,
+  SandboxPtyOptions,
+  SandboxPtySpawner,
   ShellKind,
 } from "../types";
 import {
@@ -61,6 +68,8 @@ export interface AppleContainerOptions {
   readonly extraMounts?: readonly string[];
   /** 容器名前缀。 */
   readonly namePrefix?: string;
+  /** Optional host PTY spawner injected by the server runtime. */
+  readonly spawnPty?: SandboxPtySpawner;
 }
 
 /**
@@ -100,7 +109,13 @@ export function createAppleContainerSandboxAdapter(
         input.physicalId !== undefined &&
         (await runtime.ready(input.physicalId))
       ) {
-        return buildHandle(runtime, input, mounts, input.physicalId);
+        return buildHandle(
+          runtime,
+          input,
+          mounts,
+          input.physicalId,
+          options.spawnPty
+        );
       }
 
       // 同名容器可能是上一次停掉留下的；`run --name` 会撞名字。
@@ -113,7 +128,7 @@ export function createAppleContainerSandboxAdapter(
         command: KEEP_ALIVE_COMMAND,
       });
 
-      return buildHandle(runtime, input, mounts, name);
+      return buildHandle(runtime, input, mounts, name, options.spawnPty);
     },
     disposePhysical: async (physicalId: string): Promise<void> => {
       await runtime.destroy(physicalId);
@@ -125,9 +140,16 @@ function buildHandle(
   runtime: ContainerRuntime,
   input: AcquireSandboxInput,
   mounts: readonly ContainerMount[],
-  name: string
+  name: string,
+  spawnPty?: SandboxPtySpawner
 ): SandboxHandle {
-  const sandbox = new AppleContainerSandbox(runtime, input, mounts, name);
+  const sandbox = new AppleContainerSandbox(
+    runtime,
+    input,
+    mounts,
+    name,
+    spawnPty
+  );
   return {
     sandbox,
     physicalId: name,
@@ -243,16 +265,21 @@ class AppleContainerSandbox implements Sandbox {
   readonly #home: string;
   readonly #isolatedHomeDir: string | undefined;
   readonly #baseEnv: NodeJS.ProcessEnv;
+  readonly openPty?: (options: SandboxPtyOptions) => Promise<SandboxPty>;
 
   constructor(
     runtime: ContainerRuntime,
     input: AcquireSandboxInput,
     mounts: readonly ContainerMount[],
-    container: string
+    container: string,
+    spawnPty?: SandboxPtySpawner
   ) {
     this.#runtime = runtime;
     this.#container = container;
-    this.#host = createHostSandbox(input);
+    this.#host = createHostSandbox(
+      input,
+      spawnPty === undefined ? {} : { spawnPty }
+    );
     this.#mounts = mounts.map((mount) => mount.containerPath);
     const writableMounts = mounts
       .filter((mount) => mount.readOnly !== true)
@@ -268,6 +295,20 @@ class AppleContainerSandbox implements Sandbox {
       ...input.env,
       ...(input.homeDir === undefined ? {} : { HOME: input.homeDir }),
     };
+    if (this.#host.openPty !== undefined) {
+      const hostOpenPty = this.#host.openPty.bind(this.#host);
+      // Operator interactive terminals run on the Computer host rather than
+      // inside the Linux container, while enforcing mounted-root cwd containment.
+      this.openPty = async (ptyOptions: SandboxPtyOptions) => {
+        const absolute = await this.#assertInside(
+          "openPty",
+          ptyOptions.cwd ?? this.#cwd,
+          true,
+          "read"
+        );
+        return await hostOpenPty({ ...ptyOptions, cwd: absolute });
+      };
+    }
   }
 
   #resolveEnv(options: ExecCommonOptions): NodeJS.ProcessEnv | undefined {
@@ -419,6 +460,31 @@ class AppleContainerSandbox implements Sandbox {
     });
   }
 
+  async realpath(path: string): Promise<string> {
+    const absolute = await this.#assertInside("realpath", path, true, "read");
+    if (this.#host.realpath === undefined) {
+      return absolute;
+    }
+    return await this.#host.realpath(absolute);
+  }
+
+  async *readByteStream(
+    path: string,
+    options?: { readonly signal?: AbortSignal }
+  ): AsyncIterable<Uint8Array> {
+    const absolute = await this.#assertInside(
+      "readByteStream",
+      path,
+      true,
+      "read"
+    );
+    if (this.#host.readByteStream === undefined) {
+      yield await this.#host.readFileBuffer(absolute);
+      return;
+    }
+    yield* this.#host.readByteStream(absolute, options);
+  }
+
   async *readTextStream(path: string): AsyncIterable<string> {
     const absolute = await this.#assertInside(
       "readTextStream",
@@ -438,6 +504,32 @@ class AppleContainerSandbox implements Sandbox {
       throw new Error("This sandbox cannot read a file head.");
     }
     return await this.#host.readHead(absolute, bytes);
+  }
+
+  async glob(options: SandboxGlobOptions): Promise<SandboxGlobResult> {
+    const absolute = await this.#assertInside(
+      "glob",
+      options.path ?? ".",
+      true,
+      "read"
+    );
+    if (this.#host.glob === undefined) {
+      throw new Error("This sandbox cannot run glob search.");
+    }
+    return await this.#host.glob({ ...options, path: absolute });
+  }
+
+  async grep(options: SandboxGrepOptions): Promise<SandboxGrepResult> {
+    const absolute = await this.#assertInside(
+      "grep",
+      options.path ?? ".",
+      true,
+      "read"
+    );
+    if (this.#host.grep === undefined) {
+      throw new Error("This sandbox cannot run grep search.");
+    }
+    return await this.#host.grep({ ...options, path: absolute });
   }
 
   /**

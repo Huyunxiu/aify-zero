@@ -1,28 +1,20 @@
 /**
- * 改动视图的 git 读取层。
+ * Review diff git layer backed solely by `Sandbox.execFile`.
  *
- * 只回答两件事：工作区相对基线改了哪些路径，以及某个路径在基线那一侧的字节。
- * 会话到根的解析在 `review.service.ts`；这里只认一个目录，所以测试可以直接在
- * 临时仓库上跑。
- *
- * 所有命令都以仓库根为工作目录。这样一来 `git status` 输出的路径一律相对仓库
- * 根，不必猜它相对谁；主目录落在仓库子目录里时，再用 `rev-parse --show-prefix`
- * 的前缀过滤，换算成相对主目录的写法。
+ * Answers which workspace paths changed relative to `HEAD` and reads baseline
+ * file bytes without spawning local host processes directly.
  */
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import type { Sandbox } from "@workspace/sandbox";
 
 import { ApiError } from "../../errors";
 
-const exec = promisify(execFile);
-
-/** git 的输出可能很大（未跟踪文件全展开时尤其）；给足上限，别让它截断。 */
+/** Upper bound on raw git stdout before aborting collection. */
 const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
 
-/** NUL 分隔的 porcelain v2 记录之间的分隔符。 */
+/** Separator between NUL-delimited porcelain v2 records. */
 const NUL = String.fromCodePoint(0);
 
-/** 一处改动相对基线的性质；与 `@pierre/trees` 的 git 状态同名。 */
+/** Change status relative to baseline; aligns with `@pierre/trees`. */
 export type ReviewChangeStatus =
   | "added"
   | "deleted"
@@ -31,23 +23,23 @@ export type ReviewChangeStatus =
   | "untracked";
 
 export interface ReviewChange {
-  /** 相对主目录的路径。 */
+  /** Path relative to the workspace primary directory. */
   readonly path: string;
-  /** 重命名时的旧路径，同样相对主目录。 */
+  /** Previous path for renames, relative to the primary directory. */
   readonly oldPath?: string;
   readonly status: ReviewChangeStatus;
 }
 
 export interface RepositoryLocation {
-  /** 仓库根；所有 git 命令都在这里跑。 */
+  /** Repository root; all git commands execute here. */
   readonly root: string;
-  /** 主目录在仓库里的前缀：主目录就是仓库根时是空串，否则以 `/` 结尾。 */
+  /** Primary directory prefix inside the repository (empty or trailing `/`). */
   readonly prefix: string;
-  /** 仓库已有第一个提交。空的 `HEAD` 没有基线，所有文件按新增算。 */
+  /** True when the repository has at least one commit (`HEAD` exists). */
   readonly hasHead: boolean;
 }
 
-/** 探测仓库的结果：找到了，或为什么列不出改动。 */
+/** Result of probing a directory for a Git repository. */
 export type RepositoryProbe =
   | { readonly kind: "repository"; readonly location: RepositoryLocation }
   | {
@@ -55,13 +47,6 @@ export type RepositoryProbe =
       readonly reason: "git-missing" | "not-a-repository";
     };
 
-/**
- * 一次 git 调用的结果。
- *
- * 非零退出是常态（`rev-parse --verify` 用退出码回答「有没有」），所以它按结果
- * 返回，不抛异常；启动不了 git（没装、没权限）要单独记下来，那和「不是仓库」
- * 不是一回事。
- */
 type GitRun =
   | { readonly kind: "ok"; readonly stdout: Buffer }
   | { readonly kind: "failed"; readonly error: unknown }
@@ -75,15 +60,55 @@ function isSpawnFailure(error: unknown): boolean {
   return code === "ENOENT" || code === "EACCES";
 }
 
-/** 跑一次 git；退出码和 stderr 都留给调用方判断。 */
-async function runGit(cwd: string, args: readonly string[]): Promise<GitRun> {
+/** Execute one `git` command through the session's Sandbox seam. */
+async function runGit(
+  sandbox: Sandbox,
+  cwd: string,
+  args: readonly string[]
+): Promise<GitRun> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  let overflowed = false;
+  const controller = new AbortController();
+
   try {
-    const { stdout } = await exec("git", [...args], {
+    const result = await sandbox.execFile("git", args, {
       cwd,
-      encoding: "buffer",
-      maxBuffer: MAX_GIT_OUTPUT,
+      signal: controller.signal,
+      onData: (channel, chunk) => {
+        if (channel !== "stdout") {
+          return;
+        }
+        totalBytes += chunk.byteLength;
+        if (totalBytes > MAX_GIT_OUTPUT) {
+          overflowed = true;
+          controller.abort();
+          return;
+        }
+        chunks.push(Buffer.from(chunk));
+      },
     });
-    return { kind: "ok", stdout };
+    if (overflowed) {
+      return {
+        kind: "failed",
+        error: new Error("git output exceeded maximum buffer size"),
+      };
+    }
+    if (result.exitCode === 0 && !result.aborted && !result.timedOut) {
+      return { kind: "ok", stdout: Buffer.concat(chunks) };
+    }
+    if (result.exitCode === 127) {
+      return {
+        kind: "missing",
+        error: new Error("git executable not found (exit code 127)"),
+      };
+    }
+    return {
+      kind: "failed",
+      error: new Error(
+        `git exited with code ${String(result.exitCode ?? "null")}`
+      ),
+    };
   } catch (error: unknown) {
     return isSpawnFailure(error)
       ? { kind: "missing", error }
@@ -95,7 +120,6 @@ function textOf(bytes: Buffer): string {
   return bytes.toString("utf-8");
 }
 
-/** 主目录在仓库里的前缀；git 已经写成以 `/` 结尾，这里只确认一遍。 */
 function prefixOf(prefix: string): string {
   if (prefix === "" || prefix.endsWith("/")) {
     return prefix;
@@ -103,14 +127,12 @@ function prefixOf(prefix: string): string {
   return `${prefix}/`;
 }
 
-/**
- * 在某个目录里找仓库。
- *
- * @param dir - 主目录；git 会向上找仓库。
- * @returns 仓库的位置，或列不出改动的原因。
- */
-export async function locateRepository(dir: string): Promise<RepositoryProbe> {
-  const top = await runGit(dir, ["rev-parse", "--show-toplevel"]);
+/** Locate the Git repository enclosing `dir` via the Sandbox seam. */
+export async function locateRepository(
+  sandbox: Sandbox,
+  dir: string
+): Promise<RepositoryProbe> {
+  const top = await runGit(sandbox, dir, ["rev-parse", "--show-toplevel"]);
 
   if (top.kind !== "ok") {
     return {
@@ -120,13 +142,16 @@ export async function locateRepository(dir: string): Promise<RepositoryProbe> {
   }
 
   const root = textOf(top.stdout).trim();
-  // 前缀要按主目录算，所以这条也在主目录里跑，不能在仓库根跑。
-  const prefixRun = await runGit(dir, ["rev-parse", "--show-prefix"]);
+  const prefixRun = await runGit(sandbox, dir, ["rev-parse", "--show-prefix"]);
   const prefix =
     prefixRun.kind === "ok" ? prefixOf(textOf(prefixRun.stdout).trim()) : "";
 
-  // `--quiet` 让空仓库用退出码回答，而不是在 stderr 上抱怨。
-  const head = await runGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+  const head = await runGit(sandbox, root, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "HEAD",
+  ]);
 
   return {
     kind: "repository",
@@ -134,12 +159,6 @@ export async function locateRepository(dir: string): Promise<RepositoryProbe> {
   };
 }
 
-/**
- * 按空格切出前 `count` 个固定字段，剩下的整段是路径。
- *
- * 路径本身可以含空格，甚至连续空格，所以不能用 `split(" ")` 再拼回去：
- * 那样会把这些空格压成一个。
- */
 function splitFixed(
   record: string,
   count: number
@@ -161,7 +180,6 @@ function splitFixed(
   return { fields, path: rest };
 }
 
-/** 普通记录的 `XY`：暂存与工作区各一位。 */
 function statusOfXY(xy: string): ReviewChangeStatus {
   const staged = xy.slice(0, 1);
   const worktree = xy.slice(1, 2);
@@ -175,16 +193,7 @@ function statusOfXY(xy: string): ReviewChangeStatus {
   return "modified";
 }
 
-/**
- * 解析 `git status --porcelain=v2 -z` 的输出。
- *
- * 记录以 NUL 结尾，所以直接按 NUL 切开：普通记录占一条，重命名记录占两条
- * （新路径在前，旧路径在后）。路径本身可以含空格，所以固定字段按个数切，
- * 剩下的整段都是路径。
- *
- * @param output - 命令的原始输出。
- * @returns 相对仓库根的改动，顺序与 git 给的一致。被忽略的路径不列。
- */
+/** Parse `git status --porcelain=v2 -z` output into repository-relative changes. */
 export function parseStatus(output: string): readonly ReviewChange[] {
   const records = output.split(NUL);
   const changes: ReviewChange[] = [];
@@ -204,11 +213,9 @@ export function parseStatus(output: string): readonly ReviewChange[] {
     }
 
     if (kind === "!") {
-      // 被忽略的路径不是改动，界面也不该列。
       continue;
     }
 
-    // `1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>`
     if (kind === "1") {
       const split = splitFixed(record.slice(2), 7);
 
@@ -221,7 +228,6 @@ export function parseStatus(output: string): readonly ReviewChange[] {
       continue;
     }
 
-    // `2 <XY> ... <X><score> <path>` 后面紧跟一条旧路径。
     if (kind === "2") {
       const split = splitFixed(record.slice(2), 8);
       const oldPath = records[index + 1] ?? "";
@@ -232,7 +238,6 @@ export function parseStatus(output: string): readonly ReviewChange[] {
         continue;
       }
 
-      // 复制记录的分数位以 `C` 开头：原文件还在，新路径对主目录来说是新增。
       const copied = (split.fields[7] ?? "").startsWith("C");
 
       changes.push({
@@ -243,7 +248,6 @@ export function parseStatus(output: string): readonly ReviewChange[] {
       continue;
     }
 
-    // `u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`
     if (kind === "u") {
       const split = splitFixed(record.slice(2), 9);
 
@@ -256,21 +260,11 @@ export function parseStatus(output: string): readonly ReviewChange[] {
   return changes;
 }
 
-/**
- * 主目录的相对路径换成仓库根的写法。
- *
- * 前缀的含义由这里负责（主目录就是仓库根时是空串，否则以 `/` 结尾），
- * 所以拼法也只写在这里，调用方不必知道前缀的细节。
- *
- * @param location - 已经找到的仓库。
- * @param path - 相对主目录的路径。
- * @returns 相对仓库根的路径。
- */
+/** Convert a workspace-relative path to a repository-relative path. */
 export function repoPathOf(location: RepositoryLocation, path: string): string {
   return `${location.prefix}${path}`;
 }
 
-/** 仓库根的相对路径换成主目录的相对路径；不在主目录里时返回 null。 */
 function relativeToPrefix(repoPath: string, prefix: string): string | null {
   if (prefix === "") {
     return repoPath;
@@ -282,12 +276,6 @@ function relativeToPrefix(repoPath: string, prefix: string): string | null {
   return rest === "" ? null : rest;
 }
 
-/**
- * 把一条仓库根的改动换算到主目录。
- *
- * 重命名的两侧可能只有一侧在主目录里：从外面移进来是新增，移到外面是删除。
- * 所以一条仓库记录可能变成一条工作区记录、两条，或者没有。
- */
 function inWorkspace(
   change: ReviewChange,
   prefix: string
@@ -304,12 +292,10 @@ function inWorkspace(
     return [{ path, oldPath, status: change.status }];
   }
 
-  // 旧路径在主目录外：旧内容无从比较，对工作区来说这是新增。
   if (path !== null) {
     return [{ path, status: "added" }];
   }
 
-  // 新路径在主目录外：这份内容离开了工作区，对它来说这是删除。
   if (oldPath !== null) {
     return [{ path: oldPath, status: "deleted" }];
   }
@@ -317,16 +303,12 @@ function inWorkspace(
   return [];
 }
 
-/**
- * 列出仓库里的改动，换算成相对主目录的路径。
- *
- * @param location - 已经找到的仓库。
- * @throws {ApiError} `git status` 失败：仓库找到了却读不出状态，是异常，不是空列表。
- */
+/** List changed paths inside the primary directory via the Sandbox seam. */
 export async function readRepositoryChanges(
+  sandbox: Sandbox,
   location: RepositoryLocation
 ): Promise<readonly ReviewChange[]> {
-  const status = await runGit(location.root, [
+  const status = await runGit(sandbox, location.root, [
     "status",
     "--porcelain=v2",
     "-z",
@@ -345,26 +327,15 @@ export async function readRepositoryChanges(
   );
 }
 
-/** 基线一侧的读取结果：没有这一侧、太大，或内容。 */
+/** Result of reading baseline bytes from `HEAD`. */
 export type BaselineRead =
   | { readonly kind: "missing" }
   | { readonly kind: "too-large" }
   | { readonly kind: "bytes"; readonly bytes: Buffer };
 
-/**
- * 读基线一侧的字节。
- *
- * 没有第一个提交时基线是空树，没有旧内容；路径不在基线里（新增、未跟踪）也
- * 按同样方式回答——两种情况都只是「这一侧不存在」，不是失败。
- *
- * 先问大小再取内容：一个几百兆的 blob 不该为了判断「超上限」就被整份读进来。
- *
- * @param location - 已经找到的仓库。
- * @param repoPath - 相对仓库根的路径。
- * @param maxBytes - 允许读入的上限。
- * @returns 字节、没有这一侧，或太大。
- */
+/** Read baseline bytes for one repository path from `HEAD` via the Sandbox seam. */
 export async function readBaselineBytes(
+  sandbox: Sandbox,
   location: RepositoryLocation,
   repoPath: string,
   maxBytes: number
@@ -373,7 +344,7 @@ export async function readBaselineBytes(
     return { kind: "missing" };
   }
 
-  const size = await runGit(location.root, [
+  const size = await runGit(sandbox, location.root, [
     "cat-file",
     "-s",
     `HEAD:${repoPath}`,
@@ -392,7 +363,10 @@ export async function readBaselineBytes(
     return { kind: "too-large" };
   }
 
-  const show = await runGit(location.root, ["show", `HEAD:${repoPath}`]);
+  const show = await runGit(sandbox, location.root, [
+    "show",
+    `HEAD:${repoPath}`,
+  ]);
 
   return show.kind === "ok"
     ? { kind: "bytes", bytes: show.stdout }

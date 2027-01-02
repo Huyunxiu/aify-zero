@@ -156,6 +156,21 @@ export interface Sandbox {
   resolvePath(path: string): string;
 
   /**
+   * Optional capability: resolve symlinks and return the canonical absolute path.
+   * Rejects when the path or its symlink target does not exist.
+   */
+  realpath?(path: string): Promise<string>;
+
+  /**
+   * Optional capability: stream raw bytes of a file in chunks.
+   * Callers fall back to `readFileBuffer` when omitted.
+   */
+  readByteStream?(
+    path: string,
+    options?: { readonly signal?: AbortSignal }
+  ): AsyncIterable<Uint8Array>;
+
+  /**
    * 可选能力：按行流式读文本。大文件的按行读取靠它避免整份进内存；没有这个
    * 能力时，调用方退到 `readFile` 再切行。
    */
@@ -166,6 +181,104 @@ export interface Sandbox {
    * `readFileBuffer` 再截断。
    */
   readHead?(path: string, bytes: number): Promise<Uint8Array>;
+
+  /** Optional capability: search for file paths matching a glob pattern inside the sandbox. */
+  glob?(options: SandboxGlobOptions): Promise<SandboxGlobResult>;
+
+  /** Optional capability: search file contents inside the sandbox. */
+  grep?(options: SandboxGrepOptions): Promise<SandboxGrepResult>;
+
+  /** Optional capability: open an interactive terminal PTY on this sandbox's Computer. */
+  openPty?(options: SandboxPtyOptions): Promise<SandboxPty>;
+}
+
+/** Options for native sandbox file glob search. */
+export interface SandboxGlobOptions {
+  readonly pattern: string;
+  /** Directory to search in; defaults to `describe().cwd`. */
+  readonly path?: string;
+  /** Maximum number of results requested by the caller. */
+  readonly limit?: number;
+  readonly signal?: AbortSignal;
+}
+
+/** Result of a native sandbox file glob search. */
+export interface SandboxGlobResult {
+  readonly paths: readonly string[];
+  readonly aborted: boolean;
+  readonly exitCode: number | null;
+  /** Present when the search could not execute (for example, ripgrep is unavailable). */
+  readonly error?: string;
+}
+
+/** Options for native sandbox content search. */
+export interface SandboxGrepOptions {
+  readonly pattern: string;
+  /** File or directory to search in; defaults to `describe().cwd`. */
+  readonly path?: string;
+  readonly glob?: string;
+  readonly ignoreCase?: boolean;
+  readonly literal?: boolean;
+  readonly context?: number;
+  readonly limit?: number;
+  readonly signal?: AbortSignal;
+}
+
+/** Result of a native sandbox content search. */
+export interface SandboxGrepResult {
+  /** Raw formatted match output (`path:line:text` and optional context lines). */
+  readonly output: string;
+  readonly aborted: boolean;
+  readonly exitCode: number | null;
+  /** Present when the search could not execute (for example, ripgrep is unavailable). */
+  readonly error?: string;
+}
+
+/** Subscription handle returned by a sandbox PTY event registration. */
+export interface SandboxPtySubscription {
+  dispose(): void;
+}
+
+/** An interactive PTY session running on a Computer. */
+export interface SandboxPty {
+  readonly pid: number;
+  write(data: Uint8Array): void;
+  resize(cols: number, rows: number): void;
+  pause(): void;
+  resume(): void;
+  kill(): void;
+  onData(listener: (data: Buffer) => void): SandboxPtySubscription;
+  onExit(
+    listener: (event: { exitCode: number }) => void
+  ): SandboxPtySubscription;
+}
+
+/** Options for opening an interactive terminal PTY on a Computer. */
+export interface SandboxPtyOptions {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cwd?: string;
+  readonly shell?: string;
+  readonly args?: readonly string[];
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+/** Factory injected by the Local Computer runtime to spawn host PTYs. */
+export type SandboxPtySpawner = (
+  options: SandboxPtyOptions & { readonly cwd: string }
+) => SandboxPty | Promise<SandboxPty>;
+
+/** Result of validating a candidate Project directory on a target Computer. */
+export interface ValidateDirResult {
+  readonly valid: boolean;
+  /** Normalized absolute path in the target Computer's native path syntax. */
+  readonly normalizedPath?: string;
+  /** Whether the path currently exists on the target Computer. */
+  readonly exists?: boolean;
+  /** Whether the path is a directory when it exists. */
+  readonly isDirectory?: boolean;
+  /** Human-readable rejection reason when `valid` is false. */
+  readonly reason?: string;
 }
 
 /** 取沙箱时的输入。会话身份、目录和上一次的物理 id 都在这里。 */

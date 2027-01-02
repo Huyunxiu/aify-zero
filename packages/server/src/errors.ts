@@ -152,6 +152,15 @@ export const ErrorMap = {
     message: "A project already uses this directory.",
     data: z.object({ primaryDir: z.string() }),
   },
+  PROJECT_DIR_INVALID: {
+    status: 400,
+    message: "The project directory is not valid on the target Computer.",
+    data: z.object({
+      computerId: z.string(),
+      path: z.string(),
+      reason: z.string(),
+    }),
+  },
   MCP_SERVER_DUPLICATE: {
     status: 409,
     message: "Two MCP servers share the same id or name.",

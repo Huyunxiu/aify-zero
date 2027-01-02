@@ -13,6 +13,7 @@ import type {
   Sandbox,
   SandboxAdapter,
   SandboxHandle,
+  SandboxPtySpawner,
 } from "@workspace/sandbox";
 
 import { ApiError } from "../errors";
@@ -151,27 +152,32 @@ export function clampSandbox(
 
 export type TierAdapterFactory = (image: string | undefined) => SandboxAdapter;
 
-const DEFAULT_LOCAL_ADAPTER_FACTORIES: Readonly<
-  Record<IsolationTier, TierAdapterFactory>
-> = {
-  direct: () => createHostSandboxAdapter(),
-  os: () => createIsolatedSandboxAdapter(),
-  container: (image) => {
-    if (process.platform !== "darwin") {
-      throw new ApiError("ISOLATION_TIER_UNSUPPORTED", {
-        message: `Isolation tier "container" is not supported on platform "${process.platform}".`,
-        data: {
-          computerId: LOCAL_COMPUTER_ID,
-          tier: "container",
-          supported: ["direct", "os"],
-        },
+function buildDefaultLocalAdapterFactories(
+  spawnPty?: SandboxPtySpawner
+): Readonly<Record<IsolationTier, TierAdapterFactory>> {
+  return {
+    direct: () =>
+      createHostSandboxAdapter(spawnPty === undefined ? {} : { spawnPty }),
+    os: () =>
+      createIsolatedSandboxAdapter(spawnPty === undefined ? {} : { spawnPty }),
+    container: (image) => {
+      if (process.platform !== "darwin") {
+        throw new ApiError("ISOLATION_TIER_UNSUPPORTED", {
+          message: `Isolation tier "container" is not supported on platform "${process.platform}".`,
+          data: {
+            computerId: LOCAL_COMPUTER_ID,
+            tier: "container",
+            supported: ["direct", "os"],
+          },
+        });
+      }
+      return createAppleContainerSandboxAdapter({
+        ...(image === undefined ? {} : { image }),
+        ...(spawnPty === undefined ? {} : { spawnPty }),
       });
-    }
-    return createAppleContainerSandboxAdapter(
-      image === undefined ? {} : { image }
-    );
-  },
-};
+    },
+  };
+}
 
 interface CachedSandboxLifecycle {
   /** Set to true when `release(sessionId)` cancels this entry while in flight. */
@@ -182,6 +188,7 @@ interface CachedSandboxLifecycle {
 
 interface CachedSandbox {
   readonly configKey: string;
+  readonly coreConfigKey: string;
   readonly handle: Promise<SandboxHandle>;
   readonly lifecycle: CachedSandboxLifecycle;
 }
@@ -204,6 +211,16 @@ export interface AcquireSessionSandboxInput {
 
 export interface SandboxRegistry {
   acquire(input: AcquireSessionSandboxInput): Promise<Sandbox>;
+  /**
+   * Return the currently cached live Sandbox for `sessionId` if present, without
+   * rebuilding or invalidating it. When `expected` is provided, returns `undefined`
+   * if the cached entry's core target (Computer, Isolation Tier, image, project/session
+   * dirs, homeDir, or env) has diverged so the caller re-acquires cleanly.
+   */
+  getActive(
+    sessionId: string,
+    expected?: AcquireSessionSandboxInput
+  ): Promise<Sandbox | undefined>;
   release(sessionId: string): Promise<void>;
   clear(): Promise<void>;
 }
@@ -213,6 +230,8 @@ export interface SandboxRegistryOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Optional SQLite store for persisting Sandbox Physical Ids across restarts. */
   readonly handleStore?: SandboxHandleStore;
+  /** Optional Local Computer PTY spawner injected by the server runtime. */
+  readonly spawnPty?: SandboxPtySpawner;
   /** Optional adapter factory overrides (used by tests to inject deterministic container adapters). */
   readonly adapterFactories?: Partial<
     Record<IsolationTier, TierAdapterFactory>
@@ -223,6 +242,29 @@ export interface SandboxRegistryOptions {
     tier: IsolationTier,
     image: string | undefined
   ) => SandboxAdapter | undefined;
+}
+
+function buildCoreConfigKey(input: {
+  computerId: string;
+  isolationTier: IsolationTier;
+  image?: string;
+  projectDirs: readonly string[];
+  sessionDir: string;
+  env?: Readonly<Record<string, string>>;
+  homeDir?: string;
+}): string {
+  const sortedEnv = input.env
+    ? Object.entries(input.env).toSorted(([a], [b]) => a.localeCompare(b))
+    : [];
+  return JSON.stringify({
+    computerId: input.computerId,
+    isolationTier: input.isolationTier,
+    image: input.isolationTier === "container" ? input.image : undefined,
+    projectDirs: input.projectDirs,
+    sessionDir: input.sessionDir,
+    env: sortedEnv,
+    homeDir: input.homeDir,
+  });
 }
 
 function buildConfigKey(input: {
@@ -236,22 +278,13 @@ function buildConfigKey(input: {
   env?: Readonly<Record<string, string>>;
   homeDir?: string;
 }): string {
-  const sortedEnv = input.env
-    ? Object.entries(input.env).toSorted(([a], [b]) => a.localeCompare(b))
-    : [];
   const sortedWritableDirs = input.writableDirs
     ? [...new Set(input.writableDirs)].toSorted((a, b) => a.localeCompare(b))
     : [];
   return JSON.stringify({
-    computerId: input.computerId,
-    isolationTier: input.isolationTier,
-    image: input.isolationTier === "container" ? input.image : undefined,
-    projectDirs: input.projectDirs,
-    sessionDir: input.sessionDir,
+    core: buildCoreConfigKey(input),
     readOnlyDirs: input.readOnlyDirs ?? [],
     writableDirs: sortedWritableDirs,
-    env: sortedEnv,
-    homeDir: input.homeDir,
   });
 }
 
@@ -275,7 +308,7 @@ export function createSandboxRegistry(
   const sandboxes = new Map<string, CachedSandbox>();
   const { handleStore } = options;
   const factories: Readonly<Record<IsolationTier, TierAdapterFactory>> = {
-    ...DEFAULT_LOCAL_ADAPTER_FACTORIES,
+    ...buildDefaultLocalAdapterFactories(options.spawnPty),
     ...options.adapterFactories,
   };
 
@@ -335,6 +368,64 @@ export function createSandboxRegistry(
   };
 
   return {
+    async getActive(
+      sessionId: string,
+      expected?: AcquireSessionSandboxInput
+    ): Promise<Sandbox | undefined> {
+      const entry = sandboxes.get(sessionId);
+      if (entry === undefined) {
+        return undefined;
+      }
+      if (expected !== undefined) {
+        const expectedComputerId = expected.computerId ?? LOCAL_COMPUTER_ID;
+        let expectedTier: IsolationTier;
+        try {
+          expectedTier = resolveRequestedIsolationTier(
+            expected.sandbox,
+            readEnv(),
+            expected.computerDefaultIsolationTier
+          );
+        } catch {
+          return undefined;
+        }
+        if (
+          expected.supportedIsolationTiers !== undefined &&
+          !expected.supportedIsolationTiers.includes(expectedTier)
+        ) {
+          return undefined;
+        }
+        const expectedImage =
+          expectedTier === "container"
+            ? resolveContainerImage(expected.sandbox)
+            : undefined;
+        const expectedCoreKey = buildCoreConfigKey({
+          computerId: expectedComputerId,
+          isolationTier: expectedTier,
+          image: expectedImage,
+          projectDirs: expected.projectDirs,
+          sessionDir: expected.sessionDir,
+          env: expected.env,
+          homeDir: expected.homeDir,
+        });
+        if (entry.coreConfigKey !== expectedCoreKey) {
+          return undefined;
+        }
+      }
+      try {
+        const handle = await entry.handle;
+        if (
+          entry.lifecycle.released ||
+          entry.lifecycle.cleared ||
+          sandboxes.get(sessionId) !== entry
+        ) {
+          return undefined;
+        }
+        return handle.sandbox;
+      } catch {
+        return undefined;
+      }
+    },
+
     async release(sessionId: string): Promise<void> {
       const entry = sandboxes.get(sessionId);
       if (entry !== undefined) {
@@ -408,6 +499,16 @@ export function createSandboxRegistry(
           ? resolveContainerImage(input.sandbox)
           : undefined;
 
+      const coreConfigKey = buildCoreConfigKey({
+        computerId,
+        isolationTier,
+        image,
+        projectDirs: input.projectDirs,
+        sessionDir: input.sessionDir,
+        env: input.env,
+        homeDir: input.homeDir,
+      });
+
       const configKey = buildConfigKey({
         computerId,
         isolationTier,
@@ -443,6 +544,7 @@ export function createSandboxRegistry(
 
       const cached: CachedSandbox = {
         configKey,
+        coreConfigKey,
         lifecycle,
         handle: (async (): Promise<SandboxHandle> => {
           if (invalidatedExisting !== undefined) {

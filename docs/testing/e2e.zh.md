@@ -172,6 +172,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 会话面板的折叠与布局                                        | `session-panel-collapse.e2e.ts`                                                      |
 | 会话面板里的 Trace View                                     | `trace-view.e2e.ts`                                                                  |
 | 侧边会话（打开、刷新、重定向、转正）                        | `side-session.e2e.ts`                                                                |
+| 委派 Bot 运行（Activity 视图点名 Bot）                      | `delegation-run.e2e.ts`                                                              |
 | 子代理视图与审批                                            | `subagent-view.e2e.ts`、`subagent-approval.e2e.ts`                                   |
 | 产出文件与交互式产物                                        | `artifacts-and-deliverables.e2e.ts`                                                  |
 | 第二轮产物：图钉批注、上下文、AI 授权、离线导出、文件查看器 | `artifacts-wave2.e2e.ts`                                                             |

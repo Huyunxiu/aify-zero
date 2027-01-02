@@ -6,37 +6,27 @@
  * 独立 server 只需要把对应的平台包一起带走。
  */
 import * as nodePty from "@lydell/node-pty";
+import type {
+  SandboxPty,
+  SandboxPtyOptions,
+  SandboxPtySubscription,
+} from "@workspace/sandbox";
 
-/** 事件订阅句柄；会话关闭时统一释放。 */
-export interface TerminalSubscription {
-  dispose(): void;
-}
+/** Event subscription handle released when the terminal session closes. */
+export type TerminalSubscription = SandboxPtySubscription;
 
-/** 一个已经启动的 PTY。 */
-export interface TerminalPty {
-  kill(): void;
-  onData(listener: (data: Buffer) => void): TerminalSubscription;
-  onExit(listener: (event: { exitCode: number }) => void): TerminalSubscription;
-  pause(): void;
-  resize(cols: number, rows: number): void;
-  resume(): void;
-  readonly pid: number;
-  write(data: Uint8Array): void;
-}
+/** An active interactive PTY aligned with the unified Sandbox PTY contract. */
+export type TerminalPty = SandboxPty;
 
-/** 启动 PTY 的参数。 */
-export interface SpawnShellPtyOptions {
-  /** 测试可以换一个非交互命令；默认按平台选登录 shell。 */
-  readonly args?: readonly string[];
-  readonly cols: number;
+/** Parameters for opening a PTY process. */
+export interface SpawnShellPtyOptions extends SandboxPtyOptions {
   readonly cwd: string;
-  readonly rows: number;
-  /** 测试可以指定 shell；默认取 `SHELL` 或平台默认值。 */
-  readonly shell?: string;
 }
 
-/** 会话层注入的工厂；测试用它避开真实进程。 */
-export type SpawnShellPty = (options: SpawnShellPtyOptions) => TerminalPty;
+/** PTY factory supporting both sync local spawns and async remote Worker opens. */
+export type SpawnShellPty = (
+  options: SpawnShellPtyOptions
+) => TerminalPty | Promise<TerminalPty>;
 
 type NodePtyModule = typeof nodePty;
 
@@ -54,12 +44,21 @@ const ptyModule: NodePtyModule =
  * `string | undefined` 传下去。顺便补上 truecolor 声明，让 shell 和应用知道
  * 终端支持 24 位色。
  */
-function cleanEnvironment(): Record<string, string> {
+function cleanEnvironment(
+  extraEnv?: NodeJS.ProcessEnv
+): Record<string, string> {
   const environment: Record<string, string> = {};
 
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) {
       environment[key] = value;
+    }
+  }
+  if (extraEnv !== undefined) {
+    for (const [key, value] of Object.entries(extraEnv)) {
+      if (value !== undefined) {
+        environment[key] = value;
+      }
     }
   }
 
@@ -89,10 +88,11 @@ function defaultShell(): { args: string[]; file: string } {
  * @param options - 尺寸、工作目录和测试注入项。
  * @returns 包住原生进程的会话接口。
  */
-export const spawnShellPty: SpawnShellPty = ({
+export const spawnShellPty = ({
   args,
   cols,
   cwd,
+  env,
   rows,
   shell,
 }: SpawnShellPtyOptions): TerminalPty => {
@@ -104,7 +104,7 @@ export const spawnShellPty: SpawnShellPty = ({
     cols,
     cwd,
     encoding: null,
-    env: cleanEnvironment(),
+    env: cleanEnvironment(env),
     name: "xterm-256color",
     rows,
   });

@@ -6,7 +6,7 @@
  * `/api/asset` sends files from an owner's asset directory. They differ only in where
  * the root comes from, so how bytes travel lives here once.
  */
-import { extname } from "node:path";
+import { pathApiFor } from "@workspace/sandbox";
 
 import { ApiError } from "./errors";
 import { readFileBytes } from "./routers/workspace/workspace.files";
@@ -54,8 +54,9 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 /** The MIME of one path; an unknown extension is a byte stream. */
-function mimeOf(path: string): string {
-  return MIME_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream";
+function mimeOf(filePath: string): string {
+  const ext = pathApiFor(filePath).extname(filePath).toLowerCase();
+  return MIME_TYPES[ext] ?? "application/octet-stream";
 }
 
 const BASE_HEADERS = {
@@ -122,7 +123,7 @@ export async function serveVersionedFile(
       // HEAD needs the length only, so the content stays unread; both take the length
       // from the target's current metadata.
       "Content-Length": String(
-        file === null ? target.fileInfo.size : file.data.byteLength
+        file === null ? (target.fileInfo.size ?? 0) : file.data.byteLength
       ),
     };
     return new Response(file === null ? null : file.data, { headers });

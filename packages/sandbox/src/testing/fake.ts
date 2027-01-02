@@ -16,6 +16,12 @@ import type {
   FileStat,
   Sandbox,
   SandboxAdapter,
+  SandboxGlobOptions,
+  SandboxGlobResult,
+  SandboxGrepOptions,
+  SandboxGrepResult,
+  SandboxPty,
+  SandboxPtyOptions,
   ShellKind,
 } from "../types";
 
@@ -68,10 +74,24 @@ export interface FakeSandboxOptions {
     args: readonly string[],
     options: ExecFileOptions
   ) => ExecResult | Promise<ExecResult>;
-  /** 为 true 时不定义 `readTextStream`，用来测调用方的退化路径。 */
+  /** Replace the default in-memory `glob` behavior. */
+  readonly glob?: (
+    options: SandboxGlobOptions
+  ) => SandboxGlobResult | Promise<SandboxGlobResult>;
+  /** Replace the default in-memory `grep` behavior. */
+  readonly grep?: (
+    options: SandboxGrepOptions
+  ) => SandboxGrepResult | Promise<SandboxGrepResult>;
+  /** Optional interactive PTY factory for tests exercising remote terminal routing. */
+  readonly openPty?: (
+    options: SandboxPtyOptions
+  ) => SandboxPty | Promise<SandboxPty>;
+  /** When true, omit `readTextStream` and `readByteStream` to exercise fallback paths. */
   readonly withoutStreaming?: boolean;
   /** 为 true 时不定义 `readHead`，用来测调用方的退化路径。 */
   readonly withoutHead?: boolean;
+  /** When true, omit `glob` and `grep` to exercise fallback paths. */
+  readonly withoutSearch?: boolean;
 }
 
 /** 带 `code` 的文件系统错误；调用方常靠 `code` 分支。 */
@@ -104,6 +124,51 @@ function asPromise<Value>(run: () => Value): Promise<Value> {
 /** 一个目录项是否直接位于 `parent` 下（`parent` 已归一化）。 */
 function childPrefix(parent: string): string {
   return parent === "/" ? "/" : `${parent}/`;
+}
+
+function globPatternToRegex(pattern: string): RegExp {
+  let regex = "^";
+  let index = 0;
+  while (index < pattern.length) {
+    const char = pattern[index]!;
+    if (char === "*" && pattern[index + 1] === "*") {
+      const next = pattern[index + 2];
+      if (next === "/") {
+        regex += "(?:.*/)?";
+        index += 3;
+      } else {
+        regex += ".*";
+        index += 2;
+      }
+      continue;
+    }
+    if (char === "*") {
+      regex += "[^/]*";
+      index += 1;
+      continue;
+    }
+    if (char === "?") {
+      regex += "[^/]";
+      index += 1;
+      continue;
+    }
+    if (/[\\^$.|+()[\]{}]/u.test(char)) {
+      regex += `\\${char}`;
+    } else {
+      regex += char;
+    }
+    index += 1;
+  }
+  regex += "$";
+  return new RegExp(regex, "u");
+}
+
+function matchesGlob(relPath: string, pattern: string): boolean {
+  const matcher = globPatternToRegex(pattern);
+  if (pattern.includes("/")) {
+    return matcher.test(relPath);
+  }
+  return matcher.test(relPath) || matcher.test(posix.basename(relPath));
 }
 
 export function createFakeSandbox(
@@ -281,6 +346,157 @@ export function createFakeSandbox(
   function readFileBuffer(filepath: string): Promise<Uint8Array> {
     // 返回副本，调用方改动结果不会污染沙箱里的内容。
     return asPromise(() => new Uint8Array(readFileBytesNow(filepath)));
+  }
+
+  function realpath(filepath: string): Promise<string> {
+    const target = resolvePath(filepath);
+    if (files.has(target) || dirs.has(target)) {
+      return Promise.resolve(target);
+    }
+    return Promise.reject(codedError("ENOENT", target));
+  }
+
+  async function* readByteStream(
+    filepath: string,
+    streamOptions?: { readonly signal?: AbortSignal }
+  ): AsyncIterable<Uint8Array> {
+    if (streamOptions?.signal?.aborted === true) {
+      throw new DOMException("The operation was aborted", "AbortError");
+    }
+    yield await readFileBuffer(filepath);
+  }
+
+  async function globSearch(
+    globOptions: SandboxGlobOptions
+  ): Promise<SandboxGlobResult> {
+    if (options.glob !== undefined) {
+      return await options.glob(globOptions);
+    }
+    if (globOptions.signal?.aborted === true) {
+      return { paths: [], aborted: true, exitCode: null };
+    }
+    const base = resolvePath(globOptions.path ?? ".");
+    if (!dirs.has(base)) {
+      return {
+        paths: [],
+        aborted: false,
+        exitCode: 2,
+        error: `Glob failed (exit 2): ENOENT: ${base}`,
+      };
+    }
+    const prefix = childPrefix(base);
+    const matched: string[] = [];
+    for (const filePath of [...files.keys()].toSorted()) {
+      if (!filePath.startsWith(prefix)) {
+        continue;
+      }
+      const rel = filePath.slice(prefix.length);
+      if (rel.startsWith(".git/")) {
+        continue;
+      }
+      if (matchesGlob(rel, globOptions.pattern)) {
+        matched.push(filePath);
+      }
+    }
+    return {
+      paths: matched,
+      aborted: false,
+      exitCode: matched.length > 0 ? 0 : 1,
+    };
+  }
+
+  async function grepSearch(
+    grepOptions: SandboxGrepOptions
+  ): Promise<SandboxGrepResult> {
+    if (options.grep !== undefined) {
+      return await options.grep(grepOptions);
+    }
+    if (grepOptions.signal?.aborted === true) {
+      return { output: "", aborted: true, exitCode: null };
+    }
+    const target = resolvePath(grepOptions.path ?? ".");
+    const candidateFiles: string[] = [];
+    if (files.has(target)) {
+      candidateFiles.push(target);
+    } else if (dirs.has(target)) {
+      const prefix = childPrefix(target);
+      for (const filePath of [...files.keys()].toSorted()) {
+        if (!filePath.startsWith(prefix)) {
+          continue;
+        }
+        const rel = filePath.slice(prefix.length);
+        if (rel.startsWith(".git/")) {
+          continue;
+        }
+        if (
+          grepOptions.glob !== undefined &&
+          !matchesGlob(rel, grepOptions.glob)
+        ) {
+          continue;
+        }
+        candidateFiles.push(filePath);
+      }
+    } else {
+      return {
+        output: "",
+        aborted: false,
+        exitCode: 2,
+        error: `Grep failed (exit 2): ENOENT: ${target}`,
+      };
+    }
+
+    const flags = grepOptions.ignoreCase === true ? "iu" : "u";
+    let matcher: RegExp;
+    try {
+      const source =
+        grepOptions.literal === true
+          ? grepOptions.pattern.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")
+          : grepOptions.pattern;
+      matcher = new RegExp(source, flags);
+    } catch (error) {
+      return {
+        output: "",
+        aborted: false,
+        exitCode: 2,
+        error: `Grep failed (exit 2): ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+
+    const outputLines: string[] = [];
+    const contextLines = grepOptions.context ?? 0;
+    const perFileLimit = grepOptions.limit ?? Number.POSITIVE_INFINITY;
+    for (const filePath of candidateFiles) {
+      const text = new TextDecoder("utf-8").decode(readFileBytesNow(filePath));
+      const lines = text.split(/\r?\n/);
+      if (lines.at(-1) === "") {
+        lines.pop();
+      }
+      const included = new Set<number>();
+      let fileMatches = 0;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (matcher.test(lines[i]!)) {
+          fileMatches += 1;
+          const start = Math.max(0, i - contextLines);
+          const end = Math.min(lines.length - 1, i + contextLines);
+          for (let j = start; j <= end; j += 1) {
+            included.add(j);
+          }
+          if (fileMatches >= perFileLimit) {
+            break;
+          }
+        }
+      }
+      for (const idx of [...included].toSorted((a, b) => a - b)) {
+        outputLines.push(`${filePath}:${String(idx + 1)}:${lines[idx]!}`);
+      }
+    }
+
+    const output = outputLines.length > 0 ? `${outputLines.join("\n")}\n` : "";
+    return {
+      output,
+      aborted: false,
+      exitCode: outputLines.length > 0 ? 0 : 1,
+    };
   }
 
   function writeFile(
@@ -462,12 +678,24 @@ export function createFakeSandbox(
     readdir,
     readFile,
     readFileBuffer,
+    realpath,
     resolvePath,
     rm,
     stat,
     writeFile,
-    ...(options.withoutStreaming === true ? {} : { readTextStream }),
+    ...(options.withoutStreaming === true
+      ? {}
+      : { readByteStream, readTextStream }),
     ...(options.withoutHead === true ? {} : { readHead }),
+    ...(options.withoutSearch === true
+      ? {}
+      : { glob: globSearch, grep: grepSearch }),
+    ...(options.openPty === undefined
+      ? {}
+      : {
+          openPty: (ptyOptions: SandboxPtyOptions) =>
+            Promise.resolve(options.openPty!(ptyOptions)),
+        }),
   };
   return sandbox;
 }

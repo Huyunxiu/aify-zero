@@ -169,6 +169,7 @@ export const createApp = ({
     {
       deliverableStore: runtime.deliverableStore,
       builtInPlugins: runtime.builtInPlugins,
+      resolveSessionWorkspace: runtime.resolveSessionWorkspace,
     }
   );
 

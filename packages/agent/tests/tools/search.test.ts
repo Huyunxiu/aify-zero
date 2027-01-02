@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import { createHostSandbox } from "@workspace/sandbox";
+import { createFakeSandbox, createHostSandbox } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import { RIPGREP_PATH_ENV } from "@workspace/shared/constants";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -169,5 +169,118 @@ describe("search with workspace ripgrep", () => {
 
     expect(globResult.code).toBe("ok");
     expect(globResult.output).toContain("sample.txt");
+  });
+});
+
+describe("sandbox-native search delegation", () => {
+  test("glob and grep delegate to sandbox.glob and sandbox.grep without calling sandbox.exec", async () => {
+    const sandbox = createFakeSandbox({
+      cwd: "/remote-project",
+      files: {
+        "/remote-project/src/app.ts": "export const marker = 'remote-hit';\n",
+        "/remote-project/README.md": "# remote\n",
+      },
+    });
+    const ctx = {
+      sessionId: "session-remote",
+      projectDirs: ["/remote-project"],
+      primaryProjectDir: "/remote-project",
+      sessionDir: "/remote-project/.session",
+      sandbox,
+    } as ToolEnvironment;
+
+    const globTool = createGlobTool({ agentContext: ctx });
+    const globResult = (await globTool.execute(
+      { limit: 20, pattern: "**/*.ts" },
+      run
+    )) as unknown as SearchResult;
+
+    const grepTool = createGrepTool({ agentContext: ctx });
+    const grepResult = (await grepTool.execute(
+      {
+        context: 0,
+        ignoreCase: false,
+        limit: 20,
+        literal: true,
+        pattern: "remote-hit",
+      },
+      run
+    )) as unknown as SearchResult;
+
+    expect({
+      globCode: globResult.code,
+      globOutput: globResult.output,
+      grepCode: grepResult.code,
+      grepOutput: grepResult.output.trim(),
+      execCalls: sandbox.calls,
+    }).toStrictEqual({
+      globCode: "ok",
+      globOutput: "/remote-project/src/app.ts",
+      grepCode: "ok",
+      grepOutput:
+        "/remote-project/src/app.ts:1:export const marker = 'remote-hit';",
+      execCalls: [],
+    });
+  });
+
+  test("glob and grep fall back cleanly to sandbox.exec when sandbox omits native search", async () => {
+    const sandbox = createFakeSandbox({
+      cwd: "/fallback-project",
+      withoutSearch: true,
+      exec: (_command, options) => {
+        options.onData?.(
+          "stdout",
+          Buffer.from("/fallback-project/a.ts:1:hit\n")
+        );
+        return {
+          aborted: false,
+          durationMs: 1,
+          exitCode: 0,
+          signal: null,
+          timedOut: false,
+        };
+      },
+    });
+    const ctx = {
+      sessionId: "session-fallback",
+      projectDirs: ["/fallback-project"],
+      primaryProjectDir: "/fallback-project",
+      sessionDir: "/fallback-project/.session",
+      sandbox,
+    } as ToolEnvironment;
+
+    const globTool = createGlobTool({
+      agentContext: ctx,
+      ripgrepAvailable: () => Promise.resolve(true),
+    });
+    const grepTool = createGrepTool({
+      agentContext: ctx,
+      ripgrepAvailable: () => Promise.resolve(true),
+    });
+
+    const globResult = (await globTool.execute(
+      { limit: 10, pattern: "*.ts" },
+      run
+    )) as unknown as SearchResult;
+    const grepResult = (await grepTool.execute(
+      {
+        context: 0,
+        ignoreCase: false,
+        limit: 10,
+        literal: true,
+        pattern: "hit",
+      },
+      run
+    )) as unknown as SearchResult;
+
+    expect({
+      globCode: globResult.code,
+      grepCode: grepResult.code,
+      execCount: sandbox.calls.length,
+    }).toStrictEqual({
+      globCode: "ok",
+      grepCode: "ok",
+      execCount: 2,
+    });
   });
 });

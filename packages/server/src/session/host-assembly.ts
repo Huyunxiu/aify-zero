@@ -49,7 +49,6 @@ import type {
   BotToolGroups,
   MemoryScopeRef,
 } from "@workspace/agent-client";
-import { skillReadOnlyDirs } from "@workspace/agent/skill";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 
@@ -99,10 +98,7 @@ export interface HostAssemblyDeps {
   /** Cross-session Memory Adapter mounted per session Run. */
   readonly memoryAdapter: Pick<MemoryAdapter, "mountSession">;
   /** Installed Plugin and standalone Registry Item runtime provider. */
-  readonly plugins?: Pick<
-    PluginService,
-    "getActiveMcpServers" | "getActiveReadOnlyDirs" | "skillSource"
-  >;
+  readonly plugins?: Pick<PluginService, "getActiveMcpServers" | "skillSource">;
   /** Three-tier Capability Scope and Workspace Trust resolver for per-session Plugins. */
   readonly resolveSessionPlugins?: SessionPluginResolver["resolveForSession"];
   /** Resource Lease registry pinning mounted `managed-copy` Install Revisions per Assembly Generation. */
@@ -408,11 +404,12 @@ async function assembleHost(
     : resolvedPlugins !== undefined
       ? resolvedPlugins.mcpServers
       : (deps.plugins?.getActiveMcpServers() ?? []);
-  const pluginReadOnlyDirs = skipPluginsForPurpose
+  // Only repo-local trusted Plugin directories (living inside the Project's
+  // Computer) appear in `resolvedPlugins.readOnlyDirs`; Brain-owned Skills and
+  // Brain-installed Plugins are never mounted into the session Sandbox (ADR-0099).
+  const repoPluginReadOnlyDirs = skipPluginsForPurpose
     ? []
-    : resolvedPlugins !== undefined
-      ? resolvedPlugins.readOnlyDirs
-      : (deps.plugins?.getActiveReadOnlyDirs() ?? []);
+    : (resolvedPlugins?.readOnlyDirs ?? []);
   const pluginWritableDirs = skipPluginsForPurpose
     ? []
     : (resolvedPlugins?.writableDirs ?? []);
@@ -463,6 +460,8 @@ async function assembleHost(
     input.computer === undefined
       ? bot.env
       : { ...input.computer.env, ...bot.env };
+  // Brain-owned Skills and Plugins are served directly by the Brain; never mount
+  // Brain-local skill or plugin paths into the session Sandbox (ADR-0099).
   const sandbox = await deps.sandboxes.acquire({
     sessionId: input.sessionId,
     computerId: input.computerId,
@@ -475,10 +474,9 @@ async function assembleHost(
     projectDirs: directories.projectDirs,
     sessionDir,
     sandbox: input.sandboxConfig,
-    readOnlyDirs: [
-      ...skillReadOnlyDirs(directories.botSkillsDir),
-      ...pluginReadOnlyDirs,
-    ],
+    ...(repoPluginReadOnlyDirs.length > 0
+      ? { readOnlyDirs: repoPluginReadOnlyDirs }
+      : {}),
     ...(pluginWritableDirs.length > 0
       ? { writableDirs: pluginWritableDirs }
       : {}),

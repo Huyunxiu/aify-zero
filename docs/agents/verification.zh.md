@@ -63,6 +63,17 @@ e2e。
 `docs/verify-aify-zero/features/README.md` 的特性地图。缺少任意一处时，
 `check:verify-guide` 会失败。
 
+某个界面视图调用的服务器路由、工具或 Sandbox 动作，也是该界面表面的一部分。改动涉及这条
+路径时，在 Audit 前跑通该视图的 e2e 用例。
+
+`check:verify-guide` 还要求 `packages/ui/src/blocks/session-panel/views.tsx` 中每个可选的会话
+面板视图都指向一个在两个验收入口都已登记的浏览器 e2e 用例，或在
+`scripts/e2e-guide-coverage.ts` 中写明显式原因。新可选视图既没有用例也没有原因时，检查会失败。
+
+验收标准点名某种验证产物时（例如「Files/Changes/Terminal 的 UI E2E」），Spec 审查与 Audit
+必须引用仓库中的具体文件及其 `N passed` 行。文件不存在时，记为 Must-Fix，或在门禁通过前把
+缺失的产物作为 Follow-Up 写进 issue。
+
 最终输出里的 `N passed` 行是 Audit 证据的一部分。`verify:changed` 或 `vp run ready`
 通过不能代替它：这两条命令不会启动浏览器或 API 进程。用例还没跑时，Audit 的界面覆盖表把
 该行标为 `UNEXECUTED`，不是 `PROVEN`。

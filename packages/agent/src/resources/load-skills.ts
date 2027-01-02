@@ -78,6 +78,7 @@ export class FileSystemSkillSource implements SkillSource {
     });
     return manager.scan({
       projectDir: context.projectDir,
+      ...(context.sandbox === undefined ? {} : { sandbox: context.sandbox }),
       scanProject: this.#options.scanProject,
       botSkillsDir: this.#options.botSkillsDir,
       globalMode: this.#options.globalMode,

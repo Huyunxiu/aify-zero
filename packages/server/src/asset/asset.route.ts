@@ -15,6 +15,7 @@
  * shape is the one every caller already has without encoding base64 first.
  */
 import { ASSET_MAX_BYTES } from "@workspace/agent-client";
+import { createHostSandbox } from "@workspace/sandbox";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
@@ -101,7 +102,15 @@ export function registerPublicAssetRoutes(
 
     return await serveVersionedFile(
       c.req.raw,
-      { primaryDir: target.dir, roots: [target.dir] },
+      {
+        primaryDir: target.dir,
+        roots: [target.dir],
+        sandbox: createHostSandbox({
+          id: `asset:${assetOwnerKey(target.owner)}`,
+          projectDirs: [target.dir],
+          sessionDir: target.dir,
+        }),
+      },
       fileName
     );
   });

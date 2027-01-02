@@ -97,6 +97,7 @@ import {
 import type { LocalComputerProbeFn } from "./routers/computer/computer.probe";
 import { createComputerRepository } from "./routers/computer/computer.repository";
 import { createComputerService } from "./routers/computer/computer.service";
+import type { RemoteComputerClient } from "./routers/computer/computer.service";
 import { createDictRepository } from "./routers/dict/dict.repository";
 import { createProjectRepository } from "./routers/project/project.repository";
 import { createProjectService } from "./routers/project/project.service";
@@ -126,6 +127,7 @@ import { createEventLogCompressor } from "./storage/event-log-compressor";
 import type { SessionEventLogBackend } from "./storage/event-log/types";
 import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";
+import { spawnShellPty } from "./terminal/pty";
 import {
   createBotsChangedChannel,
   createDeliverablesChangedChannel,
@@ -187,6 +189,10 @@ export interface CreateServerRuntimeOptions {
   readonly probeLocalComputer?: LocalComputerProbeFn;
   /** Optional sandbox adapter factory overrides (used by tests). */
   readonly sandboxAdapterFactories?: SandboxRegistryOptions["adapterFactories"];
+  /** Optional Remote Computer execution client resolver (WS/SSH transports or test fakes). */
+  readonly resolveRemoteComputer?: (
+    computerId: string
+  ) => RemoteComputerClient | undefined;
 }
 
 /**
@@ -372,9 +378,18 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const sandboxes = createSandboxRegistry({
     env,
     handleStore: sandboxHandleStore,
+    spawnPty: spawnShellPty,
     ...(options.sandboxAdapterFactories === undefined
       ? {}
       : { adapterFactories: options.sandboxAdapterFactories }),
+    ...(options.resolveRemoteComputer === undefined
+      ? {}
+      : {
+          resolveRemoteAdapter: (computerId, tier, image) =>
+            options
+              .resolveRemoteComputer?.(computerId)
+              ?.resolveAdapter(tier, image),
+        }),
   });
   /**
    * The Bot management port, bound after the Bot service exists.
@@ -398,6 +413,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     ...(options.probeLocalComputer === undefined
       ? {}
       : { probeLocal: options.probeLocalComputer }),
+    ...(options.resolveRemoteComputer === undefined
+      ? {}
+      : { resolveRemoteComputer: options.resolveRemoteComputer }),
   });
   const projectRepo = createProjectRepository(options.db, allowRuleRepo);
   const dictRepo = createDictRepository(options.db);
@@ -975,6 +993,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const resolveSessionWorkspace = createWorkspaceService({
     store,
     resolveDirectories: resolveSessionDirectories,
+    resolveComputerForRun: (computerId) =>
+      computerService.resolveComputerForRun(computerId),
+    sandboxes,
     paths,
   });
   const loadAllowRules = async (input: {

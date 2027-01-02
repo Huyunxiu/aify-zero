@@ -27,7 +27,6 @@ import type { RawData, WebSocket } from "ws";
 
 import { ApiError } from "./errors";
 import type { ServerRuntime } from "./runtime";
-import { spawnShellPty } from "./terminal/pty";
 import type { SpawnShellPty } from "./terminal/pty";
 import { acceptTerminal } from "./terminal/session";
 import type { TerminalTransport } from "./terminal/session";
@@ -152,8 +151,10 @@ const rejectUpgrade = (socket: Duplex, status: number): void => {
     401: "Unauthorized",
     403: "Forbidden",
     404: "Not Found",
+    409: "Conflict",
     429: "Too Many Requests",
     500: "Internal Server Error",
+    501: "Not Implemented",
   };
 
   socket.end(
@@ -284,14 +285,6 @@ export const attachWebSocket = (
   });
   const terminalClients = new Set<WebSocket>();
   const maxSessions = terminal.maxSessions ?? DEFAULT_MAX_TERMINAL_SESSIONS;
-  const resolveCwd =
-    terminal.resolveCwd ??
-    (async (sessionId: string): Promise<string> => {
-      const workspace = await runtime.resolveSessionWorkspace(sessionId);
-
-      return workspace.primaryDir;
-    });
-  const spawn = terminal.spawn ?? spawnShellPty;
 
   const handleTerminalUpgrade = async (
     request: IncomingMessage,
@@ -323,12 +316,37 @@ export const attachWebSocket = (
     }
 
     let cwd: string;
+    let spawn: SpawnShellPty;
 
     try {
-      cwd = await resolveCwd(sessionId);
+      if (terminal.resolveCwd !== undefined && terminal.spawn !== undefined) {
+        cwd = await terminal.resolveCwd(sessionId);
+        ({ spawn } = terminal);
+      } else {
+        const workspace = await runtime.resolveSessionWorkspace(sessionId);
+        cwd =
+          terminal.resolveCwd === undefined
+            ? workspace.primaryDir
+            : await terminal.resolveCwd(sessionId);
+        if (terminal.spawn !== undefined) {
+          ({ spawn } = terminal);
+        } else {
+          const openPty = workspace.sandbox.openPty?.bind(workspace.sandbox);
+          if (openPty === undefined) {
+            rejectUpgrade(socket, 501);
+            return;
+          }
+          spawn = (spawnOptions) => openPty(spawnOptions);
+        }
+      }
     } catch (error) {
       if (error instanceof ApiError) {
-        rejectUpgrade(socket, error.status === 404 ? 404 : 500);
+        rejectUpgrade(
+          socket,
+          error.status === 400 || error.status === 404 || error.status === 409
+            ? error.status
+            : 500
+        );
       } else {
         logger.error("[ws] terminal workspace resolution failed", error);
         rejectUpgrade(socket, 500);

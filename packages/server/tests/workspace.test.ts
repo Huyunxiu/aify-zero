@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createHostSandbox } from "@workspace/sandbox";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { serveWorkspaceFile } from "../src/routers/workspace/workspace.file-route";
@@ -75,7 +76,15 @@ describe("workspace files", () => {
     await symlink(join(root, "sub"), join(root, "link-in"));
     await symlink(join(root, "a.txt"), join(root, "link-file"));
 
-    workspace = { primaryDir: root, roots: [root] };
+    workspace = {
+      primaryDir: root,
+      roots: [root],
+      sandbox: createHostSandbox({
+        id: "workspace-test",
+        projectDirs: [root],
+        sessionDir: root,
+      }),
+    };
   });
 
   afterAll(async () => {

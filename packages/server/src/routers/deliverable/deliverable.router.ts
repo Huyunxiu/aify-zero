@@ -1,4 +1,4 @@
-import path from "node:path";
+import { pathApiFor } from "@workspace/sandbox";
 
 /**
  * Kernel Deliverable (`Outputs`) procedures: list, inspect, archive, delete,
@@ -156,8 +156,9 @@ export function createDeliverableRouter(runtime: ServerRuntime) {
 
       const workspace = await runtime.resolveSessionWorkspace(input.sessionId);
       const resolvedFile = await resolveRegularFile(workspace, input.path);
-      const entryDir = path.dirname(resolvedFile.realPath);
-      const entryName = path.basename(resolvedFile.realPath);
+      const api = pathApiFor(resolvedFile.realPath);
+      const entryDir = api.dirname(resolvedFile.realPath);
+      const entryName = api.basename(resolvedFile.realPath);
       const minted = runtime.pluginRenderTickets.mint({
         sessionId: input.sessionId,
         canonicalId: "kernel:workspace",

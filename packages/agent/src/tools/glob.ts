@@ -121,7 +121,7 @@ const emptyMetadata = (path: string, exitCode: number | null) => ({
 
 const createGlobTool = ({
   agentContext,
-  ripgrepAvailable = getRipgrepAvailable,
+  ripgrepAvailable,
 }: CreateGlobToolProps) =>
   tool<GlobToolInput, GlobToolOutput, AgentContext>({
     description: DESCRIPTION,
@@ -134,9 +134,90 @@ const createGlobTool = ({
         MAX_LIMIT
       );
 
+      // Prefer native sandbox search when supported so Remote Computers run
+      // search locally without host ripgrep lookups or POSIX shell quoting.
+      if (sandbox.glob !== undefined && ripgrepAvailable === undefined) {
+        let searchResult;
+        try {
+          searchResult = await sandbox.glob({
+            pattern: input.pattern,
+            path: normalizedPath,
+            limit: effectiveLimit,
+            ...(abortSignal === undefined ? {} : { signal: abortSignal }),
+          });
+        } catch (error) {
+          return {
+            output: `Glob failed: ${getErrorMessage(error)}`,
+            code: "error",
+            metadata: emptyMetadata(normalizedPath, null),
+          };
+        }
+
+        if (searchResult.aborted) {
+          return {
+            output: "Glob search was aborted.",
+            code: "error",
+            metadata: emptyMetadata(normalizedPath, searchResult.exitCode),
+          };
+        }
+
+        if (searchResult.error !== undefined) {
+          return {
+            output: searchResult.error,
+            code: "error",
+            metadata: emptyMetadata(normalizedPath, searchResult.exitCode),
+          };
+        }
+
+        const paths = searchResult.paths.map((line) => normalizePath(line));
+        if (paths.length === 0) {
+          return {
+            output: "No files found.",
+            code: "ok",
+            metadata: emptyMetadata(normalizedPath, searchResult.exitCode),
+          };
+        }
+
+        const truncated = truncateContent({
+          content: paths.join("\n"),
+          maxBytes: MAX_BYTES,
+          maxLines: effectiveLimit,
+        });
+
+        const notices: string[] = [];
+        if (truncated.truncatedByLines) {
+          notices.push(
+            `Match limit reached (${effectiveLimit}). Use a larger limit or more specific pattern.`
+          );
+        }
+        if (truncated.truncatedByBytes) {
+          notices.push(
+            "Output truncated due to size. Use a more specific path or pattern."
+          );
+        }
+
+        const content =
+          notices.length > 0
+            ? truncated.lines.join("\n") + `\n\n[${notices.join(" ")}]`
+            : truncated.lines.join("\n");
+
+        return {
+          output: content,
+          code: "ok",
+          metadata: {
+            count: truncated.outputLines,
+            path: normalizedPath,
+            truncatedByBytes: truncated.truncatedByBytes,
+            truncatedByLines: truncated.truncatedByLines,
+            exitCode: searchResult.exitCode,
+          },
+        };
+      }
+
+      const checkRipgrep = ripgrepAvailable ?? getRipgrepAvailable;
       // One behaviour: without ripgrep the search cannot run the way the
       // description says, so it says so instead of searching other files.
-      if (!(await ripgrepAvailable())) {
+      if (!(await checkRipgrep())) {
         return {
           output:
             "Glob needs ripgrep, which cannot run here. Nothing was searched.",

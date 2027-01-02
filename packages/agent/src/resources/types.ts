@@ -1,14 +1,17 @@
+import type { Sandbox } from "@workspace/sandbox";
+
 import type { ContextFile } from "../context-files";
 import type { SkillInfo } from "../skill/skill-types";
 
 /**
- * 加载资源时能拿到的环境。
+ * Context available when loading Skills and context files.
  *
- * `projectDir` 给文件系统源用；`userId` / `projectId` 留给以后接入数据库时
- * 做租户过滤，文件系统源会忽略它们。
+ * `projectDir` and `sandbox` serve project-level resources (`AGENTS.md` and
+ * `.agents/skills/`) through the session Sandbox instead of host disk.
  */
 export type ResourceLoadContext = {
   projectDir: string;
+  sandbox?: Sandbox;
   userId?: string;
   projectId?: string;
 };
