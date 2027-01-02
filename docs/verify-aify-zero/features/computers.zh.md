@@ -81,8 +81,8 @@ API 回读使用 `.e2e/verify/current.json` 中的机器令牌和 `Bearer` 鉴�
 
 ## 注意事项
 
-- `vp install`、`vp run ready` 与 `vp run e2e` 会在运行测试前构建 `@workspace/worker`。
-  直接执行 `vp test` 或在开发态读取 `/api/worker/bundle` 前，需先执行
+- `vp install`、`vp run verify:changed`、`vp run ready` 与 `vp run e2e` 会在运行测试前构建
+  `@workspace/worker`。直接执行 `vp test` 或在开发态读取 `/api/worker/bundle` 前，需先执行
   `vp run @workspace/worker#build`。
 - `status = "offline"` 或 `"version_mismatch"` 的远端电脑在运行时以 `COMPUTER_UNAVAILABLE`
   失败关闭，绝不回退到本机电脑。
