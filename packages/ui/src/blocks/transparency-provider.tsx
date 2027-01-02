@@ -5,6 +5,7 @@ import {
 } from "@workspace/ui/theme/background-image";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -132,7 +133,7 @@ function useBackgroundImage(enabled: boolean) {
 }
 
 function useTransparencySettings() {
-  const [enabled, setEnabled] = useState(
+  const [enabled, setEnabledState] = useState(
     () => localStorage.getItem(TRANSPARENCY) === "true"
   );
   const background = useBackgroundImage(enabled);
@@ -145,7 +146,7 @@ function useTransparencySettings() {
         return;
       }
       if (event.key === TRANSPARENCY || event.key === null) {
-        setEnabled(localStorage.getItem(TRANSPARENCY) === "true");
+        setEnabledState(localStorage.getItem(TRANSPARENCY) === "true");
       }
     }
     window.addEventListener("storage", sync);
@@ -185,15 +186,17 @@ function useTransparencySettings() {
     };
   }, [enabled, background.hasImage, blur.value]);
 
+  const setEnabled = useCallback((value: boolean) => {
+    localStorage.setItem(TRANSPARENCY, String(value));
+    setEnabledState(value);
+  }, []);
+
   return {
     enabled,
     background,
     level,
     blur,
-    setEnabled: (value: boolean) => {
-      localStorage.setItem(TRANSPARENCY, String(value));
-      setEnabled(value);
-    },
+    setEnabled,
   };
 }
 

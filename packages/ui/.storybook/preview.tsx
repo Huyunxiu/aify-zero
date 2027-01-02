@@ -1,6 +1,6 @@
 import type { Decorator, Preview } from "@storybook/react-vite";
 import type { ReactNode } from "react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect } from "react";
 
 import { LangProvider, useLang } from "../src/blocks/lang-provider";
 import { SubagentOpenerProvider } from "../src/blocks/session/subagent-open";
@@ -66,7 +66,6 @@ function ToolbarEnvironment({
   const { setThemeId, setModePreference } = useTheme();
   const { setLang } = useLang();
   const { setEnabled } = useTransparency();
-  const lastTransparency = useRef<"off" | "on" | undefined>(undefined);
 
   useLayoutEffect(() => {
     if (theme !== undefined) {
@@ -85,14 +84,10 @@ function ToolbarEnvironment({
   }, [language, setLang]);
 
   useLayoutEffect(() => {
-    if (
-      transparency === undefined ||
-      lastTransparency.current === transparency
-    ) {
+    if (transparency === undefined) {
       return;
     }
 
-    lastTransparency.current = transparency;
     setEnabled(transparency === "on");
   }, [setEnabled, transparency]);
 
