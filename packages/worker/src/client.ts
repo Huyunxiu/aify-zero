@@ -622,12 +622,17 @@ export function createWorkerClient(
   };
 
   const resumeOneExec = (exec: ActiveClientExec): void => {
+    const resumeTransport = currentTransport;
     void call("exec.resume", {
       execId: exec.execId,
       fromByte: exec.receivedBytes,
     })
       .then(({ result }) => {
-        if (exec.settled) {
+        if (
+          exec.settled ||
+          currentTransport !== resumeTransport ||
+          !transportConnected
+        ) {
           return;
         }
         const resumeResult = result as ExecResumeResult;
@@ -652,7 +657,7 @@ export function createWorkerClient(
         exec.disconnectDeadline = undefined;
       })
       .catch((error: unknown) => {
-        if (exec.settled) {
+        if (exec.settled || currentTransport !== resumeTransport) {
           return;
         }
         // If the transport dropped again mid-resume, keep waiting until the
@@ -837,7 +842,10 @@ export function createWorkerClient(
             onSent: () => {
               exec.startedOnWorker = true;
             },
-            isCanceled: () => exec.settled || exec.waitingForReconnect,
+            isCanceled: () =>
+              exec.settled ||
+              exec.waitingForReconnect ||
+              Boolean(exec.signal?.aborted),
           }
         )
           .then(() => {

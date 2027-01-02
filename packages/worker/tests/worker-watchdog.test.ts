@@ -217,14 +217,11 @@ describe("standalone aify worker watchdog self-update", () => {
     const watchdog = startWorkerWatchdog({
       brainUrl: brain.origin,
       bundlePath,
-      childArgs: [
-        "worker",
-        "start",
-        "--brain-url",
-        brain.origin,
-        "--token",
-        "test-token",
-      ],
+      childArgs: ["worker", "start", "--brain-url", brain.origin],
+      env: {
+        ...process.env,
+        AIFY_COMPUTER_TOKEN: "test-secret-watchdog-token",
+      },
       pollIntervalMs: 0,
       onLog: () => undefined,
       onUpdated: (info) => {
@@ -246,10 +243,35 @@ describe("standalone aify worker watchdog self-update", () => {
       canSelfUpdate: true,
     });
 
-    // Start an in-flight command on v1 that must complete cleanly before restart.
+    // Start an in-flight command on v1 that must complete cleanly before restart,
+    // and verify the scrubbed Computer Token is never inherited by child commands.
     const sandboxHandle = await conn1.client
       .resolveAdapter("direct", undefined)
       .acquire({ id: "drain-sess", projectDirs: [workDir], sessionDir });
+
+    let tokenCheckOut = "";
+    const tokenCheck = await sandboxHandle.sandbox.execFile(
+      process.execPath,
+      [
+        "-e",
+        "process.stdout.write(JSON.stringify({ hasTokenEnv: 'AIFY_COMPUTER_TOKEN' in process.env }));",
+      ],
+      {
+        cwd: workDir,
+        onData: (channel, chunk) => {
+          if (channel === "stdout") {
+            tokenCheckOut += chunk.toString("utf-8");
+          }
+        },
+      }
+    );
+    expect({
+      exitCode: tokenCheck.exitCode,
+      tokenCheck: JSON.parse(tokenCheckOut),
+    }).toStrictEqual({
+      exitCode: 0,
+      tokenCheck: { hasTokenEnv: false },
+    });
 
     let stdout = "";
     let startedSeen!: () => void;

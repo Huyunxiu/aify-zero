@@ -430,7 +430,7 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
     const sessionDir = makeTempDir("aify-orphan-ttl-sess-");
     const runtime = createWorkerRuntime({
       orphanExecTtlMs: 120,
-      completedExecTtlMs: 100,
+      completedExecTtlMs: 300,
     });
     cleanups.push(async () => {
       await runtime.shutdown();
@@ -518,7 +518,7 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
 
     const beforeEvict = await client2.execStatus(capturedExecId);
     await new Promise((resolve) => {
-      setTimeout(resolve, 180);
+      setTimeout(resolve, 380);
     });
     const afterEvict = await client2.execStatus(capturedExecId);
 
@@ -712,6 +712,66 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
 
     await waitFirst;
     await expect(runtime.waitForIdle(3000)).resolves.toBeTruthy();
+  });
+
+  test("rejects new exec.start calls with WORKER_DRAINING while draining for an update", async () => {
+    const root = makeTempDir("aify-worker-draining-");
+    const sessionDir = makeTempDir("aify-worker-draining-sess-");
+
+    const runtime = createWorkerRuntime();
+    cleanups.push(() => runtime.shutdown());
+
+    const [brainT, workerT] = createInProcessTransportPair();
+    runtime.attach(workerT);
+    const client = createWorkerClient(brainT, { disconnectGraceMs: 5000 });
+    cleanups.push(() => {
+      client.close();
+      return Promise.resolve();
+    });
+
+    const handle = await client
+      .resolveAdapter("direct", undefined)
+      .acquire({ id: "draining-test", projectDirs: [root], sessionDir });
+
+    let stdout = "";
+    let sawFirst!: () => void;
+    const waitFirst = new Promise<void>((resolve) => {
+      sawFirst = resolve;
+    });
+
+    const inFlight = handle.sandbox.execFile(
+      process.execPath,
+      [
+        "-e",
+        "process.stdout.write('IN_FLIGHT\\n'); setTimeout(() => { process.stdout.write('DONE\\n'); process.exit(0); }, 180);",
+      ],
+      {
+        cwd: root,
+        onData: (ch, chunk) => {
+          if (ch === "stdout") {
+            stdout += chunk.toString("utf-8");
+            if (stdout.includes("IN_FLIGHT")) {
+              sawFirst();
+            }
+          }
+        },
+      }
+    );
+
+    await waitFirst;
+    runtime.beginDrain();
+
+    await expect(
+      handle.sandbox.execFile(process.execPath, ["-e", "process.exit(0);"], {
+        cwd: root,
+      })
+    ).rejects.toMatchObject({ code: "WORKER_DRAINING" });
+
+    const finished = await inFlight;
+    expect({ exitCode: finished.exitCode, stdout }).toStrictEqual({
+      exitCode: 0,
+      stdout: "IN_FLIGHT\nDONE\n",
+    });
   });
 
   test("negotiates major protocol version and preserves WorkerProtocolVersionError on mismatched wire frames", async () => {

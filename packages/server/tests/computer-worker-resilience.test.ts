@@ -24,6 +24,8 @@ import type { ConnectedWorkerHandle, WatchdogHandle } from "@workspace/worker";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 
 import { createApp } from "../src/app";
+import { createComputerHub } from "../src/computer/hub";
+import type { ComputerRepository } from "../src/routers/computer/computer.repository";
 import { attachWebSocket } from "../src/ws";
 import { createTestServer } from "./helpers";
 import type { CreateTestServerOptions, TestServer } from "./helpers";
@@ -606,6 +608,115 @@ describe("Brain + Worker resilience: exec.resume, grace pause, version_mismatch,
       });
       await conn1.close();
     } finally {
+      await workerRuntime.shutdown();
+    }
+  });
+
+  test("preserves grace-window waiting execs when a reconnecting socket drops during status registration", async () => {
+    const workDir = makeTempDir("aify-hub-reg-race-");
+    const sessionDir = makeTempDir("aify-hub-reg-race-sess-");
+
+    let pauseNextOnlineWrite = false;
+    let onlineWriteStarted!: () => void;
+    let releaseOnlineWrite!: () => void;
+    const waitOnlineWriteStarted = new Promise<void>((resolve) => {
+      onlineWriteStarted = resolve;
+    });
+    const onlineWriteGate = new Promise<void>((resolve) => {
+      releaseOnlineWrite = resolve;
+    });
+
+    const repo = {
+      async updateRow(_id: string, patch: { status?: string }) {
+        if (pauseNextOnlineWrite && patch.status === "online") {
+          pauseNextOnlineWrite = false;
+          onlineWriteStarted();
+          await onlineWriteGate;
+        }
+      },
+    } as unknown as ComputerRepository;
+
+    const hub = createComputerHub({
+      computers: repo,
+      pingIntervalMs: 0,
+      disconnectGraceMs: 10_000,
+    });
+    const workerRuntime = createWorkerRuntime();
+
+    try {
+      const [brainT1, workerT1] = createInProcessTransportPair();
+      workerRuntime.attach(workerT1);
+      const t1Result = await hub.acceptWorkerConnection(
+        "comp-reg-race",
+        brainT1
+      );
+      expect(t1Result.ok).toBeTruthy();
+
+      const remote = hub.getClient("comp-reg-race");
+      expect(remote).toBeDefined();
+      const handle = await remote!
+        .resolveAdapter("direct", undefined)
+        .acquire({ id: "reg-race-sess", projectDirs: [workDir], sessionDir });
+
+      let stdout = "";
+      let sawPart1!: () => void;
+      const waitPart1 = new Promise<void>((resolve) => {
+        sawPart1 = resolve;
+      });
+
+      const execPromise = handle.sandbox.execFile(
+        process.execPath,
+        [
+          "-e",
+          "process.stdout.write('REG1\\n'); setTimeout(() => { process.stdout.write('REG2\\n'); process.exit(0); }, 250);",
+        ],
+        {
+          cwd: workDir,
+          onData: (ch, chunk) => {
+            if (ch === "stdout") {
+              stdout += chunk.toString("utf-8");
+              if (stdout.includes("REG1")) {
+                sawPart1();
+              }
+            }
+          },
+        }
+      );
+
+      await waitPart1;
+
+      // Drop T1 so the client enters drainingClients.
+      workerT1.close(1006, "first drop");
+
+      // Reconnect on T2, pausing inside `enqueueStatusWrite({ status: "online" })`.
+      pauseNextOnlineWrite = true;
+      const [brainT2, workerT2] = createInProcessTransportPair();
+      workerRuntime.attach(workerT2);
+      const acceptT2 = hub.acceptWorkerConnection("comp-reg-race", brainT2);
+
+      await waitOnlineWriteStarted;
+      // Drop T2 WHILE registration is still awaiting the DB status write.
+      workerT2.close(1006, "drop during registration");
+      releaseOnlineWrite();
+      const t2Result = await acceptT2;
+      expect(t2Result.ok).toBeFalsy();
+
+      // Reconnect on T3: the original client must still be preserved and resume cleanly.
+      const [brainT3, workerT3] = createInProcessTransportPair();
+      workerRuntime.attach(workerT3);
+      const t3Result = await hub.acceptWorkerConnection(
+        "comp-reg-race",
+        brainT3
+      );
+      expect(t3Result.ok).toBeTruthy();
+
+      const result = await execPromise;
+      expect({ exitCode: result.exitCode, stdout }).toStrictEqual({
+        exitCode: 0,
+        stdout: "REG1\nREG2\n",
+      });
+    } finally {
+      hub.closeAll();
       await workerRuntime.shutdown();
     }
   });

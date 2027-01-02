@@ -329,6 +329,7 @@ export function createComputerHub(options: ComputerHubOptions) {
 
     const offClose = client.onClose(() => {
       clearEntryHeartbeat(entry);
+      entry.offClose();
       if (active.get(computerId) === entry) {
         active.delete(computerId);
         notifyDisconnected(entry);

@@ -136,6 +136,10 @@ async function runConnectedLoop(options: {
   readonly token: string;
   readonly name: string;
 }): Promise<number> {
+  // Scrub the secret Computer Token from process.env before any agent command
+  // or PTY can inherit it via default envMode="inherit".
+  delete process.env.AIFY_COMPUTER_TOKEN;
+
   const watchdogManaged =
     process.env[WORKER_WATCHDOG_ENV] === "1" &&
     typeof process.send === "function";
@@ -362,6 +366,7 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
       stringFlag(flags, "--token") ??
       process.env.AIFY_COMPUTER_TOKEN?.trim() ??
       saved?.token;
+    delete process.env.AIFY_COMPUTER_TOKEN;
     const name = saved?.name ?? "Remote Computer";
 
     if (!brainUrl || !token) {
