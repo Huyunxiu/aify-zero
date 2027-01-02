@@ -183,6 +183,35 @@
         "offline": "离线",
         "version_mismatch": "版本不兼容"
       },
+      "network": {
+        "title": "网络接入",
+        "brainIdLabel": "大脑身份 ID",
+        "copyBrainId": "复制大脑身份 ID",
+        "lanAccessLabel": "允许局域网内其他设备连接",
+        "lanAccessPort": "固定端口 {{port}}",
+        "mdnsActive": "mDNS 广播中",
+        "mdnsLabel": "局域网自动发现（mDNS）",
+        "customOriginLabel": "自定义公网地址",
+        "customOriginPlaceholder": "https://brain.example.com",
+        "envOverride": "已由 AIFY_PUBLIC_ORIGIN 覆盖",
+        "loopbackWarning": "当前大脑仅监听本机回环地址（127.0.0.1），其他电脑暂时无法直接连入。",
+        "enableLanNow": "开启局域网访问",
+        "lanEnabledToast": "已开启局域网访问（端口 {{port}}）。",
+        "lanDisabledToast": "已关闭局域网访问。",
+        "accessMode": {
+          "loopback_only": "仅本机",
+          "lan": "局域网",
+          "public": "外部可达"
+        },
+        "endpointKind": {
+          "lan": "局域网",
+          "tailnet": "Tailnet",
+          "public": "公网",
+          "relay": "中继",
+          "loopback": "本机"
+        },
+        "unreachableTag": "不可达"
+      },
       "pairDialog": {
         "title": "配对远端电脑",
         "description": "生成 10 分钟内有效的一次性配对码，并在目标电脑上运行纯 Worker 命令。",
@@ -193,9 +222,17 @@
         "codeLabel": "配对码",
         "copyCode": "复制配对码",
         "expiresAt": "有效期至 {{time}}",
+        "endpointLabel": "大脑接入地址",
+        "customEndpointOption": "手动填写地址…",
+        "customOriginLabel": "自定义大脑地址",
+        "customOriginPlaceholder": "https://brain.example.com",
         "tabSh": "macOS / Linux",
         "tabPs1": "Windows PowerShell",
         "tabCli": "CLI",
+        "tabQr": "二维码",
+        "qrLabel": "配对二维码",
+        "deepLinkLabel": "配对深链",
+        "copyDeepLink": "复制深链",
         "commandLabel": "Worker 命令",
         "copyCommand": "复制命令",
         "done": "完成"
