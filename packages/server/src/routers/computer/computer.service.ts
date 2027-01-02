@@ -21,17 +21,14 @@ import {
 import type { ComputerModel } from "@workspace/db";
 import { normalizeOsAbsoluteDir, validateLocalDir } from "@workspace/sandbox";
 import type { SandboxAdapter, ValidateDirResult } from "@workspace/sandbox";
+import { buildPairingCommands } from "@workspace/shared/brain-access";
+import type { ReachableEndpoint } from "@workspace/shared/brain-access";
 import {
   WORKER_PROTOCOL_VERSION,
   WORKER_WS_CLOSE_REVOKED,
 } from "@workspace/worker";
 import type { WorkerUpdateResult } from "@workspace/worker";
 
-import {
-  posixSingleQuote,
-  WORKER_INSTALL_PS1_ROUTE,
-  WORKER_INSTALL_SH_ROUTE,
-} from "../../computer/worker-dist.route";
 import { ApiError } from "../../errors";
 import { probeLocalComputer } from "./computer.probe";
 import type { LocalComputerProbeFn } from "./computer.probe";
@@ -50,10 +47,14 @@ export interface MintedPairingCode {
   readonly id: string;
   readonly code: string;
   readonly expiresAt: number;
+  readonly brainId: string;
+  readonly brainPublicKey: string;
   readonly brainOrigin: string;
   readonly installShCommand: string;
   readonly installPs1Command: string;
   readonly cliCommand: string;
+  readonly deepLink: string;
+  readonly endpoints: readonly ReachableEndpoint[];
 }
 
 export interface ExchangePairingCodeInput {
@@ -443,6 +444,9 @@ export function createComputerService(deps: ComputerServiceDeps) {
   const createPairingCode = async (input: {
     readonly name?: string;
     readonly brainOrigin: string;
+    readonly brainId?: string;
+    readonly brainPublicKey?: string;
+    readonly endpoints?: readonly ReachableEndpoint[];
   }): Promise<MintedPairingCode> => {
     const code = `aify-pair-${randomBytes(12).toString("base64url")}`;
     const codeHash = hashComputerCredential(code);
@@ -454,25 +458,27 @@ export function createComputerService(deps: ComputerServiceDeps) {
       expiresAt: new Date(expiresAtMs),
     });
 
-    const origin = input.brainOrigin.replace(/\/+$/u, "");
-    const query = new URLSearchParams({ code });
-    if (trimmedName) {
-      query.set("name", trimmedName);
-    }
-    const shUrl = `${origin}${WORKER_INSTALL_SH_ROUTE}?${query.toString()}`;
-    const ps1Url = `${origin}${WORKER_INSTALL_PS1_ROUTE}?${query.toString()}`;
-    const cliNameFlag = trimmedName
-      ? ` --name ${posixSingleQuote(trimmedName)}`
-      : "";
+    const brainId = input.brainId ?? "";
+    const brainPublicKey = input.brainPublicKey ?? "";
+    const commands = buildPairingCommands({
+      brainOrigin: input.brainOrigin,
+      code,
+      ...(brainId.length > 0 ? { brainId } : {}),
+      ...(trimmedName ? { name: trimmedName } : {}),
+    });
 
     return {
       id: record.id,
       code,
       expiresAt: expiresAtMs,
-      brainOrigin: origin,
-      installShCommand: `curl -fsSL ${posixSingleQuote(shUrl)} | sh`,
-      installPs1Command: `irm '${ps1Url.replaceAll("'", "''")}' | iex`,
-      cliCommand: `aify worker join ${posixSingleQuote(origin)} ${posixSingleQuote(code)}${cliNameFlag}`,
+      brainId,
+      brainPublicKey,
+      brainOrigin: commands.brainOrigin,
+      installShCommand: commands.installShCommand,
+      installPs1Command: commands.installPs1Command,
+      cliCommand: commands.cliCommand,
+      deepLink: commands.deepLink,
+      endpoints: input.endpoints ? [...input.endpoints] : [],
     };
   };
 

@@ -6,6 +6,14 @@ import type {
   IsolationTier,
 } from "@workspace/agent-client";
 import {
+  buildPairingCommands,
+  normalizeHttpOrigin,
+} from "@workspace/shared/brain-access";
+import type {
+  BrainAccessSnapshot,
+  ReachableEndpoint,
+} from "@workspace/shared/brain-access";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -27,6 +35,7 @@ import {
   DialogTitle,
 } from "@workspace/ui/components/dialog";
 import { Input } from "@workspace/ui/components/input";
+import { QrCode } from "@workspace/ui/components/qr-code";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -38,6 +47,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
+import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
 import {
   AlertTriangleIcon,
@@ -64,16 +74,22 @@ import {
   SettingSeparator,
 } from "./setting-frame";
 
-type PairingTab = "sh" | "ps1" | "cli";
+type PairingTab = "sh" | "ps1" | "cli" | "qr";
+
+const CUSTOM_ENDPOINT_VALUE = "__custom__";
 
 interface PairingResult {
   readonly id: string;
   readonly code: string;
   readonly expiresAt: number;
+  readonly brainId: string;
+  readonly brainPublicKey: string;
   readonly brainOrigin: string;
   readonly installShCommand: string;
   readonly installPs1Command: string;
   readonly cliCommand: string;
+  readonly deepLink: string;
+  readonly endpoints: readonly ReachableEndpoint[];
 }
 
 function isIsolationTier(value: string): value is IsolationTier {
@@ -165,19 +181,112 @@ function ComputerMetadataLine({
   );
 }
 
+function LoopbackAccessBanner({
+  enabling,
+  onEnableLanAccess,
+}: {
+  readonly enabling: boolean;
+  readonly onEnableLanAccess: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <output className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <AlertTriangleIcon
+          className="mt-0.5 size-4 shrink-0 text-warning"
+          aria-hidden="true"
+        />
+        <span className="text-xs text-foreground">
+          {t("settings.computers.network.loopbackWarning")}
+        </span>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        loading={enabling}
+        disabled={enabling}
+        onClick={onEnableLanAccess}
+      >
+        {t("settings.computers.network.enableLanNow")}
+      </Button>
+    </output>
+  );
+}
+
 function PairComputerDialog({
   open,
   onOpenChange,
   onPairedCreated,
+  access,
+  enablingLan,
+  onEnableLanAccess,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPairedCreated: () => void;
+  readonly access: BrainAccessSnapshot | undefined;
+  readonly enablingLan: boolean;
+  readonly onEnableLanAccess: () => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [tab, setTab] = useState<PairingTab>("sh");
   const [pairing, setPairing] = useState<PairingResult | null>(null);
+  const [selectedEndpoint, setSelectedEndpoint] = useState<string>("");
+  const [selectionTouched, setSelectionTouched] = useState(false);
+  const [customOrigin, setCustomOrigin] = useState("");
+
+  const candidateEndpoints = useMemo(
+    () => access?.endpoints ?? pairing?.endpoints ?? [],
+    [access?.endpoints, pairing?.endpoints]
+  );
+
+  const defaultEndpointUrl = useMemo(
+    () =>
+      access?.recommendedEndpoint?.url ??
+      candidateEndpoints.find((ep) => ep.reachable)?.url ??
+      pairing?.brainOrigin ??
+      candidateEndpoints[0]?.url ??
+      "",
+    [access?.recommendedEndpoint?.url, candidateEndpoints, pairing?.brainOrigin]
+  );
+
+  // Auto-select a recommended or fallback endpoint while the operator has not
+  // explicitly chosen one. An explicit selection (including Local loopback) stays
+  // put across LAN toggles and poll refetches; only a missing candidate falls back.
+  useEffect(() => {
+    if (!open || selectedEndpoint === CUSTOM_ENDPOINT_VALUE) {
+      return;
+    }
+    const current = candidateEndpoints.find(
+      (ep) => ep.url === selectedEndpoint
+    );
+    const recommendedUrl = access?.recommendedEndpoint?.url;
+    if (selectedEndpoint === "" || current === undefined) {
+      const fallback = recommendedUrl ?? defaultEndpointUrl;
+      if (fallback.length > 0 && fallback !== selectedEndpoint) {
+        setSelectedEndpoint(fallback);
+      }
+      return;
+    }
+    if (
+      !selectionTouched &&
+      (current.kind === "loopback" || !current.reachable) &&
+      recommendedUrl !== undefined &&
+      recommendedUrl !== selectedEndpoint
+    ) {
+      setSelectedEndpoint(recommendedUrl);
+    }
+  }, [
+    access?.recommendedEndpoint?.url,
+    candidateEndpoints,
+    defaultEndpointUrl,
+    open,
+    selectedEndpoint,
+    selectionTouched,
+  ]);
 
   const mintMutation = useMutation({
     mutationFn: async () =>
@@ -186,6 +295,11 @@ function PairComputerDialog({
       ),
     onSuccess: (data) => {
       setPairing(data);
+      if (selectedEndpoint === "") {
+        setSelectedEndpoint(
+          access?.recommendedEndpoint?.url ?? data.brainOrigin
+        );
+      }
       onPairedCreated();
     },
     onError: (error) => {
@@ -198,17 +312,84 @@ function PairComputerDialog({
       setName("");
       setPairing(null);
       setTab("sh");
+      setSelectedEndpoint("");
+      setSelectionTouched(false);
+      setCustomOrigin("");
     }
   }, [open]);
 
+  const customOriginValidation = useMemo(() => {
+    if (selectedEndpoint !== CUSTOM_ENDPOINT_VALUE) {
+      return { normalized: null as string | null, invalid: false };
+    }
+    const trimmed = customOrigin.trim();
+    if (trimmed.length === 0) {
+      return { normalized: null as string | null, invalid: false };
+    }
+    try {
+      return { normalized: normalizeHttpOrigin(trimmed), invalid: false };
+    } catch {
+      return { normalized: null as string | null, invalid: true };
+    }
+  }, [customOrigin, selectedEndpoint]);
+
+  const effectiveOrigin = useMemo(() => {
+    if (selectedEndpoint === CUSTOM_ENDPOINT_VALUE) {
+      return customOriginValidation.normalized ?? defaultEndpointUrl;
+    }
+    return selectedEndpoint.length > 0 ? selectedEndpoint : defaultEndpointUrl;
+  }, [customOriginValidation.normalized, defaultEndpointUrl, selectedEndpoint]);
+
+  const liveCommands = useMemo(() => {
+    if (pairing === null || customOriginValidation.invalid) {
+      return null;
+    }
+    const origin =
+      effectiveOrigin.length > 0 ? effectiveOrigin : pairing.brainOrigin;
+    return buildPairingCommands({
+      brainOrigin: origin,
+      code: pairing.code,
+      ...(pairing.brainId.length > 0 ? { brainId: pairing.brainId } : {}),
+      ...(name.trim().length > 0 ? { name: name.trim() } : {}),
+    });
+  }, [customOriginValidation.invalid, effectiveOrigin, name, pairing]);
+
+  const endpointSelectItems = useMemo(() => {
+    const items = candidateEndpoints.map((ep) => {
+      const kindLabel = t(`settings.computers.network.endpointKind.${ep.kind}`);
+      const suffix = ep.reachable
+        ? ""
+        : ` (${t("settings.computers.network.unreachableTag")})`;
+      return {
+        value: ep.url,
+        label: `[${kindLabel}] ${ep.url}${suffix}`,
+      };
+    });
+    if (
+      pairing !== null &&
+      pairing.brainOrigin.length > 0 &&
+      !items.some((item) => item.value === pairing.brainOrigin)
+    ) {
+      items.unshift({
+        value: pairing.brainOrigin,
+        label: pairing.brainOrigin,
+      });
+    }
+    items.push({
+      value: CUSTOM_ENDPOINT_VALUE,
+      label: t("settings.computers.pairDialog.customEndpointOption"),
+    });
+    return items;
+  }, [candidateEndpoints, pairing, t]);
+
   const activeCommand =
-    pairing === null
+    liveCommands === null
       ? ""
       : tab === "sh"
-        ? pairing.installShCommand
+        ? liveCommands.installShCommand
         : tab === "ps1"
-          ? pairing.installPs1Command
-          : pairing.cliCommand;
+          ? liveCommands.installPs1Command
+          : liveCommands.cliCommand;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -221,6 +402,13 @@ function PairComputerDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
+          {access !== undefined && !access.hasExternalReachableEndpoint ? (
+            <LoopbackAccessBanner
+              enabling={enablingLan}
+              onEnableLanAccess={onEnableLanAccess}
+            />
+          ) : null}
+
           <div className="flex items-center gap-2">
             <Input
               aria-label={t("settings.computers.pairDialog.nameLabel")}
@@ -252,7 +440,7 @@ function PairComputerDialog({
                   <span className="text-xs font-medium text-muted-foreground">
                     {t("settings.computers.pairDialog.codeLabel")}
                   </span>
-                  <code className="rounded-md bg-card px-2 py-0.5 font-mono text-xs border border-border">
+                  <code className="rounded-md border border-border bg-card px-2 py-0.5 font-mono text-xs">
                     {pairing.code}
                   </code>
                   <CopyButton
@@ -268,39 +456,143 @@ function PairComputerDialog({
                 </span>
               </div>
 
-              <SegmentedControl
-                size="sm"
-                value={tab}
-                onValueChange={(value) => {
-                  if (value === "sh" || value === "ps1" || value === "cli") {
-                    setTab(value);
+              <div className="flex flex-col gap-2">
+                <Select
+                  items={endpointSelectItems}
+                  value={
+                    selectedEndpoint.length > 0
+                      ? selectedEndpoint
+                      : defaultEndpointUrl
                   }
-                }}
-              >
-                <SegmentedControlItem value="sh">
-                  {t("settings.computers.pairDialog.tabSh")}
-                </SegmentedControlItem>
-                <SegmentedControlItem value="ps1">
-                  {t("settings.computers.pairDialog.tabPs1")}
-                </SegmentedControlItem>
-                <SegmentedControlItem value="cli">
-                  {t("settings.computers.pairDialog.tabCli")}
-                </SegmentedControlItem>
-              </SegmentedControl>
+                  onValueChange={(value) => {
+                    if (value) {
+                      setSelectionTouched(true);
+                      setSelectedEndpoint(value);
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label={t(
+                      "settings.computers.pairDialog.endpointLabel"
+                    )}
+                    className="w-full bg-card font-mono text-xs shadow-2xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {endpointSelectItems.map((item) => (
+                      <SelectItem
+                        key={item.value}
+                        value={item.value}
+                        className="font-mono text-xs"
+                      >
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
 
-              <div className="flex items-center gap-2">
-                <Input
-                  readOnly
-                  aria-label={t("settings.computers.pairDialog.commandLabel")}
-                  value={activeCommand}
-                  className="flex-1 bg-card font-mono text-xs shadow-2xs"
-                />
-                <CopyButton
-                  message={activeCommand}
-                  label={t("settings.computers.pairDialog.copyCommand")}
-                  size="icon-sm"
-                />
+                {selectedEndpoint === CUSTOM_ENDPOINT_VALUE ? (
+                  <div className="flex flex-col gap-1">
+                    <Input
+                      aria-label={t(
+                        "settings.computers.pairDialog.customOriginLabel"
+                      )}
+                      aria-invalid={customOriginValidation.invalid || undefined}
+                      value={customOrigin}
+                      placeholder={t(
+                        "settings.computers.pairDialog.customOriginPlaceholder"
+                      )}
+                      className="bg-card font-mono text-xs shadow-2xs"
+                      onChange={(event) => {
+                        setCustomOrigin(event.target.value);
+                      }}
+                    />
+                    {customOriginValidation.invalid ? (
+                      <p role="alert" className="text-xs text-destructive">
+                        {t("settings.computers.pairDialog.invalidCustomOrigin")}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
+
+              {liveCommands === null ? null : (
+                <>
+                  <SegmentedControl
+                    size="sm"
+                    value={tab}
+                    onValueChange={(value) => {
+                      if (
+                        value === "sh" ||
+                        value === "ps1" ||
+                        value === "cli" ||
+                        value === "qr"
+                      ) {
+                        setTab(value);
+                      }
+                    }}
+                  >
+                    <SegmentedControlItem value="sh">
+                      {t("settings.computers.pairDialog.tabSh")}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="ps1">
+                      {t("settings.computers.pairDialog.tabPs1")}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="cli">
+                      {t("settings.computers.pairDialog.tabCli")}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="qr">
+                      {t("settings.computers.pairDialog.tabQr")}
+                    </SegmentedControlItem>
+                  </SegmentedControl>
+
+                  {tab === "qr" ? (
+                    <div className="flex flex-col items-center gap-3 pt-1">
+                      <QrCode
+                        value={liveCommands.deepLink}
+                        label={t("settings.computers.pairDialog.qrLabel")}
+                        overflowMessage={t(
+                          "settings.computers.pairDialog.qrOverflow"
+                        )}
+                      />
+                      <div className="flex w-full items-center gap-2">
+                        <Input
+                          readOnly
+                          aria-label={t(
+                            "settings.computers.pairDialog.deepLinkLabel"
+                          )}
+                          value={liveCommands.deepLink}
+                          className="flex-1 bg-card font-mono text-xs shadow-2xs"
+                        />
+                        <CopyButton
+                          message={liveCommands.deepLink}
+                          label={t(
+                            "settings.computers.pairDialog.copyDeepLink"
+                          )}
+                          size="icon-sm"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        readOnly
+                        aria-label={t(
+                          "settings.computers.pairDialog.commandLabel"
+                        )}
+                        value={activeCommand}
+                        className="flex-1 bg-card font-mono text-xs shadow-2xs"
+                      />
+                      <CopyButton
+                        message={activeCommand}
+                        label={t("settings.computers.pairDialog.copyCommand")}
+                        size="icon-sm"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
@@ -337,6 +629,45 @@ export function ComputersSettings() {
   const [draftName, setDraftName] = useState("");
   const [newEnvKey, setNewEnvKey] = useState("");
   const [newEnvValue, setNewEnvValue] = useState("");
+  const [draftCustomOrigin, setDraftCustomOrigin] = useState("");
+
+  const accessQuery = useQuery({
+    queryKey: ["network_access"],
+    queryFn: async () => await client.network.getAccess(),
+    refetchInterval: 10_000,
+  });
+
+  const access = accessQuery.data;
+  const savedCustomOrigin = access?.customPublicOrigin;
+
+  useEffect(() => {
+    if (savedCustomOrigin !== undefined) {
+      setDraftCustomOrigin(savedCustomOrigin ?? "");
+    }
+  }, [savedCustomOrigin]);
+
+  const networkMutation = useMutation({
+    mutationFn: async (input: {
+      readonly lanAccessEnabled?: boolean;
+      readonly mdnsEnabled?: boolean;
+      readonly customPublicOrigin?: string | null;
+    }) => await client.network.updateAccess(input),
+    onSuccess: (updated, variables) => {
+      queryClient.setQueryData(["network_access"], updated);
+      if (variables.lanAccessEnabled === true) {
+        toast.success(
+          t("settings.computers.network.lanEnabledToast", {
+            port: updated.fixedPort ?? updated.listenPort,
+          })
+        );
+      } else if (variables.lanAccessEnabled === false) {
+        toast.success(t("settings.computers.network.lanDisabledToast"));
+      }
+    },
+    onError: (error) => {
+      toast.error(readErrorMessage(error, t("requestFailed")));
+    },
+  });
 
   const listQuery = useQuery({
     queryKey: ["list_computers"],
@@ -377,6 +708,7 @@ export function ComputersSettings() {
 
   const invalidateComputers = () => {
     void queryClient.invalidateQueries({ queryKey: ["list_computers"] });
+    void queryClient.invalidateQueries({ queryKey: ["network_access"] });
     void queryClient.invalidateQueries({
       queryKey: ["computer_detail", selectedId],
     });
@@ -487,8 +819,158 @@ export function ComputersSettings() {
     );
   };
 
+  const trimmedCustomOrigin = draftCustomOrigin.trim();
+  const customOriginDirty =
+    access !== undefined &&
+    trimmedCustomOrigin !== (access.customPublicOrigin ?? "");
+
   return (
     <div className="mx-auto flex w-2xl flex-col gap-6 pb-8">
+      {access === undefined ? null : (
+        <div>
+          <SettingGroupHeader className="flex-row items-center justify-between">
+            <SettingGroupTitle>
+              {t("settings.computers.network.title")}
+            </SettingGroupTitle>
+            <Badge variant="secondary">
+              {t(`settings.computers.network.accessMode.${access.accessMode}`)}
+            </Badge>
+          </SettingGroupHeader>
+
+          {!access.hasExternalReachableEndpoint ? (
+            <div className="mb-3">
+              <LoopbackAccessBanner
+                enabling={networkMutation.isPending}
+                onEnableLanAccess={() => {
+                  networkMutation.mutate({ lanAccessEnabled: true });
+                }}
+              />
+            </div>
+          ) : null}
+
+          <SettingGroup>
+            <SettingItem variant="muted">
+              <SettingItemContent>
+                <SettingItemTitle>
+                  {t("settings.computers.network.brainIdLabel")}
+                </SettingItemTitle>
+              </SettingItemContent>
+              <SettingItemActions>
+                <code className="rounded-md border border-border bg-card px-2 py-0.5 font-mono text-xs">
+                  {access.brainId}
+                </code>
+                <CopyButton
+                  message={access.brainId}
+                  label={t("settings.computers.network.copyBrainId")}
+                  size="icon-sm"
+                />
+              </SettingItemActions>
+            </SettingItem>
+
+            <SettingSeparator />
+
+            <SettingItem variant="muted">
+              <SettingItemContent>
+                <SettingItemTitle>
+                  {t("settings.computers.network.lanAccessLabel")}
+                </SettingItemTitle>
+                {access.lanAccessEnabled ? (
+                  <div className="flex flex-wrap items-center gap-x-3 font-mono text-xs text-muted-foreground tabular-nums">
+                    <span>
+                      {t("settings.computers.network.lanAccessPort", {
+                        port: access.fixedPort ?? access.listenPort,
+                      })}
+                    </span>
+                    {access.mdnsActive ? (
+                      <span>{t("settings.computers.network.mdnsActive")}</span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </SettingItemContent>
+              <SettingItemActions>
+                <Switch
+                  aria-label={t("settings.computers.network.lanAccessLabel")}
+                  checked={access.lanAccessEnabled}
+                  disabled={networkMutation.isPending}
+                  onCheckedChange={(checked) => {
+                    networkMutation.mutate({ lanAccessEnabled: checked });
+                  }}
+                />
+              </SettingItemActions>
+            </SettingItem>
+
+            {access.lanAccessEnabled ? (
+              <>
+                <SettingSeparator />
+                <SettingItem variant="muted">
+                  <SettingItemContent>
+                    <SettingItemTitle>
+                      {t("settings.computers.network.mdnsLabel")}
+                    </SettingItemTitle>
+                  </SettingItemContent>
+                  <SettingItemActions>
+                    <Switch
+                      aria-label={t("settings.computers.network.mdnsLabel")}
+                      checked={access.mdnsEnabled}
+                      disabled={networkMutation.isPending}
+                      onCheckedChange={(checked) => {
+                        networkMutation.mutate({ mdnsEnabled: checked });
+                      }}
+                    />
+                  </SettingItemActions>
+                </SettingItem>
+              </>
+            ) : null}
+
+            <SettingSeparator />
+
+            <SettingItem variant="muted">
+              <SettingItemContent>
+                <SettingItemTitle>
+                  {t("settings.computers.network.customOriginLabel")}
+                </SettingItemTitle>
+                {access.envPublicOrigin !== null ? (
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {t("settings.computers.network.envOverride")}:{" "}
+                    {access.envPublicOrigin}
+                  </span>
+                ) : null}
+              </SettingItemContent>
+              <SettingItemActions>
+                <Input
+                  aria-label={t("settings.computers.network.customOriginLabel")}
+                  value={draftCustomOrigin}
+                  placeholder={t(
+                    "settings.computers.network.customOriginPlaceholder"
+                  )}
+                  className="w-56 font-mono text-xs shadow-2xs"
+                  onChange={(event) => {
+                    setDraftCustomOrigin(event.target.value);
+                  }}
+                />
+                {customOriginDirty ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={networkMutation.isPending}
+                    onClick={() => {
+                      networkMutation.mutate({
+                        customPublicOrigin:
+                          trimmedCustomOrigin.length > 0
+                            ? trimmedCustomOrigin
+                            : null,
+                      });
+                    }}
+                  >
+                    {t("settings.computers.save")}
+                  </Button>
+                ) : null}
+              </SettingItemActions>
+            </SettingItem>
+          </SettingGroup>
+        </div>
+      )}
+
       <div>
         <SettingGroupHeader className="flex-row items-center justify-between">
           <SettingGroupTitle>{t("settings.computers.title")}</SettingGroupTitle>
@@ -856,6 +1338,11 @@ export function ComputersSettings() {
         open={pairOpen}
         onOpenChange={setPairOpen}
         onPairedCreated={invalidateComputers}
+        access={access}
+        enablingLan={networkMutation.isPending}
+        onEnableLanAccess={() => {
+          networkMutation.mutate({ lanAccessEnabled: true });
+        }}
       />
 
       <AlertDialog open={confirmRevokeOpen} onOpenChange={setConfirmRevokeOpen}>

@@ -1,12 +1,19 @@
 /**
- * Reverse WebSocket pairing and persistent Worker connection loop.
+ * Reverse WebSocket pairing and persistent multi-route Worker connection loop.
  */
 import type { WorkerConfig } from "./config";
 import { writeWorkerConfig } from "./config";
 import {
+  EndpointRouter,
+  normalizeWorkerEndpoints,
+  parseWorkerEndpointCandidates,
+} from "./endpoint-router";
+import type { WorkerEndpointCandidate } from "./endpoint-router";
+import {
   WORKER_WS_CLOSE_REVOKED,
   WORKER_WS_CLOSE_VERSION_MISMATCH,
 } from "./protocol";
+import type { WorkerBrainEndpointsPayload } from "./protocol";
 import { createWebSocketTransport } from "./transport";
 import type { WebSocketLike } from "./transport";
 import { createWorkerRuntime, probeWorkerCapabilities } from "./worker-core";
@@ -50,7 +57,8 @@ export interface PairWorkerOptions {
 }
 
 /**
- * Exchange a single-use Pairing Code with the Brain for a permanent Computer Token.
+ * Exchange a single-use Pairing Code with the Brain for a permanent Computer Token
+ * and persist `WorkerConfig v2` (brainId, public key, and multi-route endpoints).
  */
 export async function pairWorker(
   options: PairWorkerOptions
@@ -92,6 +100,9 @@ export async function pairWorker(
     computerId?: string;
     token?: string;
     name?: string;
+    brainId?: string;
+    brainPublicKey?: string;
+    endpoints?: unknown;
   };
   if (
     typeof data.computerId !== "string" ||
@@ -101,7 +112,17 @@ export async function pairWorker(
     throw new TypeError("Brain returned an invalid pairing response.");
   }
 
+  const endpoints = normalizeWorkerEndpoints(
+    parseWorkerEndpointCandidates(data.endpoints),
+    origin
+  );
+
   const config: WorkerConfig = {
+    version: 2,
+    brainId: typeof data.brainId === "string" ? data.brainId : "",
+    brainPublicKey:
+      typeof data.brainPublicKey === "string" ? data.brainPublicKey : "",
+    endpoints,
     brainUrl: origin,
     computerId: data.computerId,
     token: data.token,
@@ -116,13 +137,31 @@ export async function pairWorker(
 }
 
 export interface ConnectWorkerOptions {
-  readonly brainUrl: string;
+  /** Primary fallback Brain URL (still accepted for single-URL callers and tests). */
+  readonly brainUrl?: string;
+  /** Permanent Brain cryptographic identifier verified on `/health` before dialing. */
+  readonly brainId?: string;
+  /** Permanent Brain Ed25519 public key (persisted on endpoint refreshes). */
+  readonly brainPublicKey?: string;
+  /** Ordered candidate endpoints for automatic multi-route selection and failover. */
+  readonly endpoints?: readonly WorkerEndpointCandidate[];
   readonly token: string;
+  readonly computerId?: string;
+  readonly name?: string;
+  /** Config directory where refreshed endpoints are atomically written (`null` disables disk writes). */
+  readonly configDir?: string | null;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly fetchImpl?: typeof fetch;
+  readonly probeTimeoutMs?: number;
   readonly workerOptions?: WorkerCoreOptions;
   readonly signal?: AbortSignal;
   readonly initialRetryMs?: number;
   readonly maxRetryMs?: number;
-  readonly onConnected?: () => void;
+  readonly onRouteSelected?: (candidate: WorkerEndpointCandidate) => void;
+  readonly onEndpointsUpdated?: (
+    endpoints: readonly WorkerEndpointCandidate[]
+  ) => void;
+  readonly onConnected?: (url?: string) => void;
   readonly onDisconnected?: (info: {
     readonly code: number;
     readonly reason: string;
@@ -140,6 +179,8 @@ export interface ConnectedWorkerHandle {
   drainAndStop(timeoutMs?: number): Promise<boolean>;
   /** Resolves once the Worker connection loop has terminated permanently. */
   readonly done: Promise<void>;
+  /** Current active Brain URL, if connected. */
+  readonly activeUrl: string | undefined;
 }
 
 function waitDelay(ms: number, signal: AbortSignal): Promise<boolean> {
@@ -169,21 +210,37 @@ function waitDelay(ms: number, signal: AbortSignal): Promise<boolean> {
 
 /**
  * Maintain an outbound Reverse WebSocket connection to the Brain and serve
- * `WorkerRuntime` requests over it, keeping in-flight commands alive across
- * transient drops so reconnections resume via `exec.resume`.
+ * `WorkerRuntime` requests over it, using `EndpointRouter` for automatic
+ * multi-route selection, `/health.brainId` verification, failover, and live
+ * endpoint refresh while keeping in-flight commands alive across transient
+ * drops so reconnections resume via `exec.resume`.
  */
 export function connectWorker(
   options: ConnectWorkerOptions
 ): ConnectedWorkerHandle {
-  const wsUrl = toWorkerWsUrl(options.brainUrl);
+  const initialEndpoints = normalizeWorkerEndpoints(
+    options.endpoints ?? [],
+    options.brainUrl
+  );
+  if (initialEndpoints.length === 0) {
+    throw new Error(
+      "connectWorker requires at least one candidate endpoint or brainUrl."
+    );
+  }
+
+  const router = new EndpointRouter({
+    ...(options.brainId === undefined ? {} : { brainId: options.brainId }),
+    endpoints: initialEndpoints,
+  });
+
+  let brainPublicKey = options.brainPublicKey ?? "";
+  let activeUrl: string | undefined;
+  let lastFailedUrl: string | undefined;
+  let activeSocket: WebSocket | undefined;
+
   const initialRetryMs = options.initialRetryMs ?? 500;
   const maxRetryMs = options.maxRetryMs ?? 15_000;
   const internalAbort = new AbortController();
-  const ownsRuntime = options.workerOptions?.runtime === undefined;
-  const runtime =
-    options.workerOptions?.runtime ??
-    createWorkerRuntime(options.workerOptions);
-  let activeSocket: WebSocket | undefined;
 
   const abortFromCaller = (reason = "worker stopping"): void => {
     internalAbort.abort();
@@ -204,7 +261,55 @@ export function connectWorker(
     options.signal?.addEventListener("abort", onCallerAbort, { once: true });
   }
 
-  const runOnce = async (): Promise<{
+  const handleBrainEndpointsUpdated = async (
+    payload: WorkerBrainEndpointsPayload
+  ): Promise<void> => {
+    if (
+      payload.brainPublicKey !== undefined &&
+      payload.brainPublicKey.length > 0
+    ) {
+      ({ brainPublicKey } = payload);
+    }
+    const updated = router.update({
+      ...(payload.brainId === undefined ? {} : { brainId: payload.brainId }),
+      ...(payload.endpoints === undefined
+        ? {}
+        : { endpoints: payload.endpoints }),
+      ...(activeUrl === undefined ? {} : { preserveUrl: activeUrl }),
+    });
+    options.onEndpointsUpdated?.(updated);
+
+    if (options.configDir !== null && options.computerId !== undefined) {
+      await writeWorkerConfig(
+        {
+          version: 2,
+          brainId: router.brainId,
+          brainPublicKey,
+          endpoints: updated,
+          computerId: options.computerId,
+          token: options.token,
+          name: options.name ?? "Remote Computer",
+          brainUrl: activeUrl ?? updated[0]?.url ?? options.brainUrl ?? "",
+        },
+        options.configDir,
+        options.env
+      ).catch(() => undefined);
+    }
+
+    await options.workerOptions?.onBrainEndpointsUpdated?.(payload);
+  };
+
+  const ownsRuntime = options.workerOptions?.runtime === undefined;
+  const runtime =
+    options.workerOptions?.runtime ??
+    createWorkerRuntime({
+      ...options.workerOptions,
+      onBrainEndpointsUpdated: handleBrainEndpointsUpdated,
+    });
+
+  const runOnce = async (
+    targetUrl: string
+  ): Promise<{
     readonly code: number;
     readonly reason: string;
     readonly opened: boolean;
@@ -213,6 +318,7 @@ export function connectWorker(
       let opened = false;
       let settled = false;
       let detachConnection: (() => Promise<void>) | undefined;
+      const wsUrl = toWorkerWsUrl(targetUrl);
 
       const ws = new WebSocket(wsUrl, ["bearer", options.token]);
       ws.binaryType = "arraybuffer";
@@ -226,6 +332,9 @@ export function connectWorker(
         if (activeSocket === ws) {
           activeSocket = undefined;
         }
+        if (activeUrl === targetUrl) {
+          activeUrl = undefined;
+        }
         const finalize = (): void => {
           resolve({ code, reason, opened });
         };
@@ -238,12 +347,14 @@ export function connectWorker(
 
       ws.addEventListener("open", () => {
         opened = true;
+        activeUrl = targetUrl;
+        lastFailedUrl = undefined;
         const transport = createWebSocketTransport(
           ws as unknown as WebSocketLike
         );
         const conn = runtime.attach(transport);
         detachConnection = () => conn.close();
-        options.onConnected?.();
+        options.onConnected?.(targetUrl);
       });
 
       ws.addEventListener("close", (event) => {
@@ -262,10 +373,43 @@ export function connectWorker(
     let retryMs = initialRetryMs;
     try {
       while (!internalAbort.signal.aborted) {
-        const result = await runOnce();
+        const deprioritized =
+          lastFailedUrl !== undefined ? new Set([lastFailedUrl]) : undefined;
+        const selected = await router.selectRoute({
+          ...(brainPublicKey.length > 0
+            ? { expectedBrainPublicKey: brainPublicKey }
+            : {}),
+          ...(options.fetchImpl === undefined
+            ? {}
+            : { fetchImpl: options.fetchImpl }),
+          ...(options.probeTimeoutMs === undefined
+            ? {}
+            : { timeoutMs: options.probeTimeoutMs }),
+          ...(deprioritized === undefined
+            ? {}
+            : { deprioritizedUrls: deprioritized }),
+          signal: internalAbort.signal,
+        });
+
         if (internalAbort.signal.aborted) {
           break;
         }
+
+        if (selected === null) {
+          const shouldContinue = await waitDelay(retryMs, internalAbort.signal);
+          if (!shouldContinue) {
+            break;
+          }
+          retryMs = Math.min(maxRetryMs, retryMs * 2);
+          continue;
+        }
+
+        options.onRouteSelected?.(selected.candidate);
+        const result = await runOnce(selected.candidate.url);
+        if (internalAbort.signal.aborted) {
+          break;
+        }
+
         options.onDisconnected?.({
           code: result.code,
           reason: result.reason,
@@ -280,6 +424,7 @@ export function connectWorker(
           break;
         }
 
+        lastFailedUrl = selected.candidate.url;
         if (result.opened) {
           retryMs = initialRetryMs;
         }
@@ -300,6 +445,9 @@ export function connectWorker(
   return {
     runtime,
     done,
+    get activeUrl() {
+      return activeUrl;
+    },
     async stop(): Promise<void> {
       abortFromCaller("worker stopping");
       await done;

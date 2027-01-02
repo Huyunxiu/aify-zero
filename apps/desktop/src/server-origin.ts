@@ -5,6 +5,7 @@
  * `utilityProcess` 的生命周期在 `server-manager.ts` 里。
  */
 import { resolveApiEndpoint } from "@workspace/shared/api-endpoint";
+import { BRAIN_ID_PREFIX } from "@workspace/shared/brain-access";
 import { isLoopbackOrigin as isLoopbackOriginUrl } from "@workspace/shared/desktop-open";
 
 const HEALTH_TIMEOUT_MS = 1500;
@@ -48,10 +49,11 @@ export const isLoopbackOrigin = (value: string): boolean => {
   return isLoopbackOriginUrl(parsed.href);
 };
 
-/** Probe: is an Aify Zero API server answering here, and not some other process? */
+/** Probe: is an Aify Zero Brain answering here with a valid `brainId` (and not a port squatter)? */
 export const isServerHealthy = async (
   origin: string,
-  timeoutMs: number = HEALTH_TIMEOUT_MS
+  timeoutMs: number = HEALTH_TIMEOUT_MS,
+  expectedBrainId?: string
 ): Promise<boolean> => {
   try {
     const response = await fetch(new URL("/health", origin), {
@@ -67,11 +69,31 @@ export const isServerHealthy = async (
 
     const body: unknown = await response.json();
 
-    return (
-      typeof body === "object" &&
-      body !== null &&
-      (body as { ok?: unknown }).ok === true
-    );
+    if (typeof body !== "object" || body === null) {
+      return false;
+    }
+
+    const health = body as { ok?: unknown; brainId?: unknown };
+    if (health.ok !== true) {
+      return false;
+    }
+
+    if (
+      typeof health.brainId !== "string" ||
+      !health.brainId.startsWith(BRAIN_ID_PREFIX)
+    ) {
+      return false;
+    }
+
+    if (
+      expectedBrainId !== undefined &&
+      expectedBrainId.trim().length > 0 &&
+      health.brainId !== expectedBrainId.trim()
+    ) {
+      return false;
+    }
+
+    return true;
   } catch {
     return false;
   }

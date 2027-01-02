@@ -47,6 +47,7 @@ import type {
   ExecResumeResult,
   ExecStatusResult,
   StreamChannel,
+  WorkerBrainEndpointsPayload,
   WorkerHelloResult,
   WorkerIsolationTier,
   WorkerOs,
@@ -188,7 +189,8 @@ function isUnknownSandboxHandleError(error: unknown): boolean {
  */
 export async function handshakeWorkerTransport(
   transport: WorkerTransport,
-  timeoutMs = 15_000
+  timeoutMs = 15_000,
+  params?: WorkerBrainEndpointsPayload
 ): Promise<WorkerHelloResult> {
   return await new Promise<WorkerHelloResult>((resolve, reject) => {
     let settled = false;
@@ -256,7 +258,11 @@ export async function handshakeWorkerTransport(
 
     try {
       transport.send(
-        encodeWorkerFrame(FRAME_RPC_REQ, { id: 0, method: "worker.hello" })
+        encodeWorkerFrame(FRAME_RPC_REQ, {
+          id: 0,
+          method: "worker.hello",
+          ...(params === undefined ? {} : { params }),
+        })
       );
     } catch (error) {
       finishReject(error instanceof Error ? error : new Error(String(error)));
@@ -327,7 +333,10 @@ export interface WorkerClient {
   readonly isClosed: boolean;
   readonly isPermanentlyClosed: boolean;
   hasWaitingExecs(): boolean;
-  hello(): Promise<WorkerHelloResult>;
+  hello(params?: WorkerBrainEndpointsPayload): Promise<WorkerHelloResult>;
+  updateEndpoints(
+    payload: WorkerBrainEndpointsPayload
+  ): Promise<{ readonly ok: boolean }>;
   ping(): Promise<{ readonly ok: boolean; readonly now: number }>;
   validateDir(path: string): Promise<ValidateDirResult>;
   execStatus(execId: string): Promise<ExecStatusResult>;
@@ -1377,9 +1386,18 @@ export function createWorkerClient(
       return activeExecs.size > 0 || pendingKills.size > 0;
     },
 
-    async hello(): Promise<WorkerHelloResult> {
-      const { result } = await call("worker.hello");
+    async hello(
+      params?: WorkerBrainEndpointsPayload
+    ): Promise<WorkerHelloResult> {
+      const { result } = await call("worker.hello", params);
       return result as WorkerHelloResult;
+    },
+
+    async updateEndpoints(
+      payload: WorkerBrainEndpointsPayload
+    ): Promise<{ readonly ok: boolean }> {
+      const { result } = await call("brain.endpointsUpdated", payload);
+      return result as { ok: boolean };
     },
 
     async ping(): Promise<{ readonly ok: boolean; readonly now: number }> {

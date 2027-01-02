@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import { ACCESS_TOKEN_NAME_MAX_LENGTH } from "../../auth";
 import { publicProcedure } from "../../index";
-import { resolveWebAppOrigin } from "../../login-link";
 import type { ServerRuntime } from "../../runtime";
 
 const mintSchema = z.object({
@@ -55,7 +54,9 @@ export function createAuthRouter(runtime: ServerRuntime) {
     .input(mintSchema)
     .handler(async ({ context, input }) => {
       const minted = await runtime.auth.mintSignInTicket(input.name);
-      const webOrigin = await resolveWebAppOrigin(context.origin, runtime.env);
+      const webOrigin = await runtime.brainAccess.resolveSignInWebOrigin(
+        context.origin
+      );
 
       return {
         id: minted.id,

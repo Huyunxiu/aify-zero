@@ -16,6 +16,13 @@ Tiers, and computer-scoped Bot Allow Rules.
   copyable `install.sh`, `install.ps1`, and `aify worker join` commands), per-Computer
   `env` editor, default Isolation Tier selector, Computer Token revocation, and deletion
   with active-session guards (`COMPUTER_BUSY`).
+- Settings → `Computers` → `Network Access` shows the permanent `Brain ID`, the Access Mode
+  (`Local only`, `LAN`, `Public`), and the honest loopback warning with one-click
+  `Enable LAN Access`. LAN access locks a persistent fixed port, listens on `0.0.0.0`,
+  and advertises `_aify-brain._tcp.local` over mDNS.
+- The `Pair Computer` dialog keeps one Pairing Code and live-updates `install.sh`,
+  `install.ps1`, `aify worker join`, and the pairing QR deep link when the Operator selects
+  another Reachable Endpoint or types a custom `http://` / `https://` origin.
 - Pure-Worker distribution routes (`/api/worker/pair`, `/api/worker/bundle`,
   `/api/worker/bundle.sha256`, `/api/worker/install.sh`, `/api/worker/install.ps1`) serve
   the single-file Node 22 Worker bundle and verify its SHA-256 digest without requiring an
@@ -40,11 +47,18 @@ Tiers, and computer-scoped Bot Allow Rules.
 
 ## How to get to it (user POV)
 
-Open the Sign-in Link and go to `Settings` → `Computers`. Click `Pair Computer`, generate
-a 10-minute single-use Pairing Code, and run the copied `aify worker join` (or `install.sh`
-/ `install.ps1`) command on a target machine. Confirm the Remote Computer appears `Online`
-with its OS, shells, and Isolation Tiers, configure its default Isolation Tier or `env`,
-and test revoking its Computer Token or deleting it when idle.
+Open the Sign-in Link and go to `Settings` → `Computers`. Confirm the Network Access section
+shows the permanent `Brain ID`. When the Brain shows `Local only`, click `Enable LAN Access`
+or use the same button inside `Pair Computer`. Confirm the badge changes to `LAN`, the
+warning disappears, and the fixed port stays the same after a restart.
+
+Click `Pair Computer`, generate a 10-minute single-use Pairing Code, and run the copied
+`aify worker join` (or `install.sh` / `install.ps1`) command on a target machine. Switch the
+Brain address list between candidate Reachable Endpoints or choose `Custom address...`;
+confirm the three commands and the QR deep link update without minting another Pairing Code.
+Confirm the Remote Computer appears `Online` with its OS, shells, and Isolation Tiers,
+configure its default Isolation Tier or `env`, and test revoking its Computer Token or
+deleting it when idle.
 
 Create a Project: when two or more Computers exist, `Computer` sits above `Directory`.
 Create a Session in a remote Project: run tools and inspect `Files`, `Changes`, and
@@ -61,6 +75,24 @@ Use `remote-worker-journey` or `edit-then-answer`:
 ```bash
 vp run e2e e2e/remote-computer-worker.e2e.ts
 ```
+
+Network Access and pairing endpoint switching use the `slow-answer` scene:
+
+```bash
+vp run e2e e2e/network-access-pairing.e2e.ts
+```
+
+For the built server, signed health challenge, real mDNS multicast, restart persistence, and
+three install commands, run the live verification script after a build:
+
+```bash
+vp run -r build
+vp exec tsx docs/verify-aify-zero/scripts/brain-access.ts
+```
+
+The script starts a fresh server and Chromium, writes `report.json`, logs, and screenshots
+under `.e2e/verify/brain-access/<stamp>/`, and exits non-zero on failure. Pass `--out <dir>`
+to choose the output directory. The mDNS check needs UDP multicast port `5353`.
 
 API read-back uses the machine token in `.e2e/verify/current.json` with `Bearer` auth:
 
@@ -81,10 +113,14 @@ API read-back uses the machine token in `.e2e/verify/current.json` with `Bearer`
 Before a container Isolation Tier check, start the Apple container service as described in
 [`docs/development/environment.md`](../../development/environment.md#container-isolation-tier).
 
-Automated checks: `e2e/remote-computer-worker.e2e.ts`,
+Automated checks: `docs/verify-aify-zero/scripts/brain-access.ts`,
+`e2e/remote-computer-worker.e2e.ts`,
+`e2e/network-access-pairing.e2e.ts`,
 `packages/worker/tests/worker-sandbox-contract.test.ts`,
 `packages/server/tests/computer-worker-ws.test.ts`,
 `packages/server/tests/computer-domain.test.ts`,
+`packages/server/tests/brain-identity-access.test.ts`,
+`packages/server/tests/web-dist.test.ts`,
 `packages/server/tests/session-sandbox.test.ts`, and
 `packages/agent/tests/approval/computer-allow-rule.test.ts`.
 

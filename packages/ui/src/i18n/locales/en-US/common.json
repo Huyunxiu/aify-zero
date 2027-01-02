@@ -191,6 +191,35 @@
         "offline": "Offline",
         "version_mismatch": "Version mismatch"
       },
+      "network": {
+        "title": "Network Access",
+        "brainIdLabel": "Brain ID",
+        "copyBrainId": "Copy Brain ID",
+        "lanAccessLabel": "Allow other devices to connect (LAN)",
+        "lanAccessPort": "Port {{port}}",
+        "mdnsActive": "mDNS active",
+        "mdnsLabel": "LAN discovery (mDNS)",
+        "customOriginLabel": "Custom public origin",
+        "customOriginPlaceholder": "https://brain.example.com",
+        "envOverride": "Overridden by AIFY_PUBLIC_ORIGIN",
+        "loopbackWarning": "This Brain only listens on localhost (127.0.0.1). Other computers cannot reach it yet.",
+        "enableLanNow": "Enable LAN Access",
+        "lanEnabledToast": "LAN access enabled on port {{port}}.",
+        "lanDisabledToast": "LAN access disabled.",
+        "accessMode": {
+          "loopback_only": "Local only",
+          "lan": "LAN",
+          "public": "Public"
+        },
+        "endpointKind": {
+          "lan": "LAN",
+          "tailnet": "Tailnet",
+          "public": "Public",
+          "relay": "Relay",
+          "loopback": "Local"
+        },
+        "unreachableTag": "unreachable"
+      },
       "pairDialog": {
         "title": "Pair Remote Computer",
         "description": "Generate a 10-minute single-use Pairing Code and run the Worker command on the target Computer.",
@@ -201,9 +230,19 @@
         "codeLabel": "Pairing Code",
         "copyCode": "Copy Pairing Code",
         "expiresAt": "Expires at {{time}}",
+        "endpointLabel": "Brain address",
+        "customEndpointOption": "Custom address...",
+        "customOriginLabel": "Custom Brain address",
+        "customOriginPlaceholder": "https://brain.example.com",
+        "invalidCustomOrigin": "Enter a valid http:// or https:// address.",
         "tabSh": "macOS / Linux",
         "tabPs1": "Windows PowerShell",
         "tabCli": "CLI",
+        "tabQr": "QR Code",
+        "qrLabel": "Pairing QR code",
+        "qrOverflow": "Deep link is too long for a QR code. Copy the link below instead.",
+        "deepLinkLabel": "Pairing deep link",
+        "copyDeepLink": "Copy deep link",
         "commandLabel": "Worker command",
         "copyCommand": "Copy command",
         "done": "Done"

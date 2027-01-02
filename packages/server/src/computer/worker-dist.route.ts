@@ -16,14 +16,13 @@ import {
   computerShellKindSchema,
   isolationTierSchema,
 } from "@workspace/agent-client";
-import { resolvePublicOrigin } from "@workspace/shared/web-origin";
-import type { EnvTable } from "@workspace/shared/web-origin";
 import {
-  WORKER_BUNDLE_PATH,
-  WORKER_BUNDLE_SHA256_PATH,
-  WORKER_PAIR_PATH,
-  WORKER_PROTOCOL_VERSION,
-} from "@workspace/worker";
+  posixSingleQuote,
+  WORKER_INSTALL_PS1_PATH,
+  WORKER_INSTALL_SH_PATH,
+} from "@workspace/shared/brain-access";
+import type { EnvTable } from "@workspace/shared/web-origin";
+import { WORKER_PROTOCOL_VERSION } from "@workspace/worker";
 import type { Hono } from "hono";
 import z from "zod";
 
@@ -34,11 +33,13 @@ import type { ServerRuntime } from "../runtime";
 /** Environment variable pointing to an explicit compiled `worker.mjs` bundle. */
 export const WORKER_BUNDLE_PATH_ENV = "AIFY_WORKER_BUNDLE_PATH";
 
-export const WORKER_PAIR_ROUTE = WORKER_PAIR_PATH;
-export const WORKER_BUNDLE_ROUTE = WORKER_BUNDLE_PATH;
-export const WORKER_BUNDLE_SHA256_ROUTE = WORKER_BUNDLE_SHA256_PATH;
-export const WORKER_INSTALL_SH_ROUTE = "/api/worker/install.sh";
-export const WORKER_INSTALL_PS1_ROUTE = "/api/worker/install.ps1";
+export const WORKER_PAIR_ROUTE = "/api/worker/pair";
+export const WORKER_BUNDLE_ROUTE = "/api/worker/bundle";
+export const WORKER_BUNDLE_SHA256_ROUTE = "/api/worker/bundle.sha256";
+export const WORKER_INSTALL_SH_ROUTE = WORKER_INSTALL_SH_PATH;
+export const WORKER_INSTALL_PS1_ROUTE = WORKER_INSTALL_PS1_PATH;
+
+export { posixSingleQuote };
 
 const pairRequestSchema = z.object({
   code: z.string().trim().min(1).max(200),
@@ -61,11 +62,6 @@ function hasControlChar(value: string): boolean {
     }
   }
   return false;
-}
-
-/** Quote an arbitrary string safely as a single POSIX shell word. */
-export function posixSingleQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
 
 /**
@@ -336,9 +332,6 @@ export function registerWorkerDistRoutes(
 ): void {
   const env = options.env ?? process.env;
 
-  const resolveRequestOrigin = (rawUrl: string): string =>
-    resolvePublicOrigin(env) ?? new URL(rawUrl).origin;
-
   app.post(WORKER_PAIR_ROUTE, async (c) => {
     let rawBody: unknown;
     try {
@@ -362,7 +355,21 @@ export function registerWorkerDistRoutes(
       const paired = await options.runtime.computerService.exchangePairingCode(
         parsed.data
       );
-      return c.json(paired, 200);
+      const requestOrigin = new URL(c.req.url).origin;
+      const [identity, workerPayload] = await Promise.all([
+        options.runtime.brainAccess.getIdentity(),
+        options.runtime.brainAccess.getWorkerEndpointsPayload(requestOrigin),
+      ]);
+      return c.json(
+        {
+          ...paired,
+          brainId: identity.brainId,
+          brainPublicKey: identity.ed25519.publicKey,
+          brainX25519PublicKey: identity.x25519.publicKey,
+          endpoints: workerPayload.endpoints ?? [],
+        },
+        200
+      );
     } catch (error) {
       if (error instanceof ApiError) {
         return c.json(
@@ -432,14 +439,16 @@ export function registerWorkerDistRoutes(
     );
   });
 
-  app.get(WORKER_INSTALL_SH_ROUTE, (c) => {
+  app.get(WORKER_INSTALL_SH_ROUTE, async (c) => {
     const { pairingCode, name } = parseInstallQuery({
       code: c.req.query("code"),
       name: c.req.query("name"),
     });
 
     const script = renderInstallShScript({
-      brainOrigin: resolveRequestOrigin(c.req.url),
+      brainOrigin: await options.runtime.brainAccess.resolveScriptOrigin(
+        c.req.url
+      ),
       ...(pairingCode === undefined ? {} : { pairingCode }),
       ...(name === undefined ? {} : { name }),
     });
@@ -450,14 +459,16 @@ export function registerWorkerDistRoutes(
     });
   });
 
-  app.get(WORKER_INSTALL_PS1_ROUTE, (c) => {
+  app.get(WORKER_INSTALL_PS1_ROUTE, async (c) => {
     const { pairingCode, name } = parseInstallQuery({
       code: c.req.query("code"),
       name: c.req.query("name"),
     });
 
     const script = renderInstallPs1Script({
-      brainOrigin: resolveRequestOrigin(c.req.url),
+      brainOrigin: await options.runtime.brainAccess.resolveScriptOrigin(
+        c.req.url
+      ),
       ...(pairingCode === undefined ? {} : { pairingCode }),
       ...(name === undefined ? {} : { name }),
     });

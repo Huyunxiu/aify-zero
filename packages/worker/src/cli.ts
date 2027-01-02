@@ -11,6 +11,7 @@ import { resolve as resolvePath } from "node:path";
 
 import { readWorkerConfig, resolveWorkerConfigPath } from "./config";
 import { connectWorker, pairWorker } from "./connector";
+import type { WorkerEndpointCandidate } from "./endpoint-router";
 import { WORKER_PROTOCOL_VERSION } from "./protocol";
 import type { WorkerUpdateResult } from "./protocol";
 import {
@@ -132,7 +133,12 @@ function resolveRunnableBundlePath(explicitBundlePath?: string): string | null {
 }
 
 async function runConnectedLoop(options: {
-  readonly brainUrl: string;
+  readonly brainUrl?: string;
+  readonly brainId?: string;
+  readonly brainPublicKey?: string;
+  readonly endpoints?: readonly WorkerEndpointCandidate[];
+  readonly computerId?: string;
+  readonly configDir?: string;
   readonly token: string;
   readonly name: string;
 }): Promise<number> {
@@ -155,8 +161,22 @@ async function runConnectedLoop(options: {
   let drainingForUpdate = false;
 
   const handle = connectWorker({
-    brainUrl: options.brainUrl,
+    ...(options.brainUrl === undefined ? {} : { brainUrl: options.brainUrl }),
+    ...(options.brainId === undefined ? {} : { brainId: options.brainId }),
+    ...(options.brainPublicKey === undefined
+      ? {}
+      : { brainPublicKey: options.brainPublicKey }),
+    ...(options.endpoints === undefined
+      ? {}
+      : { endpoints: options.endpoints }),
+    ...(options.computerId === undefined
+      ? {}
+      : { computerId: options.computerId }),
+    ...(options.configDir === undefined
+      ? {}
+      : { configDir: options.configDir }),
     token: options.token,
+    name: options.name,
     workerOptions: {
       ...(bundleSha256 ? { bundleSha256 } : {}),
       supportsSelfUpdate: watchdogManaged,
@@ -179,9 +199,9 @@ async function runConnectedLoop(options: {
           }
         : {}),
     },
-    onConnected: () => {
+    onConnected: (url) => {
       process.stdout.write(
-        `[worker] connected to ${options.brainUrl} as "${options.name}"\n`
+        `[worker] connected to ${url ?? options.brainUrl ?? "brain"} as "${options.name}"\n`
       );
     },
     onDisconnected: ({ code, reason }) => {
@@ -236,10 +256,14 @@ async function runConnectedLoop(options: {
 }
 
 async function runSupervisedOrDirect(options: {
-  readonly brainUrl: string;
+  readonly brainUrl?: string;
+  readonly brainId?: string;
+  readonly brainPublicKey?: string;
+  readonly endpoints?: readonly WorkerEndpointCandidate[];
+  readonly computerId?: string;
+  readonly configDir?: string;
   readonly token: string;
   readonly name: string;
-  readonly configDir?: string;
   readonly flags: Record<string, string | boolean>;
 }): Promise<number> {
   const isChild = process.env[WORKER_CHILD_ENV] === "1";
@@ -248,12 +272,33 @@ async function runSupervisedOrDirect(options: {
     stringFlag(options.flags, "--bundle-path")
   );
 
-  if (isChild || disableWatchdog || bundlePath === null) {
-    return await runConnectedLoop({
-      brainUrl: options.brainUrl,
-      token: options.token,
-      name: options.name,
-    });
+  const connectedOptions = {
+    ...(options.brainUrl === undefined ? {} : { brainUrl: options.brainUrl }),
+    ...(options.brainId === undefined ? {} : { brainId: options.brainId }),
+    ...(options.brainPublicKey === undefined
+      ? {}
+      : { brainPublicKey: options.brainPublicKey }),
+    ...(options.endpoints === undefined
+      ? {}
+      : { endpoints: options.endpoints }),
+    ...(options.computerId === undefined
+      ? {}
+      : { computerId: options.computerId }),
+    ...(options.configDir === undefined
+      ? {}
+      : { configDir: options.configDir }),
+    token: options.token,
+    name: options.name,
+  };
+  const watchdogBrainUrl = options.brainUrl ?? options.endpoints?.[0]?.url;
+
+  if (
+    isChild ||
+    disableWatchdog ||
+    bundlePath === null ||
+    watchdogBrainUrl === undefined
+  ) {
+    return await runConnectedLoop(connectedOptions);
   }
 
   const pollIntervalMs =
@@ -269,12 +314,13 @@ async function runSupervisedOrDirect(options: {
     ...(options.configDir === undefined
       ? []
       : ["--config-dir", options.configDir]),
-    "--brain-url",
-    options.brainUrl,
+    ...(options.brainUrl === undefined
+      ? []
+      : ["--brain-url", options.brainUrl]),
   ];
 
   const watchdog = startWorkerWatchdog({
-    brainUrl: options.brainUrl,
+    brainUrl: watchdogBrainUrl,
     bundlePath,
     childArgs,
     env: {
@@ -349,9 +395,13 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
 
     return await runSupervisedOrDirect({
       brainUrl: paired.brainUrl,
+      brainId: paired.brainId,
+      brainPublicKey: paired.brainPublicKey,
+      endpoints: paired.endpoints,
+      computerId: paired.computerId,
+      ...(configDir === undefined ? {} : { configDir }),
       token: paired.token,
       name: paired.name,
-      ...(configDir === undefined ? {} : { configDir }),
       flags,
     });
   }
@@ -368,8 +418,9 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
       saved?.token;
     delete process.env.AIFY_COMPUTER_TOKEN;
     const name = saved?.name ?? "Remote Computer";
+    const endpoints = saved?.endpoints;
 
-    if (!brainUrl || !token) {
+    if ((!brainUrl && (!endpoints || endpoints.length === 0)) || !token) {
       process.stderr.write(
         "Worker is not paired. Run `aify worker join <brain-url> <pairing-code>` first.\n"
       );
@@ -377,7 +428,15 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
     }
 
     return await runSupervisedOrDirect({
-      brainUrl,
+      ...(brainUrl === undefined ? {} : { brainUrl }),
+      ...(saved?.brainId === undefined ? {} : { brainId: saved.brainId }),
+      ...(saved?.brainPublicKey === undefined
+        ? {}
+        : { brainPublicKey: saved.brainPublicKey }),
+      ...(endpoints === undefined ? {} : { endpoints }),
+      ...(saved?.computerId === undefined
+        ? {}
+        : { computerId: saved.computerId }),
       token,
       name,
       ...(configDir === undefined ? {} : { configDir }),
@@ -392,8 +451,11 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
       process.stdout.write(`Not paired (${configPath}).\n`);
       return 0;
     }
+    const routeSummary = saved.endpoints
+      .map((ep) => `${ep.kind}:${ep.url}`)
+      .join(", ");
     process.stdout.write(
-      `Paired: computerId=${saved.computerId} name="${saved.name}" brainUrl=${saved.brainUrl}\n`
+      `Paired: computerId=${saved.computerId} name="${saved.name}" brainId=${saved.brainId || "unknown"} brainUrl=${saved.brainUrl} endpoints=[${routeSummary}]\n`
     );
     return 0;
   }

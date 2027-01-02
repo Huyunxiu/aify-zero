@@ -10,6 +10,7 @@ import {
   isAppUrl,
   SANDBOX_SCHEME,
 } from "@workspace/shared/app-url";
+import { EPHEMERAL_WHEN_LOOPBACK_ENV } from "@workspace/shared/brain-access";
 import {
   IPC_CHANNELS,
   inDevelopment,
@@ -825,6 +826,7 @@ const onElectronReady = async () => {
       (configuredOrigin === undefined || configuredOrigin === ""));
 
   let ownedPort: number | undefined;
+  let ephemeralWhenLoopback = false;
 
   if (mayStartOwned) {
     const endpoint = resolveApiEndpoint();
@@ -835,7 +837,14 @@ const onElectronReady = async () => {
       );
     }
 
-    ownedPort = endpoint.portExplicit || !useProtocol ? endpoint.port : 0;
+    if (endpoint.portExplicit || !useProtocol) {
+      ownedPort = endpoint.port;
+    } else {
+      // Leave `AIFY_API_PORT` unset so `network-access.json` can lock a fixed
+      // LAN port when LAN access is enabled, while still using an ephemeral
+      // port when running in default loopback-only stealth mode.
+      ephemeralWhenLoopback = true;
+    }
   }
 
   // 窗口先出来，server 在后台继续启动。协议 handler 在 origin 还是
@@ -879,8 +888,11 @@ const onElectronReady = async () => {
       : path.resolve(app.getAppPath(), "../.."),
     // oxlint-disable-next-line unicorn/prefer-module
     entry: path.join(__dirname, "server-entry.cjs"),
-    env: serverEnvironment(),
-    port: ownedPort,
+    env: {
+      ...serverEnvironment(),
+      ...(ephemeralWhenLoopback ? { [EPHEMERAL_WHEN_LOOPBACK_ENV]: "1" } : {}),
+    },
+    ...(ownedPort === undefined ? {} : { port: ownedPort }),
   });
   // 启动失败由下面的 await 处理；这里先挂一个 handler，避免窗口先显示时
   // 这段等待期产生 unhandled rejection。

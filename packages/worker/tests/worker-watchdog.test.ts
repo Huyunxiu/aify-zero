@@ -83,6 +83,17 @@ async function startMockBrain(initialBundle: Buffer): Promise<MockBrainServer> {
   const server: Server = createServer(
     (req: IncomingMessage, res: ServerResponse) => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (url.pathname === "/health") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            brainId: "aify_br_watchdogTestBrain",
+            protocolVersion: WORKER_PROTOCOL_VERSION,
+          })
+        );
+        return;
+      }
       if (url.pathname === WORKER_BUNDLE_SHA256_PATH) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
