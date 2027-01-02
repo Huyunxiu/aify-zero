@@ -145,7 +145,7 @@ export const ErrorMap = {
   },
   WORKER_BUNDLE_UNAVAILABLE: {
     status: 503,
-    message: "The Worker bundle is not available on this Brain server.",
+    message: "The Worker bundle is not available on this server.",
   },
   ISOLATION_TIER_UNSUPPORTED: {
     status: 400,

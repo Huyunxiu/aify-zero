@@ -176,7 +176,7 @@
       "deleteComputer": "Delete Computer",
       "deleteSuccess": "Computer deleted.",
       "deleteConfirmTitle": "Delete Computer?",
-      "deleteConfirmDescription": "Remove \"{{name}}\" from this Brain. Active sessions on this Computer must finish first.",
+      "deleteConfirmDescription": "Remove \"{{name}}\" from this server. Active sessions on this Computer must finish first.",
       "cancel": "Cancel",
       "status": {
         "online": "Online",
@@ -185,7 +185,7 @@
       },
       "pairDialog": {
         "title": "Pair Remote Computer",
-        "description": "Generate a 10-minute single-use Pairing Code and run the Worker command on the target machine.",
+        "description": "Generate a 10-minute single-use Pairing Code and run the Worker command on the target Computer.",
         "nameLabel": "Computer name",
         "namePlaceholder": "Computer name (optional)",
         "generate": "Generate Pairing Code",

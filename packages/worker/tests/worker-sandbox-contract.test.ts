@@ -1,7 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 
+import { createFakeSandbox } from "@workspace/sandbox";
+import type { SandboxAdapter, SandboxPty } from "@workspace/sandbox";
 import { describeSandboxContract } from "@workspace/sandbox/testing/contract";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { WebSocketServer } from "ws";
@@ -13,6 +16,7 @@ import {
   FRAME_RPC_REQ,
   WORKER_PROTOCOL_VERSION,
 } from "../src/protocol";
+import { spawnFallbackShellPty } from "../src/pty";
 import {
   createInProcessTransportPair,
   createWebSocketTransport,
@@ -254,6 +258,156 @@ describe("worker protocol and sandbox contracts", () => {
       pty.write(new TextEncoder().encode("exit 0\n"));
       const code = await exited;
       expect(code).toBe(0);
+    });
+  });
+
+  describe("worker lifecycle, fallback PTY, and CLI entrypoint regressions", () => {
+    test("disposes in-flight sandbox handles and kills in-flight PTYs when transport closes before settlement", async () => {
+      const root = makeTempDir("aify-worker-race-");
+      const sessionDir = makeTempDir("aify-worker-race-sess-");
+
+      let releaseAcquire!: () => void;
+      const acquireStarted = new Promise<void>((resolve) => {
+        releaseAcquire = resolve;
+      });
+      let finishAcquire!: () => void;
+      const acquireGate = new Promise<void>((resolve) => {
+        finishAcquire = resolve;
+      });
+      let disposedSandbox = false;
+
+      const slowAdapter: SandboxAdapter = {
+        name: "slow-test-adapter",
+        async acquire() {
+          releaseAcquire();
+          await acquireGate;
+          return {
+            sandbox: createFakeSandbox({ cwd: root }),
+            dispose() {
+              disposedSandbox = true;
+              return Promise.resolve();
+            },
+          };
+        },
+      };
+
+      const [brainT1, workerT1] = createInProcessTransportPair();
+      const core1 = createWorkerCore(workerT1, {
+        resolveAdapter: () => slowAdapter,
+      });
+      const client1 = createWorkerClient(brainT1);
+
+      const acquirePromise = client1
+        .resolveAdapter("direct", undefined)
+        .acquire({ id: "race-1", projectDirs: [root], sessionDir })
+        .catch(() => "rejected");
+
+      await acquireStarted;
+      await core1.close();
+      finishAcquire();
+      const acquireOutcome = await acquirePromise;
+
+      // Test in-flight pty.open close kills the newly spawned PTY.
+      let ptySpawnStarted!: () => void;
+      const ptyStarted = new Promise<void>((resolve) => {
+        ptySpawnStarted = resolve;
+      });
+      let finishPty!: () => void;
+      const ptyGate = new Promise<void>((resolve) => {
+        finishPty = resolve;
+      });
+      let ptyKilled = false;
+
+      const [brainT2, workerT2] = createInProcessTransportPair();
+      const core2 = createWorkerCore(workerT2, {
+        spawnPty: async () => {
+          ptySpawnStarted();
+          await ptyGate;
+          const fakePty: SandboxPty = {
+            pid: 9999,
+            write: () => undefined,
+            resize: () => undefined,
+            pause: () => undefined,
+            resume: () => undefined,
+            kill: () => {
+              ptyKilled = true;
+            },
+            onData: () => ({ dispose: () => undefined }),
+            onExit: () => ({ dispose: () => undefined }),
+          };
+          return fakePty;
+        },
+      });
+      const client2 = createWorkerClient(brainT2);
+      const handle2 = await client2
+        .resolveAdapter("direct", undefined)
+        .acquire({ id: "race-2", projectDirs: [root], sessionDir });
+
+      const ptyPromise = handle2.sandbox.openPty!({
+        cols: 80,
+        rows: 24,
+        cwd: root,
+      }).catch(() => "rejected");
+
+      await ptyStarted;
+      await core2.close();
+      finishPty();
+      const ptyOutcome = await ptyPromise;
+      await new Promise<void>((resolve) => {
+        setTimeout(() => {
+          resolve();
+        }, 10);
+      });
+
+      expect({
+        acquireOutcome,
+        disposedSandbox,
+        ptyOutcome,
+        ptyKilled,
+      }).toStrictEqual({
+        acquireOutcome: "rejected",
+        disposedSandbox: true,
+        ptyOutcome: "rejected",
+        ptyKilled: true,
+      });
+    });
+
+    test("fallback PTY emits a clean non-zero exit on spawn error instead of crashing the Worker", async () => {
+      const root = makeTempDir("aify-worker-fallback-pty-");
+      const pty = spawnFallbackShellPty(
+        "/nonexistent-aify-worker-shell-binary",
+        [],
+        root,
+        {}
+      );
+      const exitCode = await new Promise<number>((resolve) => {
+        pty.onExit((event) => resolve(event.exitCode));
+      });
+      expect(exitCode).toBe(1);
+    });
+
+    test("invokes CLI via bin/aify.mjs and via a symlinked dist/worker.mjs", () => {
+      const workerPkgDir = resolvePath(import.meta.dirname, "..");
+      const binPath = resolvePath(workerPkgDir, "bin/aify.mjs");
+      const bundlePath = resolvePath(workerPkgDir, "dist/worker.mjs");
+      const linkDir = makeTempDir("aify-worker-symlink-");
+      const linkedBundle = join(linkDir, "linked-worker.mjs");
+      symlinkSync(bundlePath, linkedBundle);
+
+      const binOut = execFileSync(process.execPath, [binPath, "--help"], {
+        encoding: "utf-8",
+      });
+      const linkOut = execFileSync(process.execPath, [linkedBundle, "--help"], {
+        encoding: "utf-8",
+      });
+
+      expect({
+        binHasJoin: binOut.includes("aify worker join"),
+        linkHasJoin: linkOut.includes("aify worker join"),
+      }).toStrictEqual({
+        binHasJoin: true,
+        linkHasJoin: true,
+      });
     });
   });
 });

@@ -236,13 +236,13 @@ function PairComputerDialog({
           </div>
 
           {pairing === null ? null : (
-            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3">
+            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
                     {t("settings.computers.pairDialog.codeLabel")}
                   </span>
-                  <code className="rounded bg-card px-2 py-0.5 font-mono text-xs border border-border">
+                  <code className="rounded-md bg-card px-2 py-0.5 font-mono text-xs border border-border">
                     {pairing.code}
                   </code>
                   <CopyButton
@@ -334,7 +334,10 @@ export function ComputersSettings() {
     refetchInterval: 5000,
   });
 
-  const computers = listQuery.data?.computers ?? [];
+  const computers = useMemo(
+    () => listQuery.data?.computers ?? [],
+    [listQuery.data?.computers]
+  );
 
   useEffect(() => {
     if (
@@ -358,7 +361,7 @@ export function ComputersSettings() {
     if (detail !== undefined) {
       setDraftName(detail.name);
     }
-  }, [detail?.id, detail?.name]);
+  }, [detail]);
 
   const invalidateComputers = () => {
     void queryClient.invalidateQueries({ queryKey: ["list_computers"] });
@@ -426,17 +429,23 @@ export function ComputersSettings() {
     trimmedName.length > 0 &&
     trimmedName !== detail.name;
 
-  const handleAddEnv = async (): Promise<void> => {
+  const handleAddEnv = (): void => {
     const key = newEnvKey.trim();
     if (!detail || key.length === 0 || updateMutation.isPending) {
       return;
     }
-    await updateMutation.mutateAsync({
-      computerId: detail.id,
-      envPatch: { [key]: newEnvValue },
-    });
-    setNewEnvKey("");
-    setNewEnvValue("");
+    updateMutation.mutate(
+      {
+        computerId: detail.id,
+        envPatch: { [key]: newEnvValue },
+      },
+      {
+        onSuccess: () => {
+          setNewEnvKey("");
+          setNewEnvValue("");
+        },
+      }
+    );
   };
 
   return (
@@ -481,7 +490,7 @@ export function ComputersSettings() {
                       type="button"
                       className={cn(
                         "w-full text-left",
-                        isSelected && "bg-accent/50"
+                        isSelected && "bg-accent text-accent-foreground"
                       )}
                       aria-current={isSelected ? "true" : undefined}
                       onClick={() => {
@@ -515,9 +524,7 @@ export function ComputersSettings() {
         <>
           <div>
             <SettingGroupHeader>
-              <SettingGroupTitle className="text-base">
-                {detail.name}
-              </SettingGroupTitle>
+              <h2 className="text-base font-bold">{detail.name}</h2>
             </SettingGroupHeader>
 
             <SettingGroup>
@@ -577,7 +584,10 @@ export function ComputersSettings() {
                       });
                     }}
                   >
-                    <SelectTrigger className="w-48 shadow-2xs">
+                    <SelectTrigger
+                      aria-label={t("settings.computers.defaultIsolationTier")}
+                      className="w-48 shadow-2xs"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -595,9 +605,9 @@ export function ComputersSettings() {
 
           <div>
             <SettingGroupHeader>
-              <SettingGroupTitle className="text-base">
+              <h2 className="text-base font-bold">
                 {t("settings.computers.envTitle")}
-              </SettingGroupTitle>
+              </h2>
             </SettingGroupHeader>
 
             <SettingGroup>
@@ -665,7 +675,7 @@ export function ComputersSettings() {
                       updateMutation.isPending || newEnvKey.trim().length === 0
                     }
                     onClick={() => {
-                      void handleAddEnv();
+                      handleAddEnv();
                     }}
                   >
                     <PlusIcon />
@@ -679,9 +689,9 @@ export function ComputersSettings() {
           {detail.isLocal ? null : (
             <div>
               <SettingGroupHeader>
-                <SettingGroupTitle className="text-base">
+                <h2 className="text-base font-bold">
                   {t("settings.computers.accessTitle")}
-                </SettingGroupTitle>
+                </h2>
               </SettingGroupHeader>
 
               <SettingGroup>
@@ -758,6 +768,7 @@ export function ComputersSettings() {
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
+              disabled={revokeMutation.isPending}
               onClick={() => {
                 if (detail !== undefined) {
                   revokeMutation.mutate(detail.id);
@@ -788,6 +799,7 @@ export function ComputersSettings() {
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
+              disabled={deleteMutation.isPending}
               onClick={() => {
                 if (detail !== undefined) {
                   deleteMutation.mutate(detail.id);

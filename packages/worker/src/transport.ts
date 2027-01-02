@@ -145,14 +145,22 @@ export function createWebSocketTransport(
     }
   };
 
+  let blobQueue: Promise<void> = Promise.resolve();
+
   const dispatchData = (raw: unknown): void => {
     if (typeof Blob !== "undefined" && raw instanceof Blob) {
-      void raw.arrayBuffer().then((buf) => {
-        const bytes = new Uint8Array(buf);
-        for (const listener of frameListeners) {
-          listener(bytes);
-        }
-      });
+      blobQueue = blobQueue
+        .then(async () => {
+          const buf = await raw.arrayBuffer();
+          if (closed) {
+            return;
+          }
+          const bytes = new Uint8Array(buf);
+          for (const listener of frameListeners) {
+            listener(bytes);
+          }
+        })
+        .catch(() => undefined);
       return;
     }
     const bytes = toUint8Array(raw);

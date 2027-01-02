@@ -94,7 +94,8 @@ function defaultShell(): { args: string[]; file: string } {
   };
 }
 
-function spawnFallbackShellPty(
+/** Spawn a piped child shell fallback when `@lydell/node-pty` is unavailable. */
+export function spawnFallbackShellPty(
   file: string,
   args: string[],
   cwd: string,
@@ -117,17 +118,24 @@ function spawnFallbackShellPty(
     }
   };
 
-  child.stdout?.on("data", (chunk: Buffer) => emitData(chunk));
-  child.stderr?.on("data", (chunk: Buffer) => emitData(chunk));
-  child.on("close", (code) => {
+  const finish = (code: number): void => {
     if (exited) {
       return;
     }
     exited = true;
-    exitCode = code ?? 0;
+    exitCode = code;
     for (const listener of exitListeners) {
       listener({ exitCode });
     }
+  };
+
+  child.stdout?.on("data", (chunk: Buffer) => emitData(chunk));
+  child.stderr?.on("data", (chunk: Buffer) => emitData(chunk));
+  child.on("error", () => {
+    finish(1);
+  });
+  child.on("close", (code) => {
+    finish(code ?? 0);
   });
 
   return {

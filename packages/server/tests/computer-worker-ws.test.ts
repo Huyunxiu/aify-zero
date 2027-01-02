@@ -13,6 +13,8 @@ import type { FakeProvider } from "@workspace/agent/testing";
 import { session_table } from "@workspace/db";
 import {
   connectWorker,
+  createInProcessTransportPair,
+  createWorkerCore,
   pairWorker,
   toWorkerWsUrl,
   WORKER_PROTOCOL_VERSION,
@@ -22,6 +24,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import { createApp } from "../src/app";
+import { createComputerHub } from "../src/computer/hub";
 import {
   WORKER_BUNDLE_ROUTE,
   WORKER_BUNDLE_SHA256_ROUTE,
@@ -29,6 +32,7 @@ import {
   WORKER_INSTALL_SH_ROUTE,
   WORKER_PAIR_ROUTE,
 } from "../src/computer/worker-dist.route";
+import type { ComputerRepository } from "../src/routers/computer/computer.repository";
 import { attachWebSocket } from "../src/ws";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
@@ -482,7 +486,7 @@ describe("Brain ComputerHub, Reverse WS pairing, and Worker distribution (AIFY0-
     });
   });
 
-  test("routes remote Project validation, Files, Changes, Search, and Terminal PTY over Reverse WS Worker", async () => {
+  test("routes remote Project validation, Files, Changes, reconnect cache eviction, and disconnect fail-closed over Reverse WS Worker", async () => {
     const brain = await startLiveBrain();
     const { client, runtime } = brain.testServer;
 
@@ -588,8 +592,28 @@ describe("Brain ComputerHub, Reverse WS pairing, and Worker distribution (AIFY0-
       diffNew: "initial line\nremote worker edit\n",
     });
 
+    // Reconnecting a replacement Worker must evict stale cached sandboxes so subsequent reads succeed.
+    const replacementWorker = connectWorker({
+      brainUrl: brain.origin,
+      token: paired.token,
+    });
+    workers.push(replacementWorker);
+
+    await waitFor(async () => {
+      try {
+        const res = await client.workspace.read({
+          sessionId,
+          path: "hello.txt",
+        });
+        return res.kind === "text" ? res.text : undefined;
+      } catch {
+        // Retry until the replacement Worker finishes handshake.
+      }
+    }, "workspace read after worker replacement");
+
     // Disconnect worker -> cached sandbox evicted, workspace access fails closed.
     await worker.stop();
+    await replacementWorker.stop();
     await waitFor(async () => {
       const { computer } = await client.computer.get({
         computerId: paired.computerId,
@@ -600,5 +624,142 @@ describe("Brain ComputerHub, Reverse WS pairing, and Worker distribution (AIFY0-
     await expect(
       client.workspace.list({ sessionId, path: "." })
     ).rejects.toMatchObject({ code: "COMPUTER_UNAVAILABLE" });
+  });
+
+  test("safely quotes apostrophes, command substitutions, and Unicode quotes in install.sh and install.ps1", async () => {
+    const brain = await startLiveBrain();
+    const evilName = "Alex's $(echo PWNED) `echo PWNED`";
+    const psEvilName = "x\u2019};Start-Process calc;#";
+
+    const [shRes, ps1Res, ctrlRes] = await Promise.all([
+      fetch(
+        `${brain.origin}${WORKER_INSTALL_SH_ROUTE}?code=aify-pair-demo123&name=${encodeURIComponent(evilName)}`
+      ),
+      fetch(
+        `${brain.origin}${WORKER_INSTALL_PS1_ROUTE}?code=aify-pair-demo123&name=${encodeURIComponent(psEvilName)}`
+      ),
+      fetch(
+        `${brain.origin}${WORKER_INSTALL_SH_ROUTE}?code=aify-pair-demo123&name=${encodeURIComponent("bad\nname")}`
+      ),
+    ]);
+
+    const shText = await shRes.text();
+    const ps1Text = await ps1Res.text();
+    const ctrlText = await ctrlRes.text();
+
+    // Verify full POSIX script parses cleanly with `sh -n`.
+    execFileSync("sh", ["-n"], { input: shText, encoding: "utf-8" });
+
+    // Evaluate only the header variable assignments (up to BIN_DIR) and verify no command substitution occurred.
+    const headerEnd = shText.indexOf("if ! command -v node");
+    const evaluatedName = execFileSync(
+      "sh",
+      [
+        "-eu",
+        "-c",
+        `${shText.slice(0, headerEnd)}\nprintf '%s' "$COMPUTER_NAME"`,
+      ],
+      { encoding: "utf-8" }
+    );
+
+    const expectedB64 = Buffer.from(psEvilName, "utf-8").toString("base64");
+
+    expect({
+      evaluatedName,
+      ps1UsesBase64: ps1Text.includes(`FromBase64String('${expectedB64}')`),
+      ps1NoRawPayload: !ps1Text.includes("Start-Process calc"),
+      ctrlNameDropped: ctrlText.includes("DEFAULT_COMPUTER_NAME=''"),
+    }).toStrictEqual({
+      evaluatedName: evilName,
+      ps1UsesBase64: true,
+      ps1NoRawPayload: true,
+      ctrlNameDropped: true,
+    });
+  });
+
+  test("serializes ComputerHub status writes across disconnect and handshake-failure race windows", async () => {
+    const statuses: string[] = [];
+    let releaseSlowOnline!: () => void;
+    let onlineStarted!: () => void;
+    const waitOnlineStarted = new Promise<void>((resolve) => {
+      onlineStarted = resolve;
+    });
+    let delayNextOnline = true;
+
+    const fakeRepo = {
+      async updateRow(_id: string, patch: { status?: string }) {
+        if (patch.status === "online" && delayNextOnline) {
+          delayNextOnline = false;
+          onlineStarted();
+          await new Promise<void>((resolve) => {
+            releaseSlowOnline = resolve;
+          });
+        }
+        if (patch.status !== undefined) {
+          statuses.push(patch.status);
+        }
+        return null;
+      },
+    } as unknown as ComputerRepository;
+
+    const disconnectedIds: string[] = [];
+    const hub = createComputerHub({
+      computers: fakeRepo,
+      pingIntervalMs: 0,
+      onComputerDisconnected: (id) => {
+        disconnectedIds.push(id);
+      },
+    });
+
+    // Race 1: disconnect() arrives while updateRow({ status: "online" }) is in flight.
+    const [brainT1, workerT1] = createInProcessTransportPair();
+    const core1 = createWorkerCore(workerT1);
+    const accept1 = hub.acceptWorkerConnection("comp-race", brainT1);
+
+    await waitOnlineStarted;
+    hub.disconnect("comp-race", 4001, "revoked mid-registration");
+    releaseSlowOnline();
+    const res1 = await accept1;
+    await core1.close();
+    // Flush queued offline reconciliation write.
+    await new Promise<void>((resolve) => {
+      setTimeout(() => {
+        resolve();
+      }, 20);
+    });
+
+    // Race 2: replacement connection whose hello() fails marks Computer offline and evicts previous.
+    const [brainT2, workerT2] = createInProcessTransportPair();
+    const core2 = createWorkerCore(workerT2);
+    const res2 = await hub.acceptWorkerConnection("comp-race", brainT2);
+
+    const [brainT3, workerT3] = createInProcessTransportPair();
+    const core3 = createWorkerCore(workerT3, {
+      probeCapabilities: () => Promise.reject(new Error("probe boom")),
+    });
+    const res3 = await hub.acceptWorkerConnection("comp-race", brainT3);
+    await core2.close();
+    await core3.close();
+    await new Promise<void>((resolve) => {
+      setTimeout(() => {
+        resolve();
+      }, 20);
+    });
+
+    expect({
+      res1Ok: res1.ok,
+      res2Ok: res2.ok,
+      res3Ok: res3.ok,
+      hasConnAtEnd: hub.hasConnection("comp-race"),
+      finalStatus: statuses.at(-1),
+      disconnectedCount: disconnectedIds.length,
+    }).toStrictEqual({
+      res1Ok: false,
+      res2Ok: true,
+      res3Ok: false,
+      hasConnAtEnd: false,
+      finalStatus: "offline",
+      disconnectedCount: 3,
+    });
   });
 });

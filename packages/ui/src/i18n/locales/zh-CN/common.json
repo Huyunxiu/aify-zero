@@ -176,7 +176,7 @@
       "deleteComputer": "删除电脑",
       "deleteSuccess": "已删除电脑。",
       "deleteConfirmTitle": "确认删除电脑？",
-      "deleteConfirmDescription": "从当前大脑移除「{{name}}」。如有运行中会话，需先结束。",
+      "deleteConfirmDescription": "从当前服务端移除「{{name}}」。如有运行中会话，需先结束。",
       "cancel": "取消",
       "status": {
         "online": "在线",

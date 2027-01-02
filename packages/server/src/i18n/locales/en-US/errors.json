@@ -34,7 +34,7 @@
   "COMPUTER_UNAVAILABLE": "The target Computer is not online.",
   "COMPUTER_BUSY": "This Computer has an active or awaiting-approval session. Finish or stop it before deleting.",
   "PAIRING_CODE_INVALID": "The Pairing Code is invalid, expired, or has already been used.",
-  "WORKER_BUNDLE_UNAVAILABLE": "The Worker bundle is not available on this Brain server.",
+  "WORKER_BUNDLE_UNAVAILABLE": "The Worker bundle is not available on this server.",
   "ISOLATION_TIER_UNSUPPORTED": "The requested Isolation Tier is not supported on this Computer.",
   "PROJECT_NOT_FOUND": "The requested project was not found.",
   "PROJECT_DIR_EXISTS": "A project already uses this directory.",

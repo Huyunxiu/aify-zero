@@ -64,6 +64,12 @@ export {
 } from "./host/ripgrep";
 export type { ResolveRipgrepOptions } from "./host/ripgrep";
 export { defaultShellProgram, detectLocalShells } from "./host/shell-program";
+export { probeHostCapabilities } from "./host/probe-capabilities";
+export type {
+  HostCapabilitiesResult,
+  HostIsolationTier,
+  HostOs,
+} from "./host/probe-capabilities";
 export {
   isWindowsAbsolutePath,
   normalizeOsAbsoluteDir,

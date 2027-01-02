@@ -6,7 +6,8 @@
  * - `aify worker start [--config-dir <dir>] [--brain-url <url>] [--token <token>]`
  * - `aify worker status [--config-dir <dir>]`
  */
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
 
 import { readWorkerConfig, resolveWorkerConfigPath } from "./config";
 import { connectWorker, pairWorker } from "./connector";
@@ -217,11 +218,20 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
   return 1;
 }
 
-const isMainModule =
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+function isMainEntrypoint(): boolean {
+  const [, entry] = process.argv;
+  if (entry === undefined || entry.length === 0) {
+    return false;
+  }
+  const currentFile = import.meta.filename;
+  try {
+    return realpathSync(currentFile) === realpathSync(entry);
+  } catch {
+    return resolvePath(currentFile) === resolvePath(entry);
+  }
+}
 
-if (isMainModule) {
+if (isMainEntrypoint()) {
   runWorkerCli(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

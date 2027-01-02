@@ -27,6 +27,7 @@ import {
 } from "@workspace/worker";
 
 import {
+  posixSingleQuote,
   WORKER_INSTALL_PS1_ROUTE,
   WORKER_INSTALL_SH_ROUTE,
 } from "../../computer/worker-dist.route";
@@ -42,10 +43,6 @@ export const PAIRING_CODE_TTL_MS = 10 * 60 * 1000;
 /** Hash a Pairing Code or Computer Token with SHA-256 before storing or matching. */
 export function hashComputerCredential(secret: string): string {
   return createHash("sha256").update(secret, "utf-8").digest("hex");
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
 
 export interface MintedPairingCode {
@@ -374,16 +371,18 @@ export function createComputerService(deps: ComputerServiceDeps) {
     }
     const shUrl = `${origin}${WORKER_INSTALL_SH_ROUTE}?${query.toString()}`;
     const ps1Url = `${origin}${WORKER_INSTALL_PS1_ROUTE}?${query.toString()}`;
-    const cliNameFlag = trimmedName ? ` --name ${shellQuote(trimmedName)}` : "";
+    const cliNameFlag = trimmedName
+      ? ` --name ${posixSingleQuote(trimmedName)}`
+      : "";
 
     return {
       id: record.id,
       code,
       expiresAt: expiresAtMs,
       brainOrigin: origin,
-      installShCommand: `curl -fsSL ${shellQuote(shUrl)} | sh`,
+      installShCommand: `curl -fsSL ${posixSingleQuote(shUrl)} | sh`,
       installPs1Command: `irm '${ps1Url.replaceAll("'", "''")}' | iex`,
-      cliCommand: `aify worker join ${shellQuote(origin)} ${shellQuote(code)}${cliNameFlag}`,
+      cliCommand: `aify worker join ${posixSingleQuote(origin)} ${posixSingleQuote(code)}${cliNameFlag}`,
     };
   };
 
@@ -452,8 +451,8 @@ export function createComputerService(deps: ComputerServiceDeps) {
     computerId: string
   ): Promise<ComputerDetail> => {
     if (computerId === LOCAL_COMPUTER_ID) {
-      throw new ApiError("CANNOT_DELETE_LOCAL_COMPUTER", {
-        data: { computerId },
+      throw new ApiError("BAD_REQUEST", {
+        message: "The built-in Local Computer has no Computer Token to revoke.",
       });
     }
     const existing = await deps.computers.findById(computerId);

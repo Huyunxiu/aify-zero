@@ -5,14 +5,13 @@
  * `WorkerTransport` (in-process, Reverse WebSocket, or future SSH stdio).
  */
 import { randomUUID } from "node:crypto";
-import { arch as osArch, homedir, hostname as osHostname } from "node:os";
+import { homedir, hostname as osHostname } from "node:os";
 
 import {
   createAppleContainerSandboxAdapter,
   createHostSandboxAdapter,
   createIsolatedSandboxAdapter,
-  detectLocalShells,
-  probeNativeIsolation,
+  probeHostCapabilities,
   SandboxOperationUnsupportedError,
   SandboxPathDeniedError,
   validateLocalDir,
@@ -62,6 +61,11 @@ const WORKER_CAPABILITIES = [
 export interface WorkerCoreOptions {
   /** Override the host PTY spawner (used by tests or embedded runtimes). */
   readonly spawnPty?: SandboxPtySpawner;
+  /** Override adapter creation per Isolation Tier (used by tests). */
+  readonly resolveAdapter?: (
+    tier: WorkerIsolationTier,
+    image?: string
+  ) => SandboxAdapter;
   /** Override reported capability probe (used by deterministic tests). */
   readonly probeCapabilities?: () => Promise<WorkerHelloResult>;
   /** Override protocol version reported in `worker.hello` (used by mismatch tests). */
@@ -113,22 +117,15 @@ export async function probeWorkerCapabilities(
     readonly workerVersion?: string;
   } = {}
 ): Promise<WorkerHelloResult> {
-  const os = detectWorkerOs();
-  const shells = detectLocalShells();
-  const supportedIsolationTiers: WorkerIsolationTier[] = ["direct"];
-
-  const isolation = await probeNativeIsolation();
-  if (isolation.available) {
-    supportedIsolationTiers.push("os");
-  }
+  const probed = await probeHostCapabilities();
 
   return {
     protocolVersion: options.protocolVersion ?? WORKER_PROTOCOL_VERSION,
-    os,
-    arch: osArch(),
+    os: probed.os ?? detectWorkerOs(),
+    arch: probed.arch,
     hostname: osHostname(),
-    shells,
-    supportedIsolationTiers,
+    shells: [...probed.shells],
+    supportedIsolationTiers: [...probed.supportedIsolationTiers],
     capabilities: [...WORKER_CAPABILITIES],
     workerVersion: options.workerVersion ?? DEFAULT_WORKER_VERSION,
   };
@@ -193,7 +190,9 @@ export function createWorkerCore(
     }
 
     let created: SandboxAdapter;
-    if (tier === "direct") {
+    if (options.resolveAdapter !== undefined) {
+      created = options.resolveAdapter(tier, image);
+    } else if (tier === "direct") {
       created = createHostSandboxAdapter({ spawnPty });
     } else if (tier === "os") {
       created = createIsolatedSandboxAdapter({ spawnPty });
@@ -289,6 +288,10 @@ export function createWorkerCore(
         const input = params.input as AcquireSandboxInput;
         const adapter = getAdapter(tier, image);
         const handle = await adapter.acquire(input);
+        if (closed) {
+          await handle.dispose?.();
+          return;
+        }
         const handleId = randomUUID();
         sandboxes.set(handleId, { handle, tier });
         sendResponse(id, {
@@ -695,7 +698,16 @@ export function createWorkerCore(
             : {}),
         };
         const pty = await handle.sandbox.openPty(ptyOptions);
+        if (closed) {
+          try {
+            pty.kill();
+          } catch {
+            // Ignore kill failures on an already-closed PTY.
+          }
+          return;
+        }
         let seq = 0;
+        let ptyExited = false;
         const dataSub = pty.onData((chunk) => {
           if (closed) {
             return;
@@ -709,11 +721,14 @@ export function createWorkerCore(
           );
         });
         const exitSub = pty.onExit(({ exitCode }) => {
+          ptyExited = true;
           const existing = activePtys.get(ptyId);
           if (existing !== undefined) {
             activePtys.delete(ptyId);
             existing.disposeData();
             existing.disposeExit();
+          } else {
+            dataSub.dispose();
           }
           if (!closed) {
             transport.send(
@@ -724,11 +739,16 @@ export function createWorkerCore(
             );
           }
         });
-        activePtys.set(ptyId, {
-          pty,
-          disposeData: () => dataSub.dispose(),
-          disposeExit: () => exitSub.dispose(),
-        });
+        if (ptyExited) {
+          dataSub.dispose();
+          exitSub.dispose();
+        } else {
+          activePtys.set(ptyId, {
+            pty,
+            disposeData: () => dataSub.dispose(),
+            disposeExit: () => exitSub.dispose(),
+          });
+        }
         sendResponse(id, { ptyId, pid: pty.pid });
         return;
       }

@@ -46,13 +46,63 @@ const pairRequestSchema = z.object({
 });
 
 const SAFE_PAIRING_CODE = /^[A-Za-z0-9_-]{4,200}$/u;
+const SAFE_PS_LITERAL = /^[A-Za-z0-9._:/@-]+$/u;
 
-function posixSingleQuote(value: string): string {
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.codePointAt(i);
+    if (code !== undefined && (code < 0x20 || code === 0x7f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Quote an arbitrary string safely as a single POSIX shell word. */
+export function posixSingleQuote(value: string): string {
   return `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
 
-function powerShellSingleQuote(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
+/**
+ * Emit a PowerShell expression that evaluates to `value` without risking
+ * quote breakout via ASCII `'`, Unicode smart quotes (U+2018..U+201B), or
+ * subexpression expansion.
+ */
+function powerShellStringExpr(value: string): string {
+  if (value.length === 0) {
+    return "''";
+  }
+  if (SAFE_PS_LITERAL.test(value)) {
+    return `'${value}'`;
+  }
+  const encoded = Buffer.from(value, "utf-8").toString("base64");
+  return `[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${encoded}'))`;
+}
+
+function parseInstallQuery(query: {
+  readonly code?: string;
+  readonly name?: string;
+}): {
+  readonly pairingCode?: string;
+  readonly name?: string;
+} {
+  const rawCode = query.code?.trim();
+  const pairingCode =
+    rawCode !== undefined && SAFE_PAIRING_CODE.test(rawCode)
+      ? rawCode
+      : undefined;
+  const rawName = query.name?.trim();
+  const name =
+    rawName !== undefined &&
+    rawName.length > 0 &&
+    rawName.length <= 100 &&
+    !hasControlChar(rawName)
+      ? rawName
+      : undefined;
+  return {
+    ...(pairingCode === undefined ? {} : { pairingCode }),
+    ...(name === undefined ? {} : { name }),
+  };
 }
 
 /** Locate the compiled single-file Worker bundle on disk. */
@@ -113,8 +163,10 @@ export function renderInstallShScript(options: {
 set -eu
 
 BRAIN_URL=${quotedOrigin}
-PAIRING_CODE="\${AIFY_PAIRING_CODE:-${quotedCode.slice(1, -1)}}"
-COMPUTER_NAME="\${AIFY_COMPUTER_NAME:-${quotedName.slice(1, -1)}}"
+DEFAULT_PAIRING_CODE=${quotedCode}
+DEFAULT_COMPUTER_NAME=${quotedName}
+PAIRING_CODE="\${AIFY_PAIRING_CODE:-$DEFAULT_PAIRING_CODE}"
+COMPUTER_NAME="\${AIFY_COMPUTER_NAME:-$DEFAULT_COMPUTER_NAME}"
 INSTALL_DIR="\${AIFY_WORKER_DIR:-$HOME/.aify-worker}"
 BIN_DIR="\${AIFY_WORKER_BIN_DIR:-$HOME/.local/bin}"
 
@@ -177,15 +229,15 @@ export function renderInstallPs1Script(options: {
   readonly pairingCode?: string;
   readonly name?: string;
 }): string {
-  const quotedOrigin = powerShellSingleQuote(options.brainOrigin);
-  const quotedCode = powerShellSingleQuote(options.pairingCode ?? "");
-  const quotedName = powerShellSingleQuote(options.name ?? "");
+  const originExpr = powerShellStringExpr(options.brainOrigin);
+  const codeExpr = powerShellStringExpr(options.pairingCode ?? "");
+  const nameExpr = powerShellStringExpr(options.name ?? "");
 
   return `$ErrorActionPreference = 'Stop'
 
-$BrainUrl = ${quotedOrigin}
-$PairingCode = if ($env:AIFY_PAIRING_CODE) { $env:AIFY_PAIRING_CODE } else { ${quotedCode} }
-$ComputerName = if ($env:AIFY_COMPUTER_NAME) { $env:AIFY_COMPUTER_NAME } else { ${quotedName} }
+$BrainUrl = ${originExpr}
+$PairingCode = if ($env:AIFY_PAIRING_CODE) { $env:AIFY_PAIRING_CODE } else { ${codeExpr} }
+$ComputerName = if ($env:AIFY_COMPUTER_NAME) { $env:AIFY_COMPUTER_NAME } else { ${nameExpr} }
 $InstallDir = if ($env:AIFY_WORKER_DIR) { $env:AIFY_WORKER_DIR } else { Join-Path $HOME '.aify-worker' }
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
@@ -341,16 +393,10 @@ export function registerWorkerDistRoutes(
   });
 
   app.get(WORKER_INSTALL_SH_ROUTE, (c) => {
-    const rawCode = c.req.query("code")?.trim();
-    const pairingCode =
-      rawCode !== undefined && SAFE_PAIRING_CODE.test(rawCode)
-        ? rawCode
-        : undefined;
-    const rawName = c.req.query("name")?.trim();
-    const name =
-      rawName !== undefined && rawName.length > 0 && rawName.length <= 100
-        ? rawName
-        : undefined;
+    const { pairingCode, name } = parseInstallQuery({
+      code: c.req.query("code"),
+      name: c.req.query("name"),
+    });
 
     const script = renderInstallShScript({
       brainOrigin: resolveRequestOrigin(c.req.url),
@@ -365,16 +411,10 @@ export function registerWorkerDistRoutes(
   });
 
   app.get(WORKER_INSTALL_PS1_ROUTE, (c) => {
-    const rawCode = c.req.query("code")?.trim();
-    const pairingCode =
-      rawCode !== undefined && SAFE_PAIRING_CODE.test(rawCode)
-        ? rawCode
-        : undefined;
-    const rawName = c.req.query("name")?.trim();
-    const name =
-      rawName !== undefined && rawName.length > 0 && rawName.length <= 100
-        ? rawName
-        : undefined;
+    const { pairingCode, name } = parseInstallQuery({
+      code: c.req.query("code"),
+      name: c.req.query("name"),
+    });
 
     const script = renderInstallPs1Script({
       brainOrigin: resolveRequestOrigin(c.req.url),

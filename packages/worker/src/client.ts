@@ -351,6 +351,9 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       targetPath: string,
       options?: { readonly signal?: AbortSignal }
     ): AsyncIterable<Uint8Array> {
+      if (options?.signal?.aborted) {
+        return;
+      }
       const streamId = randomUUID();
       const queue: Uint8Array[] = [];
       const state: { done: boolean; error: Error | undefined } = {

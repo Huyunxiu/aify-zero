@@ -13,4 +13,12 @@ if (!existsSync(bundle)) {
   process.exit(1);
 }
 
-await import(pathToFileURL(bundle).href);
+const mod = await import(pathToFileURL(bundle).href);
+try {
+  process.exitCode = await mod.runWorkerCli(process.argv.slice(2));
+} catch (error) {
+  process.stderr.write(
+    `[worker] ${error instanceof Error ? error.message : String(error)}\n`
+  );
+  process.exitCode = 1;
+}
