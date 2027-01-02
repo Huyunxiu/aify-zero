@@ -356,12 +356,14 @@ export function ComputersSettings() {
   });
 
   const detail = detailQuery.data?.computer;
+  const detailId = detail?.id;
+  const detailName = detail?.name;
 
   useEffect(() => {
-    if (detail !== undefined) {
-      setDraftName(detail.name);
+    if (detailId !== undefined && detailName !== undefined) {
+      setDraftName(detailName);
     }
-  }, [detail]);
+  }, [detailId, detailName]);
 
   const invalidateComputers = () => {
     void queryClient.invalidateQueries({ queryKey: ["list_computers"] });
