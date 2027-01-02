@@ -6,6 +6,7 @@ import type {
   ScopedConfigFieldView,
 } from "@workspace/shared/plugin";
 import { Badge } from "@workspace/ui/components/badge";
+import { Banner } from "@workspace/ui/components/banner";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import {
@@ -817,13 +818,24 @@ export function PluginConfigTab({
       </div>
 
       {breaker?.active ? (
-        <div
-          className={cn(
-            "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-xs",
-            breaker.confirmed
-              ? "border-success/30 bg-success/10"
-              : "border-warning/40 bg-warning/10"
-          )}
+        <Banner
+          action={
+            !breaker.confirmed && breaker.urlFingerprint ? (
+              <Button
+                disabled={isMutating}
+                onClick={() => {
+                  confirmUrlBreakerMutation.mutate(breaker.urlFingerprint!);
+                }}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {t("capabilities.plugins.drawer.config.urlBreakerConfirm")}
+              </Button>
+            ) : undefined
+          }
+          className="py-2.5"
+          tone={breaker.confirmed ? "success" : "warning"}
         >
           <div className="flex min-w-0 flex-1 items-start gap-2">
             {breaker.confirmed ? (
@@ -852,21 +864,7 @@ export function PluginConfigTab({
               )}
             </div>
           </div>
-
-          {!breaker.confirmed && breaker.urlFingerprint ? (
-            <Button
-              disabled={isMutating}
-              onClick={() => {
-                confirmUrlBreakerMutation.mutate(breaker.urlFingerprint!);
-              }}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t("capabilities.plugins.drawer.config.urlBreakerConfirm")}
-            </Button>
-          ) : null}
-        </div>
+        </Banner>
       ) : null}
 
       {configQuery.isLoading ? (

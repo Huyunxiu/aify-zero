@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getErrorMessage } from "@workspace/shared/errors";
+import { Banner } from "@workspace/ui/components/banner";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import {
@@ -509,12 +510,13 @@ export function CapabilitiesPluginsSection() {
       </div>
 
       {!pluginHooksEnabled ? (
-        <output className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs">
-          <ShieldOffIcon aria-hidden className="size-3.5 shrink-0" />
-          <span>
-            {t("capabilities.plugins.hooksKillSwitch.disabledNotice")}
-          </span>
-        </output>
+        <Banner
+          icon={<ShieldOffIcon aria-hidden className="size-3.5 shrink-0" />}
+          role="status"
+          tone="warning"
+        >
+          {t("capabilities.plugins.hooksKillSwitch.disabledNotice")}
+        </Banner>
       ) : null}
 
       {pendingTrustEntries.map((entry) => (

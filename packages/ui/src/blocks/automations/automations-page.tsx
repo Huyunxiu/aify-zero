@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog";
+import { Banner } from "@workspace/ui/components/banner";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -688,25 +689,30 @@ export function AutomationsPage() {
         ) : (
           <>
             {waitingRuns > 0 ? (
-              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/20 bg-info/10 px-4 py-3 text-info">
-                <InfoIcon aria-hidden className="size-4 shrink-0" />
-                <p className="min-w-0 flex-1 text-sm">
+              <Banner
+                action={
+                  view === "review" ? undefined : (
+                    <Button
+                      className="text-info hover:bg-info/10 hover:text-info"
+                      onClick={showReview}
+                      size="xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      {t("automations.show")}
+                    </Button>
+                  )
+                }
+                className="mb-4 gap-3 px-4 py-3 text-sm"
+                icon={<InfoIcon aria-hidden className="size-4 shrink-0" />}
+                tone="info"
+              >
+                <p>
                   {t("automations.badgeWaitReview", {
                     count: waitingRuns,
                   })}
                 </p>
-                {view === "review" ? null : (
-                  <Button
-                    className="text-info hover:bg-info/10 hover:text-info"
-                    onClick={showReview}
-                    size="xs"
-                    type="button"
-                    variant="ghost"
-                  >
-                    {t("automations.show")}
-                  </Button>
-                )}
-              </div>
+              </Banner>
             ) : null}
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-3 pb-2">

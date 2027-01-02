@@ -29,6 +29,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog";
+import { Banner } from "@workspace/ui/components/banner";
 import { Button } from "@workspace/ui/components/button";
 import { FieldError } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
@@ -725,13 +726,13 @@ export function AutomationOverview({
           {t("automations.overview.instructions")}
         </h2>
         {modelUnavailable ? (
-          <div
-            className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
+          <Banner
+            icon={<AlertTriangleIcon className="size-4 shrink-0" />}
             role="alert"
+            tone="warning"
           >
-            <AlertTriangleIcon className="size-4 shrink-0" />
-            <span>{t("automations.form.modelUnavailable")}</span>
-          </div>
+            {t("automations.form.modelUnavailable")}
+          </Banner>
         ) : null}
         <InstructionsComposer
           approvalPolicy={effectiveApprovalPolicy}

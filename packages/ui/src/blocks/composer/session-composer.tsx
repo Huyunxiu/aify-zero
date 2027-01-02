@@ -29,6 +29,7 @@ import {
   useComposerState,
 } from ".";
 import type { AgentCommand, AgentSkill, ComposerQuestion } from ".";
+import { Banner } from "../../components/banner";
 import { Button } from "../../components/button";
 import {
   DropdownMenu,
@@ -428,27 +429,26 @@ export function SessionComposer({
   return (
     <Column>
       {missingModel === undefined ? null : (
-        <div
-          className="flex items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
+        <Banner
+          action={
+            <Button
+              onClick={onConfigureModel}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("bots.actions.configure")}
+            </Button>
+          }
+          icon={<AlertTriangleIcon className="size-4 shrink-0" />}
           role="alert"
+          size="compact"
+          tone="warning"
         >
-          <div className="flex items-center gap-2">
-            <AlertTriangleIcon className="size-4 shrink-0" />
-            <span>
-              {t("bots.model.missingWarning", {
-                model: `${missingModel.providerId}/${missingModel.modelId}`,
-              })}
-            </span>
-          </div>
-          <Button
-            onClick={onConfigureModel}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            {t("bots.actions.configure")}
-          </Button>
-        </div>
+          {t("bots.model.missingWarning", {
+            model: `${missingModel.providerId}/${missingModel.modelId}`,
+          })}
+        </Banner>
       )}
       <InboxDock
         busy={isGenerating}
@@ -460,26 +460,27 @@ export function SessionComposer({
       <SubagentApprovalBar />
       <ActivityDock />
       {interruptedTurn !== undefined && onContinueInterrupted !== undefined ? (
-        <div
-          className="flex items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
+        <Banner
+          action={
+            <Button
+              onClick={onContinueInterrupted}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("runGuard.actions.continue")}
+            </Button>
+          }
           data-part="run-guard-interrupted-bar"
+          icon={<AlertTriangleIcon className="size-4 shrink-0" />}
           role="alert"
+          size="compact"
+          tone="warning"
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <AlertTriangleIcon className="size-4 shrink-0" />
-            <span className="truncate">
-              {t(`runGuard.interrupted.${interruptedTurn.interruptReason}`)}
-            </span>
-          </div>
-          <Button
-            onClick={onContinueInterrupted}
-            size="xs"
-            type="button"
-            variant="secondary"
-          >
-            {t("runGuard.actions.continue")}
-          </Button>
-        </div>
+          <span className="block truncate">
+            {t(`runGuard.interrupted.${interruptedTurn.interruptReason}`)}
+          </span>
+        </Banner>
       ) : null}
       {pendingQuestionnaire === undefined ? (
         <>

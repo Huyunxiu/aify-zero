@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { WORKSPACE_TRUST_NOTICE_MESSAGE_TYPE } from "@workspace/shared/ws-protocol";
 import { Badge } from "@workspace/ui/components/badge";
+import { Banner } from "@workspace/ui/components/banner";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import {
@@ -77,23 +78,30 @@ export function WorkspaceTrustBanner({
           });
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <Banner
+      action={
+        <Button onClick={onReview} size="sm" type="button" variant="outline">
+          {t("capabilities.plugins.trust.reviewAction")}
+        </Button>
+      }
+      className="text-foreground"
+      icon={
         <TriangleAlertIcon
           aria-hidden
           className="size-3.5 shrink-0 text-warning"
         />
-        <span className="text-foreground">{text}</span>
+      }
+      tone="warning"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span>{text}</span>
         {trust.currentFingerprint ? (
           <code className="hidden font-mono text-muted-foreground sm:inline">
             {trust.currentFingerprint.slice(0, 12)}
           </code>
         ) : null}
       </div>
-      <Button onClick={onReview} size="sm" type="button" variant="outline">
-        {t("capabilities.plugins.trust.reviewAction")}
-      </Button>
-    </div>
+    </Banner>
   );
 }
 
