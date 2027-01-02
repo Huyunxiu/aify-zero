@@ -320,3 +320,26 @@ _Avoid_：登录票据、邀请码、pairing token
 用于一台**远端电脑**在 Worker WebSocket 通道上认证身份的可吊销长期凭据。服务端仅存其哈希；
 与**访问令牌**、**供应商密钥**、授权令牌及**托管密钥**严格区分。
 _Avoid_：Access Token、API key、设备令牌、worker secret
+
+**大脑身份 (Brain Identity)**：
+一台控制面服务端的永久密码学身份，持久化在 `<dataRoot>/brain-identity.json`（`0o600`）。
+它包含 Ed25519 签名密钥对、X25519 密钥交换密钥对以及派生出的 `brainId`（`aify_br_<base64url>`）。
+所有 **Worker** 与客户端在 `/health` 探活时必须校验 `brainId`，防止端口冒充。
+_Avoid_：Server ID、Instance ID、节点标识、主机 ID
+
+**可达端点 (Reachable Endpoint)**：
+由 `BrainAccessService` 产出的控制面候选接入地址（`lan`、`tailnet`、`public`、`relay` 或
+`loopback`）。其 `reachable` 状态严格等于服务端实际监听范围与候选网络路径的交集；当服务端仅监听
+`127.0.0.1` 时，本机局域网与 Tailnet IP 候选地址必须标记为 `reachable: false`（`loopback_only`）。
+_Avoid_：Server URL、Host Address、猜测地址、监听地址
+
+**访问模式 (Access Mode)**：
+控制面当前的有效网络暴露状态：`loopback_only`（默认隐身，仅监听 `127.0.0.1`、不广播 mDNS）、
+`lan`（绑定 `0.0.0.0` 与持久化固定端口并可选广播 `_aify-brain._tcp.local` mDNS），或 `public`
+（已配置外部公网地址或已探测到生效的 `tailscale serve` HTTPS 入口）。
+_Avoid_：Network Mode、Exposure Level、监听模式、局域网开关
+
+**盲中继 (Blind Relay)**：
+配置在 `<dataRoot>/network-access.json`（`relays[]`）中、并以 `relay` 类型**可达端点**暴露的
+可选无状态密文转发节点。端到端加密保证令牌、RPC 负载与工作区字节对中继节点全程不可见。
+_Avoid_：Tunnel、Proxy Server、明文代理、云隧道
