@@ -220,7 +220,7 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     // The create page uses the same Overview: the Composer owns the prompt and
     // model, and the Bot and Project pickers sit under it.
     await expect(page.locator("#automation-project")).toContainText(
-      "Use the Bot default"
+      "No project"
     );
     await expect(
       page.getByRole("button", { name: "Edit", exact: true })

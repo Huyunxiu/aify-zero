@@ -67,6 +67,7 @@ export type SubmitPayload = {
   readonly modelEffort?: string;
   readonly botId?: string;
   readonly projectId?: string | null;
+  readonly computerId?: string;
   readonly approvalPolicy?: ApprovalPolicy;
 };
 

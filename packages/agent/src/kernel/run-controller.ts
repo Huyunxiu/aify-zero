@@ -381,6 +381,9 @@ export class RunController {
         metadata: {},
         ...(context.botId === undefined ? {} : { botId: context.botId }),
         projectId: context.projectId,
+        ...(context.computerId === undefined
+          ? {}
+          : { computerId: context.computerId }),
       });
     }
 

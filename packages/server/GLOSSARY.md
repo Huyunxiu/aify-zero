@@ -342,3 +342,31 @@ standard `aify-plugin.json` **Plugin Manifest**. It runs over an in-process MCP 
 be uninstalled, and can be disabled globally on the Capabilities Page or per **Bot** so a
 third-party **Plugin** can replace it.
 _Avoid_: 内核扩展, 系统插件, system plugin, bundled extension
+
+**Computer (电脑)**:
+One registered execution machine (physical Mac, Windows, or Linux host, VPS, or future cloud
+environment) that runs sessions through a **Worker**. It owns its OS capabilities, default
+**Isolation Tier**, machine environment variables, and optional computer-local `stdio` MCP Servers.
+_Avoid_: Node, Machine, 节点, 机器, Host
+
+**Local Computer (本机电脑)**:
+The built-in **Computer** (`id = "local"`) running in-process on the same machine as the control
+plane server. It cannot be deleted and supplies the zero-configuration single-machine default.
+_Avoid_: 默认主机, 本机节点, Host 节点
+
+**Remote Computer (远端电脑)**:
+A **Computer** outside the control plane server process, connected through an outbound reverse
+WebSocket (**Computer Token**) or an on-demand SSH stdio tunnel.
+_Avoid_: 远程节点, 远端沙箱, 云沙箱
+
+**Pairing Code (配对码)**:
+A short-lived, single-use credential minted by the control plane server to pair a new **Remote
+Computer** and exchange it for one permanent **Computer Token**. It is distinct from a **Sign-in
+Ticket**, which signs in a user device.
+_Avoid_: 登录票据, 邀请码, pairing token
+
+**Computer Token (电脑令牌)**:
+A revocable long-lived credential identifying one **Remote Computer** on the worker WebSocket
+channel. The server stores only its hash; it is distinct from an **Access Token**, **Provider
+Key**, **Authorization Token**, and **Managed Secret**.
+_Avoid_: Access Token, API key, 设备令牌, worker secret

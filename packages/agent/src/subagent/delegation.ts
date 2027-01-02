@@ -24,6 +24,8 @@ export type DelegatableBot = {
   id: string;
   name: string;
   description: string;
+  /** Optional default Computer configured on this Bot for project-less runs. */
+  defaultComputerId?: string | null;
 };
 
 /** The facts a Delegated Bot's host must not exceed. */

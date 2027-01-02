@@ -20,9 +20,11 @@ import type {
   RuntimeProbePort,
   SkillsClientPort,
 } from "../src/plugin/registry/types";
+import type { LocalComputerProbeFn } from "../src/routers/computer/computer.probe";
 import type { AppRouterClient } from "../src/routers/index";
 import { createServerRuntime } from "../src/runtime";
 import type { ServerRuntime } from "../src/runtime";
+import type { SandboxRegistryOptions } from "../src/sandbox/registry";
 import { SQLiteStore } from "../src/storage/sqlite-store";
 import type { SQLiteStoreOptions } from "../src/storage/sqlite-store";
 
@@ -69,6 +71,8 @@ export interface CreateTestServerOptions {
   readonly registrySecretLookup?: (key: string) => string | undefined;
   readonly builtInPlugins?: (registry: BuiltInPluginRegistry) => void;
   readonly completeCanvasAi?: PluginCanvasAiCompleteFn;
+  readonly probeLocalComputer?: LocalComputerProbeFn;
+  readonly sandboxAdapterFactories?: SandboxRegistryOptions["adapterFactories"];
 }
 
 /**
@@ -121,6 +125,12 @@ export async function createTestServer(
     ...(options.completeCanvasAi === undefined
       ? {}
       : { completeCanvasAi: options.completeCanvasAi }),
+    ...(options.probeLocalComputer === undefined
+      ? {}
+      : { probeLocalComputer: options.probeLocalComputer }),
+    ...(options.sandboxAdapterFactories === undefined
+      ? {}
+      : { sandboxAdapterFactories: options.sandboxAdapterFactories }),
   });
   const { id: tokenId, token } =
     await runtime.auth.mintAccessToken("test-server");

@@ -213,6 +213,8 @@ export type Automation = {
   prompt: string;
   botId: string;
   projectId: string | null;
+  /** Optional explicit Computer for a project-less Automation; null follows Project or Bot default. */
+  computerId: string | null;
   /** The model of the run; null uses the Bot default. */
   model: ModelRef | null;
   modelEffort: string | null;

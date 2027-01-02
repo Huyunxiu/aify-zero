@@ -18,6 +18,8 @@ import {
   deriveAutomationName,
   isAutomationWindowEnded,
   isValidAutomationWindow,
+  LOCAL_COMPUTER_ID,
+  resolveTargetComputerId,
 } from "@workspace/agent-client";
 import {
   composeAutomationTurn,
@@ -27,7 +29,7 @@ import {
 } from "@workspace/agent/store";
 import type { FiredAutomation, RecurrenceDraft } from "@workspace/agent/store";
 import type { AutomationModel, Database } from "@workspace/db";
-import { automation_table, session_table } from "@workspace/db";
+import { automation_table, project_table, session_table } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 import {
@@ -50,12 +52,10 @@ import type { Transaction } from "./types";
 /** What a firing needs from the Bot the Automation belongs to. */
 type BotDefaults = Pick<
   NormalizedBot,
-  | "id"
-  | "defaultModel"
-  | "defaultEffort"
-  | "defaultProjectId"
-  | "defaultApprovalPolicy"
->;
+  "id" | "defaultModel" | "defaultEffort" | "defaultApprovalPolicy"
+> & {
+  sandbox?: Pick<NormalizedBot["sandbox"], "defaultComputerId">;
+};
 
 /**
  * The firing time as a folder row shows it: `YYYY-MM-DD HH:mm` in `timeZone`.
@@ -101,6 +101,7 @@ function toAutomation(row: AutomationModel): Automation {
     prompt: row.prompt,
     botId: row.botId,
     projectId: row.projectId ?? null,
+    computerId: row.computerId ?? null,
     model: row.model ?? null,
     modelEffort: row.modelEffort ?? null,
     approvalPolicy: row.approvalPolicy,
@@ -131,6 +132,7 @@ export type AutomationCreateInput = {
   prompt: string;
   name?: string | null;
   projectId?: string | null;
+  computerId?: string | null;
   model?: ModelRef | null;
   modelEffort?: string | null;
   approvalPolicy?: ApprovalPolicy;
@@ -155,6 +157,7 @@ export type AutomationUpdateInput = {
   botId?: string;
   name?: string | null;
   projectId?: string | null;
+  computerId?: string | null;
   model?: ModelRef | null;
   modelEffort?: string | null;
   approvalPolicy?: ApprovalPolicy;
@@ -286,13 +289,18 @@ export class AutomationStore {
     const enabled = (input.enabled ?? true) && next.inWindow !== null;
     const dueAt = next.inWindow ?? next.candidate;
 
+    const effectiveProjectId = input.projectId ?? null;
+    const effectiveComputerId =
+      effectiveProjectId !== null ? null : (input.computerId ?? null);
+
     const [row] = await this.#db
       .insert(automation_table)
       .values({
         name: input.name ?? null,
         prompt: input.prompt,
         botId: bot.id,
-        projectId: input.projectId ?? null,
+        projectId: effectiveProjectId,
+        computerId: effectiveComputerId,
         model: input.model ?? null,
         modelEffort: input.modelEffort ?? null,
         approvalPolicy: input.approvalPolicy ?? bot.defaultApprovalPolicy,
@@ -405,6 +413,15 @@ export class AutomationStore {
         }
       }
 
+      const nextProjectId =
+        patch.projectId === undefined ? current.projectId : patch.projectId;
+      const nextComputerId =
+        nextProjectId !== null
+          ? null
+          : patch.computerId === undefined
+            ? current.computerId
+            : patch.computerId;
+
       const [row] = await tx
         .update(automation_table)
         .set({
@@ -414,6 +431,7 @@ export class AutomationStore {
           ...(patch.projectId === undefined
             ? {}
             : { projectId: patch.projectId }),
+          computerId: nextComputerId,
           ...(patch.model === undefined ? {} : { model: patch.model }),
           ...(patch.modelEffort === undefined
             ? {}
@@ -486,8 +504,18 @@ export class AutomationStore {
       };
     }
 
+    const targetComputerId = await this.#resolveFiringComputerId(
+      automation,
+      bot
+    );
+
     return await this.#db.transaction(async (tx) => {
-      const target = await this.#targetSession(tx, automation, now);
+      const target = await this.#targetSession(
+        tx,
+        automation,
+        targetComputerId,
+        now
+      );
 
       if (target.kind === "skipped") {
         return {
@@ -576,7 +604,11 @@ export class AutomationStore {
     // Bot may be created on the first read, and a row that cannot start must be
     // skipped here instead of throwing inside the transaction and rolling back
     // every other firing.
-    const runnable: { automation: Automation; firing: FiringModel }[] = [];
+    const runnable: {
+      automation: Automation;
+      firing: FiringModel;
+      targetComputerId: string;
+    }[] = [];
     const pastWindow: Automation[] = [];
 
     for (const row of due) {
@@ -598,7 +630,11 @@ export class AutomationStore {
           continue;
         }
 
-        runnable.push({ automation, firing });
+        const targetComputerId = await this.#resolveFiringComputerId(
+          automation,
+          bot
+        );
+        runnable.push({ automation, firing, targetComputerId });
       } catch (error) {
         // One Automation whose Bot or Model cannot be read must not stop every
         // other firing. It keeps its due time, and the next scan tries again.
@@ -636,7 +672,7 @@ export class AutomationStore {
           .where(eq(automation_table.id, automation.id));
       }
 
-      for (const { automation, firing } of runnable) {
+      for (const { automation, firing, targetComputerId } of runnable) {
         // Compute the next time from `now`, not from `dueAt`: after downtime the
         // missed occurrences collapse into this one firing (ADR 0031).
         const next = nextAutomationFiring(
@@ -648,7 +684,12 @@ export class AutomationStore {
           { from: automation.dueAt, after: now }
         );
         const nextDueAt = next.inWindow ?? next.candidate;
-        const target = await this.#targetSession(tx, automation, now);
+        const target = await this.#targetSession(
+          tx,
+          automation,
+          targetComputerId,
+          now
+        );
 
         if (target.kind === "session") {
           await this.#landFiring(tx, automation, firing, target.sessionId, {
@@ -815,6 +856,28 @@ export class AutomationStore {
     };
   }
 
+  /** Resolve the Automation's target Computer using the single ADR-0098 formula. */
+  async #resolveFiringComputerId(
+    automation: Automation,
+    bot: BotDefaults
+  ): Promise<string> {
+    let projectComputerId: string | null = null;
+    if (automation.projectId !== null) {
+      const [project] = await this.#db
+        .select({ computerId: project_table.computerId })
+        .from(project_table)
+        .where(eq(project_table.id, automation.projectId))
+        .limit(1);
+      projectComputerId = project?.computerId ?? LOCAL_COMPUTER_ID;
+    }
+
+    return resolveTargetComputerId({
+      projectComputerId,
+      requestedComputerId: automation.computerId,
+      botDefaultComputerId: bot.sandbox?.defaultComputerId ?? null,
+    });
+  }
+
   /**
    * Insert one run session, titled with the firing time and the Prompt.
    *
@@ -825,6 +888,7 @@ export class AutomationStore {
   async #insertRunSession(
     tx: Transaction,
     automation: Automation,
+    targetComputerId: string,
     stamp: string
   ): Promise<string> {
     const sessionId = randomUUID();
@@ -834,6 +898,7 @@ export class AutomationStore {
       title: automationRunTitle(stamp, deriveAutomationName(automation.prompt)),
       botId: automation.botId,
       projectId: automation.projectId,
+      computerId: targetComputerId,
       kind: "automation",
       automationId: automation.id,
       approvalPolicy: automation.approvalPolicy,
@@ -847,12 +912,13 @@ export class AutomationStore {
    * The session one firing writes into.
    *
    * `merged` reuses its session while that session still exists and still matches
-   * the Bot and the Project. `isolated` starts a clean one, and skips the firing
-   * when the previous run is still going or waits for approval.
+   * the Bot, Project, and target Computer. `isolated` starts a clean one, and
+   * skips the firing when the previous run is still going or waits for approval.
    */
   async #targetSession(
     tx: Transaction,
     automation: Automation,
+    targetComputerId: string,
     now: number
   ): Promise<
     | { kind: "session"; sessionId: string; mergedSessionId: string | null }
@@ -868,6 +934,7 @@ export class AutomationStore {
             title: session_table.title,
             botId: session_table.botId,
             projectId: session_table.projectId,
+            computerId: session_table.computerId,
           })
           .from(session_table)
           .where(
@@ -880,7 +947,8 @@ export class AutomationStore {
         if (
           existing !== undefined &&
           existing.botId === automation.botId &&
-          (existing.projectId ?? null) === automation.projectId
+          (existing.projectId ?? null) === automation.projectId &&
+          existing.computerId === targetComputerId
         ) {
           await tx
             .update(session_table)
@@ -897,7 +965,12 @@ export class AutomationStore {
         }
       }
 
-      const sessionId = await this.#insertRunSession(tx, automation, stamp);
+      const sessionId = await this.#insertRunSession(
+        tx,
+        automation,
+        targetComputerId,
+        stamp
+      );
 
       return { kind: "session", sessionId, mergedSessionId: sessionId };
     }
@@ -918,7 +991,12 @@ export class AutomationStore {
       return { kind: "skipped", reason: "previous-run-active" };
     }
 
-    const sessionId = await this.#insertRunSession(tx, automation, stamp);
+    const sessionId = await this.#insertRunSession(
+      tx,
+      automation,
+      targetComputerId,
+      stamp
+    );
 
     return { kind: "session", sessionId, mergedSessionId: null };
   }

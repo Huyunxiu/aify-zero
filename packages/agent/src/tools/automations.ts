@@ -33,7 +33,7 @@ Create an Automation: a task that runs again and again on a cadence, without you
 - \`interval\` repeats on an absolute cadence, at least 60 seconds.
 - \`startsAt\` and \`endsAt\` optionally bound the Firing Window. Each is an ISO 8601 date-time with a UTC offset, and both ends count. A missing bound is open on that side.
 - \`outputMode\` is "merged" (one continuing session, the default) or "isolated" (a new session per run).
-- An omitted \`projectId\`, \`model\`, \`modelEffort\`, or \`approvalPolicy\` follows the current Bot.
+- An omitted \`projectId\` runs without a Project (using \`computerId\`, or the Bot's default Computer, or Local Computer). An omitted \`model\`, \`modelEffort\`, or \`approvalPolicy\` follows the current Bot.
 - The Automation belongs to this Bot, not to this chat. Deleting this chat keeps it.
 - It fires on time and up to one minute late. After downtime, missed runs collapse into one.
 `;
@@ -133,7 +133,14 @@ const AUTOMATION_CREATE_INPUT = z.object({
     .string()
     .min(1)
     .optional()
-    .describe("The Project of the runs. Omit it to use the Bot default."),
+    .describe("The Project of the runs. Omit it to run without a Project."),
+  computerId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Target Computer for a project-less Automation. Ignored when projectId is set."
+    ),
   model: modelRefSchema
     .optional()
     .describe("The model of the runs. Omit it to use the Bot default."),
@@ -192,7 +199,15 @@ const AUTOMATION_UPDATE_INPUT = z.object({
     .min(1)
     .nullable()
     .optional()
-    .describe("The new Project; null clears it and uses the Bot default."),
+    .describe("The new Project; null clears it to run without a Project."),
+  computerId: z
+    .string()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe(
+      "The new Computer for a project-less Automation; null follows the Bot default."
+    ),
   model: modelRefSchema
     .nullable()
     .optional()
@@ -298,9 +313,13 @@ const createAutomationCreateTool = ({
     inputSchema: AUTOMATION_CREATE_INPUT,
     execute: async (input) => {
       const context = callContext(agentContext, approvalPolicy);
-      // An omitted field follows this run: the same Project, Model, effort, and
+      // An omitted field follows this run: the same Project, Computer (when project-less), Model, effort, and
       // policy. The Bot is the only scope a call cannot name.
       const projectId = input.projectId ?? agentContext.projectId;
+      const computerId =
+        projectId === undefined
+          ? (input.computerId ?? agentContext.computerId)
+          : undefined;
       const model = input.model ?? agentContext.model;
       const modelEffort = input.modelEffort ?? agentContext.modelEffort;
       const request: AutomationCreateRequest = {
@@ -309,6 +328,7 @@ const createAutomationCreateTool = ({
         approvalPolicy: input.approvalPolicy ?? approvalPolicy(),
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(projectId === undefined ? {} : { projectId }),
+        ...(computerId === undefined ? {} : { computerId }),
         ...(model === undefined ? {} : { model }),
         ...(modelEffort === undefined ? {} : { modelEffort }),
         ...(input.outputMode === undefined
@@ -398,6 +418,9 @@ const createAutomationUpdateTool = ({
         ...(patch.projectId === undefined
           ? {}
           : { projectId: patch.projectId }),
+        ...(patch.computerId === undefined
+          ? {}
+          : { computerId: patch.computerId }),
         ...(patch.model === undefined ? {} : { model: patch.model }),
         ...(patch.modelEffort === undefined
           ? {}

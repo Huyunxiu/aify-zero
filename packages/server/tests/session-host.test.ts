@@ -210,13 +210,17 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
     >((botId = "default") =>
       Promise.resolve({
         id: botId,
-        defaultProjectId: null,
         defaultApprovalPolicy: "edit" as const,
+        sandbox: {
+          defaultComputerId: null,
+          isolationTier: "inherit" as const,
+          isolateHome: false,
+        },
       })
     ),
     findProjectById: vi.fn<
       NonNullable<SessionHostDependencies["findProjectById"]>
-    >((id) => Promise.resolve({ id })),
+    >((id) => Promise.resolve({ id, computerId: "local" })),
     logger: loggerMocks,
     ...overrides,
   };

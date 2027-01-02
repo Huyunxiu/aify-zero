@@ -19,13 +19,6 @@ import {
   FieldLabel,
 } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
 import { XIcon } from "@workspace/ui/icons";
 import { useId, useMemo, useState } from "react";
 import type { SyntheticEvent } from "react";
@@ -40,9 +33,7 @@ export type BotCreateDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-const NO_PROJECT_VALUE = "__none__";
-
-/** Minimal Bot creation modal storing name, description, default Project, and default Model. */
+/** Minimal Bot creation modal storing name, description, and default Model. */
 export function BotCreateDialog({ open, onOpenChange }: BotCreateDialogProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -51,18 +42,11 @@ export function BotCreateDialog({ open, onOpenChange }: BotCreateDialogProps) {
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [defaultProjectId, setDefaultProjectId] = useState<string | null>(null);
   const [defaultModel, setDefaultModel] = useState<ModelRef | undefined>();
   const [defaultEffort, setDefaultEffort] = useState<ModelEffort>(
     ModelEffort.Default
   );
   const [nameError, setNameError] = useState<string>();
-
-  const projectsQuery = useQuery({
-    queryKey: ["list_projects"],
-    queryFn: () => client.project.list(),
-    enabled: open,
-  });
 
   const settingsQuery = useQuery({
     queryKey: ["settings"],
@@ -80,7 +64,6 @@ export function BotCreateDialog({ open, onOpenChange }: BotCreateDialogProps) {
       await client.bot.create({
         name: name.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
-        defaultProjectId,
         defaultModel: defaultModel ?? null,
         defaultEffort: defaultModel ? defaultEffort : null,
       }),
@@ -97,7 +80,6 @@ export function BotCreateDialog({ open, onOpenChange }: BotCreateDialogProps) {
   const resetForm = () => {
     setName("");
     setDescription("");
-    setDefaultProjectId(null);
     setDefaultModel(undefined);
     setDefaultEffort(ModelEffort.Default);
     setNameError(undefined);
@@ -118,19 +100,6 @@ export function BotCreateDialog({ open, onOpenChange }: BotCreateDialogProps) {
     setNameError(undefined);
     createMutation.mutate();
   };
-
-  const projectsData = projectsQuery.data?.projects;
-  const projectItems = useMemo(
-    () => [
-      { value: NO_PROJECT_VALUE, label: t("projects.none") },
-      ...(projectsData ?? []).map((project) => ({
-        value: project.id,
-        label: project.name,
-      })),
-    ],
-    [projectsData, t]
-  );
-  const projects = projectsData ?? [];
 
   return (
     <Dialog
@@ -184,35 +153,6 @@ export function BotCreateDialog({ open, onOpenChange }: BotCreateDialogProps) {
                   setDescription(event.target.value);
                 }}
               />
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor={`${formId}-project`}>
-                {t("bots.fields.defaultProject")}
-              </FieldLabel>
-              <Select
-                items={projectItems}
-                value={defaultProjectId ?? NO_PROJECT_VALUE}
-                onValueChange={(value) => {
-                  setDefaultProjectId(
-                    !value || value === NO_PROJECT_VALUE ? null : value
-                  );
-                }}
-              >
-                <SelectTrigger id={`${formId}-project`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_PROJECT_VALUE}>
-                    {t("projects.none")}
-                  </SelectItem>
-                  {projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>
-                      {project.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </Field>
 
             <Field>

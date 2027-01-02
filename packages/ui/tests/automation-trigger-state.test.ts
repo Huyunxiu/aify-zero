@@ -25,6 +25,7 @@ const fixture = (overrides: Partial<Automation> = {}): Automation => ({
   name: null,
   outputMode: "merged",
   projectId: null,
+  computerId: null,
   prompt: "Check the build.",
   recurrence: {
     at: "09:00",

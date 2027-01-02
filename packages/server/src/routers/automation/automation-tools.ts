@@ -18,6 +18,7 @@ import {
   AutomationWindowInvalidError,
 } from "../../storage/automation-store";
 import type { AutomationStore } from "../../storage/automation-store";
+import type { ComputerRepository } from "../computer/computer.repository";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
 import type { AutomationService } from "./automation.service";
@@ -25,6 +26,7 @@ import type { AutomationService } from "./automation.service";
 export interface AutomationToolsPortDeps {
   readonly store: AutomationStore;
   readonly projects: Pick<ProjectRepository, "findById">;
+  readonly computers?: Pick<ComputerRepository, "findById">;
   readonly settings: Pick<SettingsService, "findConfiguredModel">;
   readonly deleteAutomation: AutomationService["deleteAutomation"];
 }
@@ -48,6 +50,7 @@ const toSummary = (automation: {
   name: string | null;
   prompt: string;
   projectId: string | null;
+  computerId: string | null;
   outputMode: AutomationToolSummary["outputMode"];
   recurrence: AutomationToolSummary["recurrence"];
   startsAt: AutomationToolSummary["startsAt"];
@@ -59,6 +62,7 @@ const toSummary = (automation: {
   name: automation.name ?? deriveAutomationName(automation.prompt),
   prompt: automation.prompt,
   projectId: automation.projectId,
+  computerId: automation.computerId,
   outputMode: automation.outputMode,
   recurrence: automation.recurrence,
   startsAt: automation.startsAt,
@@ -85,6 +89,21 @@ export function createAutomationToolsPort(
     }
     if ((await deps.projects.findById(projectId)) === null) {
       refuse(`No Project has id "${projectId}". ${OPTIONS_HINT}`);
+    }
+  };
+
+  const assertComputer = async (
+    computerId: string | null | undefined
+  ): Promise<void> => {
+    if (
+      deps.computers === undefined ||
+      typeof computerId !== "string" ||
+      computerId.length === 0
+    ) {
+      return;
+    }
+    if ((await deps.computers.findById(computerId)) === null) {
+      refuse(`No Computer has id "${computerId}".`);
     }
   };
 
@@ -143,6 +162,9 @@ export function createAutomationToolsPort(
     create: async (request, context: AutomationToolsCallContext) => {
       assertApprovalPolicy(request.approvalPolicy, context.approvalPolicy);
       await assertProject(request.projectId);
+      if (request.projectId === null || request.projectId === undefined) {
+        await assertComputer(request.computerId);
+      }
       await assertModel(request.model);
 
       try {
@@ -154,6 +176,9 @@ export function createAutomationToolsPort(
           ...(request.projectId === undefined
             ? {}
             : { projectId: request.projectId }),
+          ...(request.computerId === undefined
+            ? {}
+            : { computerId: request.computerId }),
           ...(request.model === undefined ? {} : { model: request.model }),
           ...(request.modelEffort === undefined
             ? {}
@@ -194,6 +219,7 @@ export function createAutomationToolsPort(
       const changesExecution =
         request.prompt !== undefined ||
         request.projectId !== undefined ||
+        request.computerId !== undefined ||
         request.model !== undefined ||
         request.modelEffort !== undefined ||
         request.approvalPolicy !== undefined ||
@@ -208,6 +234,11 @@ export function createAutomationToolsPort(
         );
       }
       await assertProject(request.projectId);
+      const effectiveProjectId =
+        request.projectId === undefined ? stored.projectId : request.projectId;
+      if (effectiveProjectId === null) {
+        await assertComputer(request.computerId);
+      }
       await assertModel(request.model);
 
       try {
@@ -217,6 +248,9 @@ export function createAutomationToolsPort(
           ...(request.projectId === undefined
             ? {}
             : { projectId: request.projectId }),
+          ...(request.computerId === undefined
+            ? {}
+            : { computerId: request.computerId }),
           ...(request.model === undefined ? {} : { model: request.model }),
           ...(request.modelEffort === undefined
             ? {}

@@ -1,3 +1,4 @@
+import { LOCAL_COMPUTER_ID } from "@workspace/agent-client";
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import { LOCAL_STORAGE_KEYS, ModelEffort } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -16,6 +17,7 @@ import type {
   SessionConfigEffect,
   SessionConfigEvent,
   SessionConfigObservation,
+  SessionConfigProject,
   SessionConfigSession,
   SessionConfigState,
 } from "../lib/session/session-config";
@@ -27,6 +29,7 @@ export type UseSessionConfigOptions = {
   defaultModel: ModelRef | null | undefined;
   initialProjectId: string | undefined;
   models: readonly ModelOption[];
+  projects?: readonly SessionConfigProject[];
   rowReady: boolean;
   session: SessionConfigSession | null | undefined;
   sessionId: string | undefined;
@@ -37,6 +40,7 @@ export type UseSessionConfigOptions = {
 export type UseSessionConfigResult = {
   config: SessionConfigState;
   markRowSaved: () => void;
+  pickComputer: (computerId: string) => void;
   pickEffort: (effort: ModelEffort) => void;
   pickModel: (model: ModelRef) => void;
   pickPolicy: (policy: ApprovalPolicy) => void;
@@ -64,6 +68,7 @@ export function useSessionConfig({
   defaultModel,
   initialProjectId,
   models,
+  projects,
   rowReady,
   session,
   sessionId,
@@ -138,6 +143,7 @@ export function useSessionConfig({
       botId,
       defaultModel,
       models,
+      ...(projects === undefined ? {} : { projects }),
       rowReady,
       session,
       sessionId,
@@ -148,6 +154,7 @@ export function useSessionConfig({
       botId,
       defaultModel,
       models,
+      projects,
       rowReady,
       session,
       sessionId,
@@ -163,6 +170,10 @@ export function useSessionConfig({
     () => dispatch({ type: "row-saved" }),
     [dispatch]
   );
+  const pickComputer = React.useCallback(
+    (computerId: string) => dispatch({ computerId, type: "computer-picked" }),
+    [dispatch]
+  );
   const pickEffort = React.useCallback(
     (effort: ModelEffort) => dispatch({ effort, type: "effort-picked" }),
     [dispatch]
@@ -176,14 +187,33 @@ export function useSessionConfig({
     [dispatch]
   );
   const pickProject = React.useCallback(
-    (projectId: string | undefined) =>
-      dispatch({ projectId, type: "project-picked" }),
-    [dispatch]
+    (projectId: string | undefined) => {
+      const selectedProject =
+        projectId === undefined
+          ? undefined
+          : projects?.find((item) => item.id === projectId);
+      const freshBot = bot?.id === botId ? bot : undefined;
+      dispatch({
+        ...(freshBot === undefined
+          ? {}
+          : { botDefaultComputerId: freshBot.defaultComputerId }),
+        ...(selectedProject === undefined
+          ? {}
+          : {
+              projectComputerId:
+                selectedProject.computerId ?? LOCAL_COMPUTER_ID,
+            }),
+        projectId,
+        type: "project-picked",
+      });
+    },
+    [bot, botId, dispatch, projects]
   );
 
   return {
     config,
     markRowSaved,
+    pickComputer,
     pickEffort,
     pickModel,
     pickPolicy,

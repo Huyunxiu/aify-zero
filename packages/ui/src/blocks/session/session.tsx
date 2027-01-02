@@ -149,6 +149,11 @@ export function Session({
     queryFn: () => client.project.list(),
   });
 
+  const listComputersQuery = useQuery({
+    queryKey: ["list_computers"],
+    queryFn: async () => await client.computer.list(),
+  });
+
   // The title: a top-level session has a generated one, and a subagent has the
   // brief its `task` call handed it. With the sidebar collapsed, the title bar
   // is the only place the title stays visible.
@@ -183,9 +188,20 @@ export function Session({
     [sessionId]
   );
 
+  const projects = React.useMemo(
+    () => listProjectsQuery.data?.projects ?? [],
+    [listProjectsQuery.data?.projects]
+  );
+
+  const computers = React.useMemo(
+    () => listComputersQuery.data?.computers ?? [],
+    [listComputersQuery.data?.computers]
+  );
+
   const {
     config,
     markRowSaved,
+    pickComputer,
     pickEffort,
     pickModel,
     pickPolicy,
@@ -196,6 +212,7 @@ export function Session({
     defaultModel: getSettingsQuery.data?.defaultModel,
     initialProjectId,
     models,
+    projects,
     rowReady: !sessionId || getSessionQuery.isFetched,
     session: loadedSession,
     sessionId,
@@ -314,11 +331,6 @@ export function Session({
       view.collapse();
     }
   }, [panel.open, panelRef, sessionId]);
-
-  const projects = React.useMemo(
-    () => listProjectsQuery.data?.projects ?? [],
-    [listProjectsQuery.data?.projects]
-  );
 
   const [trustDialogOpen, setTrustDialogOpen] = React.useState(false);
   const [diagnosticsDialogOpen, setDiagnosticsDialogOpen] =
@@ -515,7 +527,11 @@ export function Session({
     },
     onModelChange: pickModel,
     onModelEffortChange: pickEffort,
+    onComputerChange: pickComputer,
     onProjectChange: pickProject,
+    computerId: config.computerId,
+    computerLocked: isProjectLocked || config.projectId !== undefined,
+    computers,
     ...(config.projectId === undefined ? {} : { projectId: config.projectId }),
     projectLocked: isProjectLocked,
     projects,
@@ -600,6 +616,7 @@ export function Session({
                     ? (config.projectId ?? null)
                     : undefined
                 }
+                computerId={config.computerId}
                 questionnairePlacement={questionnairePlacement}
                 sessionId={sessionId}
               />

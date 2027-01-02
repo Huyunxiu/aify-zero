@@ -294,3 +294,29 @@ _Avoid_：Routine 模板、定时预设、工作流模板
 （`Origin: builtin`）。它通过进程内 MCP 传输运行，不可卸载，但可在能力页面全局关闭或按 **Bot**
 关闭，以便让位给第三方**插件**。
 _Avoid_：内核扩展、系统插件、system plugin、bundled extension
+
+**电脑 (Computer)**：
+一台已登记、可通过**执行代理 (Worker)** 承接会话执行的计算环境（本机或远端 Mac / Windows / Linux
+电脑、云 VPS 或未来的云电脑）。它持有自身的操作系统能力清单、默认**隔离等级**、电脑级环境变量及
+可选的电脑专属 `stdio` MCP 服务器。
+_Avoid_：Node、Machine、节点、机器、Host
+
+**本机电脑 (Local Computer)**：
+固定标识为 `local` 的内置**电脑**，与控制面服务端同机并在进程内直连运行。它不可删除，提供单机
+零配置的默认体验。
+_Avoid_：默认主机、本机节点、Host 节点
+
+**远端电脑 (Remote Computer)**：
+位于控制面服务端进程之外的**电脑**，通过主动反向 WebSocket（使用**电脑令牌**）或按需 SSH
+stdio 隧道接入控制面。
+_Avoid_：远程节点、远端沙箱、云沙箱
+
+**配对码 (Pairing Code)**：
+由控制面服务端签发的短时一次性凭据，用于配对一台新的**远端电脑**并换取长期**电脑令牌**；
+与用于用户设备登录的**登录票据**严格区分。
+_Avoid_：登录票据、邀请码、pairing token
+
+**电脑令牌 (Computer Token)**：
+用于一台**远端电脑**在 Worker WebSocket 通道上认证身份的可吊销长期凭据。服务端仅存其哈希；
+与**访问令牌**、**供应商密钥**、授权令牌及**托管密钥**严格区分。
+_Avoid_：Access Token、API key、设备令牌、worker secret

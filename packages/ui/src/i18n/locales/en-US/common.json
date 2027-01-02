@@ -563,6 +563,7 @@
     "create": "New Session",
     "outline": "Session outline",
     "untitled": "Untitled",
+    "computerLocked": "Computer is locked to the session or attached project.",
     "loadingMore": "Loading more...",
     "loadEarlierMessages": "Load earlier messages",
     "loadEarlierSteps": "Load earlier steps",
@@ -623,6 +624,7 @@
       "editTitle": "Edit project",
       "description": "A project decides which directories the agent works in; the top one is the primary directory.",
       "name": "Name",
+      "computer": "Computer",
       "namePlaceholder": "My project",
       "nameRequired": "Project name is required.",
       "directory": "Directory",
@@ -807,7 +809,6 @@
       "name": "Name",
       "description": "Description",
       "descriptionPlaceholder": "Optional summary",
-      "defaultProject": "Default project",
       "defaultModel": "Default model"
     },
     "createDialog": {
@@ -909,15 +910,17 @@
       },
       "sandboxTitle": "Approval & Sandbox",
       "approvalPolicy": "Default Approval Policy",
-      "sandboxAdapter": "Sandbox Adapter",
+      "defaultComputer": "Default Computer",
+      "defaultComputerLocal": "Local Computer",
+      "isolationTier": "Isolation Tier",
       "containerImage": "Container image",
       "containerImagePlaceholder": "Optional image override",
       "isolateHome": "Isolate HOME directory",
-      "adapters": {
-        "inherit": "Inherit server default",
-        "host": "Host Adapter",
-        "isolated": "Native Isolation Adapter",
-        "apple-container": "Apple Container"
+      "isolationTiers": {
+        "inherit": "Inherit Computer default",
+        "direct": "Direct",
+        "os": "OS Isolation",
+        "container": "Container"
       },
       "envTitle": "Environment variables",
       "envKeyPlaceholder": "ENV_KEY",

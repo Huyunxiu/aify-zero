@@ -1,6 +1,7 @@
 import {
   botToolGroupsPatchSchema,
   botToolPatchSchema,
+  LOCAL_COMPUTER_ID,
 } from "@workspace/agent-client";
 import type {
   BotToolDetail,
@@ -102,14 +103,14 @@ function renderSummary(bot: BotToolSummary): string {
       : `: ${bot.description}`;
   const effort =
     bot.defaultEffort === null ? "" : ` (effort: ${bot.defaultEffort})`;
-  const project =
-    bot.defaultProjectId === null ? "" : ` project=${bot.defaultProjectId}`;
+  const computer =
+    bot.defaultComputerId === null ? "" : ` computer=${bot.defaultComputerId}`;
 
   return `- ${bot.id} — ${bot.name}${
     bot.isDefault ? " (Default Bot)" : ""
   }${description}. model=${renderModel(bot.defaultModel)}${effort} approval=${
     bot.defaultApprovalPolicy
-  }${project} groups=${renderEnabledGroups(bot.toolGroups)}`;
+  }${computer} groups=${renderEnabledGroups(bot.toolGroups)}`;
 }
 
 /** One titled list of references: the id first, so the model can pass it back. */
@@ -188,7 +189,7 @@ function renderDetail(bot: BotToolDetail): string {
     `Model: ${renderModel(bot.defaultModel)}${
       bot.defaultEffort === null ? "" : ` (effort: ${bot.defaultEffort})`
     }`,
-    `Default project: ${bot.defaultProjectId ?? "none"}`,
+    `Default computer: ${bot.sandbox.defaultComputerId ?? LOCAL_COMPUTER_ID}`,
     `Approval policy: ${bot.defaultApprovalPolicy}`,
     `Include global context: ${bot.includeGlobalContext ? "yes" : "no"}`,
     `Tool groups: ${renderEnabledGroups(bot.toolGroups)}`,
@@ -209,9 +210,11 @@ function renderDetail(bot: BotToolDetail): string {
         ? "inherit global"
         : JSON.stringify(bot.compaction)
     }`,
-    `Sandbox: adapter=${bot.sandbox.adapter} isolateHome=${
-      bot.sandbox.isolateHome ? "yes" : "no"
-    }${bot.sandbox.image === undefined ? "" : ` image=${bot.sandbox.image}`}`,
+    `Sandbox: isolationTier=${bot.sandbox.isolationTier} defaultComputer=${
+      bot.sandbox.defaultComputerId ?? LOCAL_COMPUTER_ID
+    } isolateHome=${bot.sandbox.isolateHome ? "yes" : "no"}${
+      bot.sandbox.image === undefined ? "" : ` image=${bot.sandbox.image}`
+    }`,
     `Environment keys: ${renderList(bot.envKeys)}`,
     `Bot Home: ${bot.homeDir}`,
     `Bot Workspace: ${bot.workspaceDir}`,
@@ -221,15 +224,15 @@ function renderDetail(bot: BotToolDetail): string {
 
 const LIST_DESCRIPTION = `List the Bots this server holds, the Default Bot first. A row is a summary: the id, the name, the model, the Approval Policy, and the enabled tool groups.
 
-Call it with includeOptions: true before you create or change a Bot. The same call then returns the Projects, the active Models, the global Skills, and the global MCP Servers that a Bot field may name. It returns no credential.`;
+Call it with includeOptions: true before you create or change a Bot. The same call then returns the active Models, global Skills, global MCP Servers, and Projects. It returns no credential.`;
 
-const GET_DESCRIPTION = `Read one Bot: its instructions, model, Default Project, Approval Policy, tool groups, skills, global MCP selection, private MCP servers, Delegation policy, compaction override, Bot Home, Bot Workspace, and skills directory.
+const GET_DESCRIPTION = `Read one Bot: its instructions, model, Default Computer, Isolation Tier, Approval Policy, tool groups, skills, global MCP selection, private MCP servers, Delegation policy, compaction override, Bot Home, Bot Workspace, and skills directory.
 
 Private MCP servers show the names of their environment variables or headers, never the values. The Bot environment is the same: names only.`;
 
 const CREATE_DESCRIPTION = `Create a custom Bot. Name is required; every other field is optional and the created Bot follows the global defaults for the fields you leave out.
 
-The new Bot starts with Bot management off, and it takes effect on the next Run. Call list-bots with includeOptions: true first when the call names a Project, a Model, a global Skill, or a global MCP Server, so a bad reference fails before the call.`;
+The new Bot starts with Bot management off, and it takes effect on the next Run. Call list-bots with includeOptions: true first when the call names a Model, a global Skill, or a global MCP Server, so a bad reference fails before the call.`;
 
 const UPDATE_DESCRIPTION = `Change an existing Bot, including the Default Bot and the Bot that owns this session. The change takes effect on the next Run of that Bot's sessions, not in this Run.
 
