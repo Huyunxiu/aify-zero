@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { createHostSandbox } from "@workspace/sandbox";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import {
@@ -51,7 +52,15 @@ async function commitAll(dir: string, message: string): Promise<void> {
 }
 
 function workspaceOf(primaryDir: string): WorkspaceRoots {
-  return { primaryDir, roots: [primaryDir] };
+  return {
+    primaryDir,
+    roots: [primaryDir],
+    sandbox: createHostSandbox({
+      id: `review-test:${primaryDir}`,
+      projectDirs: [primaryDir],
+      sessionDir: primaryDir,
+    }),
+  };
 }
 
 /** 改动列表；不是仓库时让用例直接失败，省掉每个用例的收窄。 */

@@ -21,6 +21,7 @@ import type {
   SkillsClientPort,
 } from "../src/plugin/registry/types";
 import type { LocalComputerProbeFn } from "../src/routers/computer/computer.probe";
+import type { RemoteComputerClient } from "../src/routers/computer/computer.service";
 import type { AppRouterClient } from "../src/routers/index";
 import { createServerRuntime } from "../src/runtime";
 import type { ServerRuntime } from "../src/runtime";
@@ -73,6 +74,9 @@ export interface CreateTestServerOptions {
   readonly completeCanvasAi?: PluginCanvasAiCompleteFn;
   readonly probeLocalComputer?: LocalComputerProbeFn;
   readonly sandboxAdapterFactories?: SandboxRegistryOptions["adapterFactories"];
+  readonly resolveRemoteComputer?: (
+    computerId: string
+  ) => RemoteComputerClient | undefined;
 }
 
 /**
@@ -131,6 +135,9 @@ export async function createTestServer(
     ...(options.sandboxAdapterFactories === undefined
       ? {}
       : { sandboxAdapterFactories: options.sandboxAdapterFactories }),
+    ...(options.resolveRemoteComputer === undefined
+      ? {}
+      : { resolveRemoteComputer: options.resolveRemoteComputer }),
   });
   const { id: tokenId, token } =
     await runtime.auth.mintAccessToken("test-server");

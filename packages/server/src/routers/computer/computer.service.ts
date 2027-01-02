@@ -17,12 +17,27 @@ import {
   LOCAL_COMPUTER_ID,
 } from "@workspace/agent-client";
 import type { ComputerModel } from "@workspace/db";
+import { normalizeOsAbsoluteDir, validateLocalDir } from "@workspace/sandbox";
+import type { SandboxAdapter, ValidateDirResult } from "@workspace/sandbox";
 
 import { ApiError } from "../../errors";
 import { probeLocalComputer } from "./computer.probe";
 import type { LocalComputerProbeFn } from "./computer.probe";
 import type { ComputerRepository } from "./computer.repository";
 import type { UpdateComputerInput } from "./computer.schema";
+
+/**
+ * Active execution client for one Remote Computer (implemented by WS/SSH Worker
+ * transports in T3/T8 and injectable as a fake Computer in server tests).
+ */
+export interface RemoteComputerClient {
+  readonly computerId: string;
+  validateDir(path: string): Promise<ValidateDirResult>;
+  resolveAdapter(
+    tier: IsolationTier,
+    image: string | undefined
+  ): SandboxAdapter;
+}
 
 export interface NormalizedComputer {
   readonly id: string;
@@ -130,6 +145,10 @@ export interface ComputerServiceDeps {
   readonly computers: ComputerRepository;
   /** Optional local host capability probe override for deterministic tests. */
   readonly probeLocal?: LocalComputerProbeFn;
+  /** Optional resolver returning an active Remote Computer execution client. */
+  readonly resolveRemoteComputer?: (
+    computerId: string
+  ) => RemoteComputerClient | undefined;
 }
 
 /** Create the Computer domain service owning Local Computer provisioning and Computer CRUD. */
@@ -288,6 +307,64 @@ export function createComputerService(deps: ComputerServiceDeps) {
     return { computerId, deleted: true };
   };
 
+  /**
+   * Validate and normalize one Project directory through the target Computer's
+   * execution seam so cross-OS paths are never mangled by the Brain's OS.
+   */
+  const validateDir = async (
+    computerId: string,
+    inputPath: string
+  ): Promise<string> => {
+    const computer = await requireComputer(computerId);
+
+    if (computer.id === LOCAL_COMPUTER_ID) {
+      const result = await validateLocalDir(inputPath);
+      if (!result.valid || result.normalizedPath === undefined) {
+        throw new ApiError("PROJECT_DIR_INVALID", {
+          data: {
+            computerId: computer.id,
+            path: inputPath,
+            reason: result.reason ?? "Invalid project directory.",
+          },
+        });
+      }
+      return result.normalizedPath;
+    }
+
+    const remote = deps.resolveRemoteComputer?.(computer.id);
+    if (remote !== undefined) {
+      const result = await remote.validateDir(inputPath);
+      if (!result.valid || result.normalizedPath === undefined) {
+        throw new ApiError("PROJECT_DIR_INVALID", {
+          data: {
+            computerId: computer.id,
+            path: inputPath,
+            reason: result.reason ?? "Invalid project directory.",
+          },
+        });
+      }
+      return result.normalizedPath;
+    }
+
+    // No live Worker transport attached yet: validate path syntax against the
+    // Computer's declared OS without touching the Brain's host filesystem.
+    const targetOs = computer.os ?? "linux";
+    const normalized = normalizeOsAbsoluteDir(inputPath, targetOs);
+    if (normalized === null) {
+      throw new ApiError("PROJECT_DIR_INVALID", {
+        data: {
+          computerId: computer.id,
+          path: inputPath,
+          reason:
+            targetOs === "win32"
+              ? "Path must be a valid Windows absolute path."
+              : "Path must be a valid POSIX absolute path.",
+        },
+      });
+    }
+    return normalized;
+  };
+
   return {
     ensureLocalComputer,
     requireComputer,
@@ -296,6 +373,7 @@ export function createComputerService(deps: ComputerServiceDeps) {
     getComputer,
     updateComputer,
     deleteComputer,
+    validateDir,
   };
 }
 

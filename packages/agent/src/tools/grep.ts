@@ -182,7 +182,7 @@ const emptyMetadata = (path: string, exitCode: number | null) => ({
 
 const createGrepTool = ({
   agentContext,
-  ripgrepAvailable = getRipgrepAvailable,
+  ripgrepAvailable,
 }: CreateGrepToolProps) =>
   tool<GrepToolInput, GrepToolOutput, AgentContext>({
     description: DESCRIPTION,
@@ -196,9 +196,95 @@ const createGrepTool = ({
       );
       const contextLines = input.context ?? 0;
 
+      // Prefer native sandbox search when supported so Remote Computers run
+      // search locally without host ripgrep lookups or POSIX shell quoting.
+      if (sandbox.grep !== undefined && ripgrepAvailable === undefined) {
+        let searchResult;
+        try {
+          searchResult = await sandbox.grep({
+            pattern: input.pattern,
+            path: normalizedPath,
+            ...(input.glob === undefined ? {} : { glob: input.glob }),
+            ignoreCase: input.ignoreCase ?? false,
+            literal: input.literal ?? false,
+            context: contextLines,
+            limit: effectiveLimit,
+            ...(abortSignal === undefined ? {} : { signal: abortSignal }),
+          });
+        } catch (error) {
+          return {
+            output: `Grep failed: ${getErrorMessage(error)}`,
+            code: "error",
+            metadata: emptyMetadata(normalizedPath, null),
+          };
+        }
+
+        if (searchResult.aborted) {
+          return {
+            output: "Grep search was aborted.",
+            code: "error",
+            metadata: emptyMetadata(normalizedPath, searchResult.exitCode),
+          };
+        }
+
+        if (searchResult.error !== undefined) {
+          return {
+            output: searchResult.error,
+            code: "error",
+            metadata: emptyMetadata(normalizedPath, searchResult.exitCode),
+          };
+        }
+
+        if (searchResult.output.trim().length === 0) {
+          return {
+            output: "No matches found.",
+            code: "ok",
+            metadata: emptyMetadata(normalizedPath, searchResult.exitCode),
+          };
+        }
+
+        const truncated = truncateContent({
+          content: searchResult.output,
+          maxBytes: MAX_BYTES,
+          maxLines: effectiveLimit,
+          maxLineLength: MAX_LINE_LENGTH,
+          lineTruncationSuffix: LINE_TRUNCATION_SUFFIX,
+        });
+
+        const notices: string[] = [];
+        if (truncated.truncatedByLines) {
+          notices.push(
+            `Match limit reached (${effectiveLimit}). Use a larger limit or more specific pattern.`
+          );
+        }
+        if (truncated.truncatedByBytes) {
+          notices.push(
+            "Output truncated due to size. Use a more specific path or pattern."
+          );
+        }
+
+        const content =
+          notices.length > 0
+            ? truncated.lines.join("\n") + `\n\n[${notices.join(" ")}]`
+            : truncated.lines.join("\n");
+
+        return {
+          output: content,
+          code: "ok",
+          metadata: {
+            matchCount: truncated.outputLines,
+            path: normalizedPath,
+            truncatedByBytes: truncated.truncatedByBytes,
+            truncatedByLines: truncated.truncatedByLines,
+            exitCode: searchResult.exitCode,
+          },
+        };
+      }
+
+      const checkRipgrep = ripgrepAvailable ?? getRipgrepAvailable;
       // One behaviour: without ripgrep the search cannot run the way the
       // description says, so it says so instead of searching other files.
-      if (!(await ripgrepAvailable())) {
+      if (!(await checkRipgrep())) {
         return {
           output:
             "Grep needs ripgrep, which cannot run here. Nothing was searched.",

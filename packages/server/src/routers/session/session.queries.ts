@@ -184,16 +184,25 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
         }),
       ]);
 
+      const workspace = session
+        ? await runtime
+            .resolveSessionWorkspace(input.sessionId)
+            .catch(() => undefined)
+        : undefined;
+      const sandbox = workspace?.sandbox;
+
       const skillManager = await loadSessionSkillManager(dirs, {
         disabledGlobalSkills: settings.disabledGlobalSkills,
         ...(runtime.skillHomeDir === undefined
           ? {}
           : { homeDir: runtime.skillHomeDir }),
         extraSources: [resolvedPlugins.skillSource],
+        ...(sandbox === undefined ? {} : { sandbox }),
       });
 
       const context = await loadContextFiles([createBotContextSource(dirs)], {
         projectDir: dirs.primaryDir,
+        ...(sandbox === undefined ? {} : { sandbox }),
       });
 
       return { skills: skillManager.listUserAvailableSkills(), context };

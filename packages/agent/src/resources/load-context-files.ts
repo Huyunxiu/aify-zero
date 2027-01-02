@@ -1,6 +1,9 @@
 import { logger } from "@workspace/shared/logger";
 
-import { loadProjectContextFiles } from "../context-files";
+import {
+  loadProjectContextFiles,
+  loadProjectContextFilesViaSandbox,
+} from "../context-files";
 import type { ContextFile } from "../context-files";
 import type { ContextSource, ResourceLoadContext } from "./types";
 
@@ -51,6 +54,15 @@ export class FileSystemContextSource implements ContextSource {
   }
 
   load(context: ResourceLoadContext): Promise<ContextFile[]> {
+    if (context.sandbox !== undefined) {
+      return loadProjectContextFilesViaSandbox({
+        cwd: context.projectDir,
+        sandbox: context.sandbox,
+        globalDirs: this.#options.globalDirs,
+        botHomeDir: this.#options.botHomeDir,
+        scanProject: this.#options.scanProject,
+      });
+    }
     return Promise.resolve(
       loadProjectContextFiles({
         cwd: context.projectDir,

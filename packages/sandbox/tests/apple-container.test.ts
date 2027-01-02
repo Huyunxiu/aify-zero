@@ -294,6 +294,21 @@ describe("apple container sandbox", () => {
     await expect(sandbox.exists("/etc/hosts")).resolves.toBeFalsy();
   });
 
+  test("should deny realpath, glob, and grep outside the mounted directories", async () => {
+    const input = await createInput();
+    const sandbox = await sandboxFor(createHostRuntime(), input);
+
+    await expect(sandbox.realpath!("/etc/hosts")).rejects.toBeInstanceOf(
+      SandboxPathDeniedError
+    );
+    await expect(
+      sandbox.glob!({ pattern: "*", path: "/etc" })
+    ).rejects.toBeInstanceOf(SandboxPathDeniedError);
+    await expect(
+      sandbox.grep!({ pattern: "localhost", path: "/etc/hosts" })
+    ).rejects.toBeInstanceOf(SandboxPathDeniedError);
+  });
+
   test("should deny writes and deletes outside the mounted directories", async () => {
     const outside = await createTempDir();
     const sandbox = await sandboxFor(createHostRuntime(), await createInput());

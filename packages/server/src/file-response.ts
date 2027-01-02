@@ -122,7 +122,7 @@ export async function serveVersionedFile(
       // HEAD needs the length only, so the content stays unread; both take the length
       // from the target's current metadata.
       "Content-Length": String(
-        file === null ? target.fileInfo.size : file.data.byteLength
+        file === null ? (target.fileInfo.size ?? 0) : file.data.byteLength
       ),
     };
     return new Response(file === null ? null : file.data, { headers });

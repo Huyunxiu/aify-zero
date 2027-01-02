@@ -13,6 +13,7 @@ import type {
   Sandbox,
   SandboxAdapter,
   SandboxHandle,
+  SandboxPtySpawner,
 } from "@workspace/sandbox";
 
 import { ApiError } from "../errors";
@@ -151,27 +152,32 @@ export function clampSandbox(
 
 export type TierAdapterFactory = (image: string | undefined) => SandboxAdapter;
 
-const DEFAULT_LOCAL_ADAPTER_FACTORIES: Readonly<
-  Record<IsolationTier, TierAdapterFactory>
-> = {
-  direct: () => createHostSandboxAdapter(),
-  os: () => createIsolatedSandboxAdapter(),
-  container: (image) => {
-    if (process.platform !== "darwin") {
-      throw new ApiError("ISOLATION_TIER_UNSUPPORTED", {
-        message: `Isolation tier "container" is not supported on platform "${process.platform}".`,
-        data: {
-          computerId: LOCAL_COMPUTER_ID,
-          tier: "container",
-          supported: ["direct", "os"],
-        },
+function buildDefaultLocalAdapterFactories(
+  spawnPty?: SandboxPtySpawner
+): Readonly<Record<IsolationTier, TierAdapterFactory>> {
+  return {
+    direct: () =>
+      createHostSandboxAdapter(spawnPty === undefined ? {} : { spawnPty }),
+    os: () =>
+      createIsolatedSandboxAdapter(spawnPty === undefined ? {} : { spawnPty }),
+    container: (image) => {
+      if (process.platform !== "darwin") {
+        throw new ApiError("ISOLATION_TIER_UNSUPPORTED", {
+          message: `Isolation tier "container" is not supported on platform "${process.platform}".`,
+          data: {
+            computerId: LOCAL_COMPUTER_ID,
+            tier: "container",
+            supported: ["direct", "os"],
+          },
+        });
+      }
+      return createAppleContainerSandboxAdapter({
+        ...(image === undefined ? {} : { image }),
+        ...(spawnPty === undefined ? {} : { spawnPty }),
       });
-    }
-    return createAppleContainerSandboxAdapter(
-      image === undefined ? {} : { image }
-    );
-  },
-};
+    },
+  };
+}
 
 interface CachedSandboxLifecycle {
   /** Set to true when `release(sessionId)` cancels this entry while in flight. */
@@ -204,6 +210,12 @@ export interface AcquireSessionSandboxInput {
 
 export interface SandboxRegistry {
   acquire(input: AcquireSessionSandboxInput): Promise<Sandbox>;
+  /**
+   * Return the currently cached live Sandbox for `sessionId` if present, without
+   * rebuilding or invalidating it. Used by read-only UI views and terminals so
+   * inspecting a running session never tears down its active sandbox.
+   */
+  getActive(sessionId: string): Promise<Sandbox | undefined>;
   release(sessionId: string): Promise<void>;
   clear(): Promise<void>;
 }
@@ -213,6 +225,8 @@ export interface SandboxRegistryOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Optional SQLite store for persisting Sandbox Physical Ids across restarts. */
   readonly handleStore?: SandboxHandleStore;
+  /** Optional Local Computer PTY spawner injected by the server runtime. */
+  readonly spawnPty?: SandboxPtySpawner;
   /** Optional adapter factory overrides (used by tests to inject deterministic container adapters). */
   readonly adapterFactories?: Partial<
     Record<IsolationTier, TierAdapterFactory>
@@ -275,7 +289,7 @@ export function createSandboxRegistry(
   const sandboxes = new Map<string, CachedSandbox>();
   const { handleStore } = options;
   const factories: Readonly<Record<IsolationTier, TierAdapterFactory>> = {
-    ...DEFAULT_LOCAL_ADAPTER_FACTORIES,
+    ...buildDefaultLocalAdapterFactories(options.spawnPty),
     ...options.adapterFactories,
   };
 
@@ -335,6 +349,19 @@ export function createSandboxRegistry(
   };
 
   return {
+    async getActive(sessionId: string): Promise<Sandbox | undefined> {
+      const entry = sandboxes.get(sessionId);
+      if (entry === undefined) {
+        return undefined;
+      }
+      try {
+        const handle = await entry.handle;
+        return handle.sandbox;
+      } catch {
+        return undefined;
+      }
+    },
+
     async release(sessionId: string): Promise<void> {
       const entry = sandboxes.get(sessionId);
       if (entry !== undefined) {

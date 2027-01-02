@@ -35,6 +35,7 @@
   "ISOLATION_TIER_UNSUPPORTED": "The requested Isolation Tier is not supported on this Computer.",
   "PROJECT_NOT_FOUND": "The requested project was not found.",
   "PROJECT_DIR_EXISTS": "A project already uses this directory.",
+  "PROJECT_DIR_INVALID": "The project directory is not valid on the target Computer.",
   "MCP_SERVER_DUPLICATE": "Two MCP servers share the same id or name.",
   "MCP_SERVER_NOT_FOUND": "The requested MCP server was not found. It may have been deleted.",
   "NOTHING_TO_FORK": "There is nothing to fork in this chat yet.",

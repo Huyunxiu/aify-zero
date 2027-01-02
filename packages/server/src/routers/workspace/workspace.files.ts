@@ -1,16 +1,14 @@
 /**
- * 工作区文件的读模型：列目录、取元数据、按行读文本、读完整字节。
+ * Workspace file read model: list entries, stat, locate, paged UTF-8 text, and full bytes.
  *
- * 四个操作共用同一条闸门（`workspace.paths.ts`）和同一套上限，所以放在一个模块里。
- * 这里不碰数据库：会话到根的解析在路由层完成，测试可以直接构造根。
+ * Every filesystem operation executes strictly through `workspace.sandbox` so
+ * Local Computer and Remote Computers share the exact same boundary.
  */
-import type { Dirent, Stats } from "node:fs";
-import { createReadStream } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import type { DirEntry, Sandbox } from "@workspace/sandbox";
 
 import { ApiError } from "../../errors";
 import {
+  basenameOf,
   directoryKindOf,
   resolveRegularFile,
   resolveTarget,
@@ -19,15 +17,15 @@ import {
 } from "./workspace.paths";
 import type { WorkspaceRoots } from "./workspace.paths";
 
-// ── 上限 ────────────────────────────────────────────────────────────────────
+// ── Limits ──────────────────────────────────────────────────────────────────
 export interface WorkspaceLimits {
-  /** 单页文本或单次字节窗口的上限。 */
+  /** Maximum bytes for a text page or bounded preview window. */
   readonly maxBytes: number;
-  /** 一次读取完整文件的上限。 */
+  /** Maximum bytes for reading a complete file. */
   readonly maxFileBytes: number;
-  /** 单页最大行数。 */
+  /** Maximum lines in a single text page. */
   readonly maxLines: number;
-  /** 一次列目录返回的最大条目数。 */
+  /** Maximum direct children returned in one directory listing. */
   readonly maxEntries: number;
 }
 
@@ -38,31 +36,30 @@ export const DEFAULT_LIMITS: WorkspaceLimits = {
   maxEntries: 2000,
 };
 
-/** 一次读取的附加选项：上限可被测试收窄，取消信号来自请求本身。 */
+/** Optional limits and request cancellation signal for a workspace read. */
 export interface WorkspaceReadOptions {
   readonly limits?: WorkspaceLimits;
   readonly signal?: AbortSignal;
 }
 
-// ── 列目录 ──────────────────────────────────────────────────────────────────
+// ── Directory Listing ───────────────────────────────────────────────────────
 
-/** 目录里的一个直接子项；大小暂不返回，界面也不画。 */
+/** Direct child entry of a directory. */
 export interface WorkspaceEntry {
   readonly name: string;
   readonly type: "file" | "directory" | "other";
 }
 
 export interface WorkspaceListing {
-  /** 被列的目录相对主目录的写法；根是空串。 */
+  /** Workspace-relative directory path (empty string for primary root). */
   readonly path: string;
-  /** 主目录的名字；界面把它画成文件树的根标题。 */
+  /** Display name of the primary workspace root. */
   readonly rootName: string;
   readonly entries: readonly WorkspaceEntry[];
-  /** 条目超过上限，后面的被丢弃。 */
+  /** True when additional entries were omitted beyond `maxEntries`. */
   readonly truncated: boolean;
 }
 
-/** 目录在前，再按名称自然序；与界面上的显示顺序一致。 */
 const ORDER = { directory: 0, file: 1, other: 2 } as const;
 
 function compareEntries(a: WorkspaceEntry, b: WorkspaceEntry): number {
@@ -75,46 +72,17 @@ function compareEntries(a: WorkspaceEntry, b: WorkspaceEntry): number {
   );
 }
 
-/** 一个子项的类型；链接按目标类型报告，目标不可读时归入 other。 */
-async function entryOf(
-  parent: string,
-  dirent: Dirent
-): Promise<WorkspaceEntry> {
-  if (dirent.isDirectory()) {
+function entryOf(dirent: DirEntry): WorkspaceEntry {
+  if (dirent.isDirectory) {
     return { name: dirent.name, type: "directory" };
   }
-  if (dirent.isFile()) {
-    return { name: dirent.name, type: "file" };
-  }
-  if (!dirent.isSymbolicLink()) {
-    return { name: dirent.name, type: "other" };
-  }
-  let target: Stats | undefined;
-  try {
-    target = await stat(join(parent, dirent.name));
-  } catch {
-    // 悬空链接或权限不足：按 other 报告，目录本身仍然列得完整。
-    target = undefined;
-  }
-  if (target?.isDirectory()) {
-    return { name: dirent.name, type: "directory" };
-  }
-  if (target?.isFile()) {
+  if (dirent.isFile) {
     return { name: dirent.name, type: "file" };
   }
   return { name: dirent.name, type: "other" };
 }
 
-/**
- * 列出一个目录的直接子项。
- *
- * 末尾可以是目录，也可以是指向目录的链接；链接按目标判断，但目标必须在
- * 允许的根内（`resolveTarget` 已经保证）。
- *
- * @param workspace - 允许访问的根。
- * @param inputPath - 绝对路径，或相对主目录的路径。
- * @param options - 只有上限：列目录不持长连接，没有可取消的等待。
- */
+/** List direct children of a directory inside the session workspace. */
 export async function listEntries(
   workspace: WorkspaceRoots,
   inputPath: string,
@@ -122,63 +90,54 @@ export async function listEntries(
 ): Promise<WorkspaceListing> {
   const limits = options.limits ?? DEFAULT_LIMITS;
   const target = await resolveTarget(workspace, inputPath);
-  // 末尾是链接时按目标判断；只有目录（含指向目录的链接）能列出。
-  const info = target.isSymlink ? await stat(target.realPath) : target.info;
-  if (!info.isDirectory()) {
+  if (!target.info.isDirectory) {
     throw new ApiError("WORKSPACE_NOT_DIRECTORY", {
       data: { path: inputPath, kind: directoryKindOf(target) },
     });
   }
 
-  const dirents = await readdir(target.realPath, { withFileTypes: true });
-  const listed = await Promise.all(
-    dirents.map((dirent) => entryOf(target.realPath, dirent))
-  );
-  const entries = listed.toSorted(compareEntries);
+  const dirents = await workspace.sandbox.readdir(target.realPath);
+  const entries = dirents.map(entryOf).toSorted(compareEntries);
 
   return {
     path: await workspacePathOf(workspace, target.realPath),
-    rootName: basename(workspace.primaryDir) || workspace.primaryDir,
+    rootName: basenameOf(workspace.primaryDir),
     entries: entries.slice(0, limits.maxEntries),
     truncated: entries.length > limits.maxEntries,
   };
 }
 
-// ── 元数据 ──────────────────────────────────────────────────────────────────
+// ── Metadata & Locate ───────────────────────────────────────────────────────
 
 export interface WorkspaceFileStat {
-  /** 解析符号链接后的真实路径。 */
+  /** Canonical path after symlink resolution. */
   readonly absolutePath: string;
-  /** 只比较、不解析的版本号。 */
+  /** Opaque file version stamp for comparison. */
   readonly version: string;
-  /** 文件的字节数。 */
+  /** File size in bytes. */
   readonly bytes: number;
 }
 
 export interface WorkspaceLocatedPath {
-  /** Real path inside the workspace after symlink resolution. */
+  /** Canonical path inside the workspace after symlink resolution. */
   readonly absolutePath: string;
   /** Whether the resolved path is a file or directory. */
   readonly kind: "file" | "directory";
 }
 
-/**
- * Resolve any workspace file or directory path (including `.`) to its real
- * local path and kind.
- */
+/** Resolve any workspace file or directory path to its canonical path and kind. */
 export async function locateWorkspacePath(
   workspace: WorkspaceRoots,
   inputPath: string
 ): Promise<WorkspaceLocatedPath> {
   const target = await resolveTarget(workspace, inputPath);
-  const info = target.isSymlink ? await stat(target.realPath) : target.info;
-  if (info.isDirectory()) {
+  if (target.info.isDirectory) {
     return {
       absolutePath: target.realPath,
       kind: "directory",
     };
   }
-  if (info.isFile()) {
+  if (target.info.isFile) {
     return {
       absolutePath: target.realPath,
       kind: "file",
@@ -189,12 +148,7 @@ export async function locateWorkspacePath(
   });
 }
 
-/**
- * 读取一个普通文件的元数据。
- *
- * @param workspace - 允许访问的根。
- * @param inputPath - 绝对路径，或相对主目录的路径。
- */
+/** Read metadata of a regular workspace file. */
 export async function statWorkspaceFile(
   workspace: WorkspaceRoots,
   inputPath: string
@@ -203,13 +157,12 @@ export async function statWorkspaceFile(
   return {
     absolutePath: target.realPath,
     version: versionOf(target.fileInfo),
-    bytes: target.fileInfo.size,
+    bytes: target.fileInfo.size ?? 0,
   };
 }
 
-// ── 文本分页 ────────────────────────────────────────────────────────────────
+// ── Paged UTF-8 Text ────────────────────────────────────────────────────────
 
-/** 第几行开始、取多少行；都省略时从头取满一页。 */
 export interface WorkspaceTextRange {
   readonly offset?: number;
   readonly limit?: number;
@@ -218,31 +171,23 @@ export interface WorkspaceTextRange {
 export interface WorkspaceTextPage {
   readonly absolutePath: string;
   readonly version: string;
-  /** 整个文件的字节数，不是本页的。 */
+  /** Total byte size of the file. */
   readonly bytes: number;
-  /** 本页第一行的行号，1 起。 */
+  /** 1-based line number of the first line on this page. */
   readonly offset: number;
-  /** 行之间用 `\n` 连接，末尾不带终止符。 */
+  /** Page lines joined by `\n` without a trailing newline. */
   readonly text: string;
-  /** 本页的行数；`0` 表示 offset 已过末行。 */
+  /** Number of lines in this page; `0` when offset is past EOF. */
   readonly lines: number;
-  /** 本页是否包含文件的最后一行。 */
+  /** True when this page includes the final line of the file. */
   readonly eof: boolean;
 }
 
-/**
- * 不能按文本预览的原因。
- *
- * 这三种情况没有坏：文件在，只是不适合当文本打开。界面要把原因画在文件区
- * 里，所以它们按结果返回，不按失败抛出——失败会触发全局错误提示，而那提示
- * 对一个用户刚点开的文件没有意义。
- */
 export type WorkspaceTextRefusal =
   | "not-text"
   | "not-regular-file"
   | "too-large";
 
-/** 读一页文本的结果：这一页，或不能预览的原因。 */
 export type WorkspaceTextResult =
   | ({ readonly kind: "text" } & WorkspaceTextPage)
   | {
@@ -251,7 +196,6 @@ export type WorkspaceTextResult =
       readonly reason: WorkspaceTextRefusal;
     };
 
-/** 文本里不允许出现的字节：出现即视为二进制。 */
 const NUL = String.fromCodePoint(0);
 
 interface Page {
@@ -260,12 +204,24 @@ interface Page {
   readonly eof: boolean;
 }
 
-/**
- * 把文本流切成第 offset 行起的 limit 行。
- *
- * 每段先按 UTF-8 字节数计入上限，超了整体失败，不静默截断——截断的页会被
- * 当成整页读。行以 `\n` 结束，末行有没有 `\n` 都不会多出一行。
- */
+async function* byteChunksOf(
+  sandbox: Sandbox,
+  path: string,
+  signal?: AbortSignal
+): AsyncGenerator<Uint8Array> {
+  if (sandbox.readByteStream !== undefined) {
+    yield* sandbox.readByteStream(
+      path,
+      signal === undefined ? undefined : { signal }
+    );
+    return;
+  }
+  if (signal?.aborted === true) {
+    throw new DOMException("The operation was aborted", "AbortError");
+  }
+  yield await sandbox.readFileBuffer(path);
+}
+
 async function cutPage(
   chunks: AsyncIterable<string>,
   offset: number,
@@ -319,29 +275,21 @@ async function cutPage(
     }
   }
 
-  // 只有页内的行可能还挂着：页前的行没保留，页后的字符在上面已经返回。
   if (current.length > 0) {
     complete();
   }
   return { text: lines.join("\n"), lines: lines.length, eof: true };
 }
 
-/**
- * 逐块解码 UTF-8；非法字节序列按「不是文本」处理。
- *
- * @param path - 要读的文件。
- * @param signal - 取消信号。
- * @yields 已解码的文本块。
- */
 async function* decodeUtf8(
+  sandbox: Sandbox,
   path: string,
   signal?: AbortSignal
 ): AsyncGenerator<string> {
-  const stream = createReadStream(path, signal ? { signal } : undefined);
   const decoder = new TextDecoder("utf-8", { fatal: true });
   try {
-    for await (const chunk of stream) {
-      yield decoder.decode(chunk as Buffer, { stream: true });
+    for await (const chunk of byteChunksOf(sandbox, path, signal)) {
+      yield decoder.decode(chunk, { stream: true });
     }
     yield decoder.decode();
   } catch (error: unknown) {
@@ -352,12 +300,6 @@ async function* decodeUtf8(
   }
 }
 
-/**
- * 这几种失败换成「不能预览」的原因，交给界面画在文件区里。
- *
- * 用 `switch` 而不是查表，是因为 `ApiError` 的 `code` 经过 `instanceof`
- * 收窄后仍是宽联合；查表需要索引签名，会让类型检查认为键是 `any`。
- */
 function refusalOf(error: unknown): WorkspaceTextRefusal | undefined {
   if (!(error instanceof ApiError)) {
     return;
@@ -373,26 +315,12 @@ function refusalOf(error: unknown): WorkspaceTextRefusal | undefined {
       return "too-large";
     }
     default: {
-      // 其余错误与预览无关，交给调用方继续抛。
       break;
     }
   }
 }
 
-/**
- * 读取一个文本文件的一页。
- *
- * 全程流式：读到页尾的第一个字符就停，页前的行只计数不保留，所以大文件也
- * 只花一页的内存。
- *
- * 路径不存在或越界仍是失败；「不是文本」「不是普通文件」「超出上限」是这份
- * 文件的属性，按 `refused` 结果返回，让界面在文件区里说明原因。
- *
- * @param workspace - 允许访问的根。
- * @param inputPath - 绝对路径，或相对主目录的路径。
- * @param range - 行窗口；省略时取整页默认值。
- * @param options - 上限与取消信号。
- */
+/** Read one line-paged UTF-8 text window from a workspace file via Sandbox. */
 export async function readTextPage(
   workspace: WorkspaceRoots,
   inputPath: string,
@@ -417,7 +345,7 @@ export async function readTextPage(
   try {
     const target = await resolveRegularFile(workspace, inputPath);
     const page = await cutPage(
-      decodeUtf8(target.realPath, options.signal),
+      decodeUtf8(workspace.sandbox, target.realPath, options.signal),
       offset,
       limit,
       limits.maxBytes,
@@ -431,7 +359,7 @@ export async function readTextPage(
       kind: "text",
       absolutePath: target.realPath,
       version: versionOf(target.fileInfo),
-      bytes: target.fileInfo.size,
+      bytes: target.fileInfo.size ?? 0,
       offset,
       text: page.text,
       lines: page.lines,
@@ -446,55 +374,43 @@ export async function readTextPage(
   }
 }
 
-// ── 完整字节 ────────────────────────────────────────────────────────────────
+// ── Complete Bytes ──────────────────────────────────────────────────────────
 
 export interface WorkspaceFileBytes {
-  /** 解析符号链接后的真实路径。 */
+  /** Canonical path after symlink resolution. */
   readonly absolutePath: string;
-  /** 只比较、不解析的版本号。 */
+  /** Opaque version stamp. */
   readonly version: string;
-  /** 返回的字节数。 */
+  /** Byte length of `data`. */
   readonly bytes: number;
-  /** 原生字节；`ArrayBuffer` 泛型让它可以直接交给 `Response`。 */
+  /** Raw file bytes ready for HTTP `Response`. */
   readonly data: Uint8Array<ArrayBuffer>;
 }
 
-/** 边读边计数，超过上限立刻失败，不把整个文件留在内存里。 */
 async function readBounded(
+  sandbox: Sandbox,
   path: string,
   maxBytes: number,
   inputPath: string,
   signal?: AbortSignal
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const stream = createReadStream(path, signal ? { signal } : undefined);
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
   let total = 0;
 
-  for await (const chunk of stream) {
-    const buffer = chunk as Buffer;
-    total += buffer.byteLength;
+  for await (const chunk of byteChunksOf(sandbox, path, signal)) {
+    total += chunk.byteLength;
     if (total > maxBytes) {
-      stream.destroy();
       throw new ApiError("WORKSPACE_TOO_LARGE", {
         data: { path: inputPath, limit: maxBytes },
       });
     }
-    chunks.push(buffer);
+    chunks.push(chunk);
   }
 
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-/**
- * 读取一个普通文件的完整字节。
- *
- * 不做任何解码，也不判断内容类型：图片、PDF、未知格式都走这里。上限在读取
- * 过程中检查，文件在上限之后继续变长也只读到上限为止，然后报错。
- *
- * @param workspace - 允许访问的根。
- * @param inputPath - 绝对路径，或相对主目录的路径。
- * @param options - 上限与取消信号。
- */
+/** Read complete bytes of a regular workspace file via Sandbox. */
 export async function readFileBytes(
   workspace: WorkspaceRoots,
   inputPath: string,
@@ -503,14 +419,17 @@ export async function readFileBytes(
   const limits = options.limits ?? DEFAULT_LIMITS;
   const target = await resolveRegularFile(workspace, inputPath);
 
-  // 先按元数据拒绝，省掉一次注定失败的完整读取；读取过程中还会再挡一次。
-  if (target.fileInfo.size > limits.maxFileBytes) {
+  if (
+    target.fileInfo.size !== undefined &&
+    target.fileInfo.size > limits.maxFileBytes
+  ) {
     throw new ApiError("WORKSPACE_TOO_LARGE", {
       data: { path: inputPath, limit: limits.maxFileBytes },
     });
   }
 
   const data = await readBounded(
+    workspace.sandbox,
     target.realPath,
     limits.maxFileBytes,
     inputPath,

@@ -6,6 +6,7 @@ import {
 } from "@workspace/agent";
 import type { SkillSource } from "@workspace/agent";
 import type { SkillManager } from "@workspace/agent/skill";
+import type { Sandbox } from "@workspace/sandbox";
 
 import type { DataPaths } from "../config";
 import type { BotRepository } from "../routers/bot/bot.repository";
@@ -152,6 +153,7 @@ export async function loadSessionSkillManager(
   dirs: SessionDirectoryResolution,
   options?: SessionSkillOptions & {
     readonly extraSources?: readonly SkillSource[];
+    readonly sandbox?: Sandbox;
   }
 ): Promise<SkillManager> {
   const sources = [
@@ -160,6 +162,7 @@ export async function loadSessionSkillManager(
   ];
   return await loadSkillManager(sources, {
     projectDir: dirs.primaryDir,
+    ...(options?.sandbox === undefined ? {} : { sandbox: options.sandbox }),
   });
 }
 

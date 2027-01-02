@@ -1,3 +1,4 @@
+import type { Sandbox } from "@workspace/sandbox";
 import type { ModelMessage } from "ai";
 import { tool } from "ai";
 import { z } from "zod";
@@ -49,6 +50,8 @@ type LoadSkillToolOutput = ToolOutput<string, LoadSkillToolOutputMetadata>;
 
 type LoadSkillToolProps = {
   skills: SkillManager;
+  /** Session Sandbox used to list sibling files for Project-scoped skills. */
+  sandbox?: Sandbox;
 };
 
 /**
@@ -75,7 +78,7 @@ function holdsSkill(
   return false;
 }
 
-const createLoadSkillTool = ({ skills }: LoadSkillToolProps) =>
+const createLoadSkillTool = ({ skills, sandbox }: LoadSkillToolProps) =>
   tool<LoadSkillToolInput, LoadSkillToolOutput, AgentContext>({
     description: DESCRIPTION,
     inputSchema: LOAD_SKILL_TOOL_INPUT_SCHEMA,
@@ -115,9 +118,16 @@ const createLoadSkillTool = ({ skills }: LoadSkillToolProps) =>
       }
 
       const isBuiltin = info.source === "builtin";
+      const isProjectHostSkill =
+        info.category === "project" &&
+        info.origin !== "plugin" &&
+        info.origin !== "registry";
       const resources = isBuiltin
         ? []
-        : await listSkillResources(info.location);
+        : await listSkillResources(
+            info.location,
+            isProjectHostSkill ? sandbox : undefined
+          );
 
       return {
         output: renderSkillContent(

@@ -1,9 +1,16 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
+import type { Sandbox } from "@workspace/sandbox";
 import type { ModelMessage } from "ai";
 
 import { getStringField, parseSkillSource } from "./front-matter";
+
+const WINDOWS_ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
+
+function pathApiFor(targetPath: string) {
+  return WINDOWS_ABSOLUTE_PATH.test(targetPath) ? path.win32 : path.posix;
+}
 
 /**
  * The most entries a rendered skill lists beside its own file.
@@ -141,7 +148,7 @@ export type SkillFile = {
 
 /** The directory a skill's relative paths resolve against. */
 export function skillDirectory(location: string): string {
-  return path.dirname(location);
+  return pathApiFor(location).dirname(location);
 }
 
 /**
@@ -177,25 +184,41 @@ export function skillFileFrom(
  * and says how many entries it left out. A reader that needs a name the list
  * does not show can list the directory itself.
  */
-export async function listSkillResources(location: string): Promise<string[]> {
-  const directory = skillDirectory(location);
-  let entries;
+export async function listSkillResources(
+  location: string,
+  sandbox?: Sandbox
+): Promise<string[]> {
+  const api = pathApiFor(location);
+  const directory = api.dirname(location);
+  let rawEntries: { readonly name: string; readonly isDirectory: boolean }[];
   try {
-    entries = await readdir(directory, { withFileTypes: true });
+    if (sandbox !== undefined) {
+      const entries = await sandbox.readdir(directory);
+      rawEntries = entries.map((entry) => ({
+        name: entry.name,
+        isDirectory: entry.isDirectory,
+      }));
+    } else {
+      const entries = await readdir(directory, { withFileTypes: true });
+      rawEntries = entries.map((entry) => ({
+        name: entry.name,
+        isDirectory: entry.isDirectory(),
+      }));
+    }
   } catch {
     return [];
   }
 
-  const own = path.basename(location);
-  const listed = entries
+  const own = api.basename(location);
+  const listed = rawEntries
     .filter((entry) => entry.name !== own && !entry.name.startsWith("."))
     .toSorted((left, right) => {
-      if (left.isDirectory() !== right.isDirectory()) {
-        return left.isDirectory() ? -1 : 1;
+      if (left.isDirectory !== right.isDirectory) {
+        return left.isDirectory ? -1 : 1;
       }
       return left.name.localeCompare(right.name);
     })
-    .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name));
+    .map((entry) => (entry.isDirectory ? `${entry.name}/` : entry.name));
 
   if (listed.length <= MAX_LISTED_RESOURCES) {
     return listed;

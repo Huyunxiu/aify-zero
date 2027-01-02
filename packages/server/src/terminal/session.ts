@@ -61,6 +61,7 @@ export function acceptTerminal(
   let pty: TerminalPty | null = null;
   let resumeTimer: NodeJS.Timeout | null = null;
   const subscriptions: TerminalSubscription[] = [];
+  const pendingFrames: ReturnType<typeof decodeTerminalFrame>[] = [];
 
   const clearResumeTimer = (): void => {
     if (resumeTimer !== null) {
@@ -75,13 +76,14 @@ export function acceptTerminal(
     }
 
     disposed = true;
+    pendingFrames.length = 0;
     clearResumeTimer();
 
     for (const subscription of subscriptions.splice(0)) {
       try {
         subscription.dispose();
       } catch {
-        // 监听器已经随流关闭时释放可能抛错；清理路径继续往下走。
+        // Ignore disposal errors from already-closed streams.
       }
     }
 
@@ -91,7 +93,7 @@ export function acceptTerminal(
     try {
       processPty?.kill();
     } catch {
-      // 进程已经退出时 kill 会抛错，忽略即可。
+      // Ignore kill errors when the process has already exited.
     }
   };
 
@@ -104,6 +106,116 @@ export function acceptTerminal(
       transport.send(encodeTerminalServerControl(control));
     } catch (error) {
       logger.warn("[terminal] control message was not sent", error);
+    }
+  };
+
+  const applyFrame = (
+    targetPty: TerminalPty,
+    frame: ReturnType<typeof decodeTerminalFrame>
+  ): void => {
+    if (frame.kind === "input") {
+      if (frame.data.byteLength === 0) {
+        return;
+      }
+
+      try {
+        targetPty.write(frame.data);
+      } catch (error) {
+        logger.warn("[terminal] input could not be written", error);
+        transport.close(1011, "input failed");
+      }
+
+      return;
+    }
+
+    try {
+      targetPty.resize(frame.control.cols, frame.control.rows);
+    } catch (error) {
+      logger.warn("[terminal] resize failed", error);
+      transport.close(1011, "resize failed");
+    }
+  };
+
+  const failSpawn = (error: unknown): void => {
+    if (disposed) {
+      return;
+    }
+    logger.warn("[terminal] shell could not start", error);
+    sendControl({
+      message: error instanceof Error ? error.message : String(error),
+      type: "error",
+    });
+    dispose();
+    transport.close(1011, "shell failed");
+  };
+
+  const attachPty = (processPty: TerminalPty): void => {
+    if (disposed) {
+      try {
+        processPty.kill();
+      } catch {
+        // Ignore kill errors for a closed session.
+      }
+      return;
+    }
+
+    pty = processPty;
+
+    subscriptions.push(
+      processPty.onData((data) => {
+        if (disposed) {
+          return;
+        }
+
+        try {
+          transport.send(data);
+        } catch (error) {
+          logger.warn("[terminal] output could not be sent", error);
+          dispose();
+          transport.close(1011, "output failed");
+
+          return;
+        }
+
+        if (
+          resumeTimer === null &&
+          transport.bufferedAmount > OUTPUT_HIGH_WATER
+        ) {
+          processPty.pause();
+          resumeTimer = setInterval(() => {
+            if (disposed) {
+              return;
+            }
+
+            if (transport.bufferedAmount <= OUTPUT_LOW_WATER) {
+              clearResumeTimer();
+              processPty.resume();
+            }
+          }, OUTPUT_RESUME_INTERVAL_MS);
+          resumeTimer.unref();
+        }
+      })
+    );
+
+    subscriptions.push(
+      processPty.onExit(({ exitCode }) => {
+        if (disposed) {
+          return;
+        }
+
+        sendControl({ exitCode, type: "exit" });
+        dispose();
+        transport.close(1000, "Process exited");
+      })
+    );
+
+    sendControl({ cwd: options.cwd, pid: processPty.pid, type: "ready" });
+
+    for (const queued of pendingFrames.splice(0)) {
+      if (disposed) {
+        break;
+      }
+      applyFrame(processPty, queued);
     }
   };
 
@@ -140,99 +252,28 @@ export function acceptTerminal(
       return;
     }
 
-    if (frame.kind === "input") {
-      if (frame.data.byteLength === 0) {
-        return;
-      }
-
-      try {
-        pty?.write(frame.data);
-      } catch (error) {
-        logger.warn("[terminal] input could not be written", error);
-        transport.close(1011, "input failed");
-      }
-
+    if (pty === null) {
+      pendingFrames.push(frame);
       return;
     }
 
-    try {
-      pty?.resize(frame.control.cols, frame.control.rows);
-    } catch (error) {
-      logger.warn("[terminal] resize failed", error);
-      transport.close(1011, "resize failed");
-    }
+    applyFrame(pty, frame);
   });
 
   try {
-    pty = options.spawn({
+    const opened = options.spawn({
       cols: options.cols,
       cwd: options.cwd,
       rows: options.rows,
     });
+    if (opened instanceof Promise) {
+      void opened.then(attachPty, failSpawn);
+    } else {
+      attachPty(opened);
+    }
   } catch (error) {
-    logger.warn("[terminal] shell could not start", error);
-    sendControl({
-      message: error instanceof Error ? error.message : String(error),
-      type: "error",
-    });
-    dispose();
-    transport.close(1011, "shell failed");
-
-    return { dispose };
+    failSpawn(error);
   }
-
-  const processPty = pty;
-
-  subscriptions.push(
-    processPty.onData((data) => {
-      if (disposed) {
-        return;
-      }
-
-      try {
-        transport.send(data);
-      } catch (error) {
-        logger.warn("[terminal] output could not be sent", error);
-        dispose();
-        transport.close(1011, "output failed");
-
-        return;
-      }
-
-      if (
-        resumeTimer === null &&
-        transport.bufferedAmount > OUTPUT_HIGH_WATER
-      ) {
-        processPty.pause();
-        resumeTimer = setInterval(() => {
-          if (disposed) {
-            return;
-          }
-
-          if (transport.bufferedAmount <= OUTPUT_LOW_WATER) {
-            clearResumeTimer();
-            processPty.resume();
-          }
-        }, OUTPUT_RESUME_INTERVAL_MS);
-        // 定时器不该拖住进程退出；连接关闭时会主动清掉。
-        resumeTimer.unref();
-      }
-    })
-  );
-
-  subscriptions.push(
-    processPty.onExit(({ exitCode }) => {
-      if (disposed) {
-        return;
-      }
-
-      sendControl({ exitCode, type: "exit" });
-      dispose();
-      transport.close(1000, "Process exited");
-    })
-  );
-
-  sendControl({ cwd: options.cwd, pid: processPty.pid, type: "ready" });
 
   return { dispose };
 }
