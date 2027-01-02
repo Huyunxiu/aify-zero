@@ -573,6 +573,7 @@ export function createWorkerClient(
                 reason: `Worker output stream jumped to byte ${String(decoded.header.offset)} after ${String(exec.receivedBytes)} received bytes.`,
               })
             );
+            killExecBestEffort(exec.execId);
           }
           return;
         }
@@ -637,6 +638,13 @@ export function createWorkerClient(
     });
   };
 
+  const killExecBestEffort = (execId: string): void => {
+    if (!transportConnected || permanentlyClosed) {
+      return;
+    }
+    void call("exec.kill", { execId }).catch(() => undefined);
+  };
+
   const resumeOneExec = (exec: ActiveClientExec): void => {
     const resumeTransport = currentTransport;
     void call("exec.resume", {
@@ -681,6 +689,7 @@ export function createWorkerClient(
               reason: `Worker output buffer truncated ${String(truncatedBytes)} byte(s) before reconnect.`,
             })
           );
+          killExecBestEffort(exec.execId);
           return;
         }
         if (exec.graceTimer !== undefined) {

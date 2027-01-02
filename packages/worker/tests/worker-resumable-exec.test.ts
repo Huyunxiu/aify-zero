@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -358,6 +358,13 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
     const handle = await client
       .resolveAdapter("direct", undefined)
       .acquire({ id: "resume-truncated", projectDirs: [root], sessionDir });
+    const pidFile = join(root, "truncated-child.pid");
+    const script = [
+      `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+      "process.stdout.write('A');",
+      "setTimeout(() => { process.stdout.write('B'.repeat(100)); }, 120);",
+      "setTimeout(() => {}, 30000);",
+    ].join(" ");
 
     let received = "";
     let sawFirst!: () => void;
@@ -367,10 +374,7 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
 
     const execPromise = handle.sandbox.execFile(
       process.execPath,
-      [
-        "-e",
-        "process.stdout.write('A'); setTimeout(() => { process.stdout.write('B'.repeat(100)); process.exit(0); }, 120);",
-      ],
+      ["-e", script],
       {
         cwd: root,
         onData: (_channel, chunk) => {
@@ -386,7 +390,9 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
 
     await firstChunk;
     firstConn.dropSocket();
-    await expect(runtime.waitForIdle(5000)).resolves.toBeTruthy();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 250);
+    });
 
     const secondConn = await wsServer.connectPair();
     runtime.attach(secondConn.workerTransport);
@@ -399,6 +405,10 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
         /truncated|jumped/u.test(error.message)
     );
     expect(received).toBe("A");
+
+    const childPid = Number.parseInt(readFileSync(pidFile, "utf-8").trim(), 10);
+    expect(Number.isFinite(childPid)).toBeTruthy();
+    await expect(waitForGone(childPid, 5000)).resolves.toBeTruthy();
   });
 
   test("settles as SandboxExecDisconnectedError when disconnect exceeds grace window or Worker restarts", async () => {
