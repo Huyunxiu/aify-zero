@@ -25,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
+import type { Response } from "@playwright/test";
 
 import { startStack, waitFor } from "./harness";
 import type { Stack } from "./harness";
@@ -376,6 +377,44 @@ test("Multi-process remote Worker: pair -> remote Project -> tools + Files/Chang
       json?: { code?: string };
     };
     expect(offlineBody.json?.code).toBe("COMPUTER_UNAVAILABLE");
+
+    // 10. Deleting the idle offline Remote Computer returns to Local Computer
+    // without a detail refetch of the deleted id.
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Computers", exact: true }).click();
+    await remoteRow.click();
+
+    const failedDetailResponses: number[] = [];
+    const onDetailResponse = (response: Response) => {
+      if (
+        response.url().includes("/api/rpc/computer/get") &&
+        response.status() === 404
+      ) {
+        failedDetailResponses.push(response.status());
+      }
+    };
+    page.on("response", onDetailResponse);
+    await page
+      .getByRole("button", { name: "Delete Computer", exact: true })
+      .click();
+    const localDetailAfterDelete = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/rpc/computer/get") &&
+        response.status() === 200 &&
+        (response.request().postData() ?? "").includes('"local"')
+    );
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete Computer", exact: true })
+      .click();
+    await expect(page.getByText("Computer deleted.")).toBeVisible();
+    await localDetailAfterDelete;
+    await expect(remoteRow).toHaveCount(0);
+    await expect(
+      page.getByText("The requested Computer was not found.")
+    ).toHaveCount(0);
+    expect(failedDetailResponses).toStrictEqual([]);
+    page.off("response", onDetailResponse);
   } catch (error) {
     failed = true;
     throw error;

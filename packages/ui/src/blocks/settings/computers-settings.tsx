@@ -404,10 +404,13 @@ export function ComputersSettings() {
   const deleteMutation = useMutation({
     mutationFn: async (computerId: string) =>
       await client.computer.delete({ computerId }),
-    onSuccess: () => {
+    onSuccess: (_deleted, computerId) => {
       setConfirmDeleteOpen(false);
       setSelectedId(LOCAL_COMPUTER_ID);
-      invalidateComputers();
+      queryClient.removeQueries({
+        queryKey: ["computer_detail", computerId],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["list_computers"] });
       toast.success(t("settings.computers.deleteSuccess"));
     },
     onError: (error) => {
