@@ -97,6 +97,19 @@ function isWildcardHost(host: string): boolean {
   );
 }
 
+function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase();
+  return (
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized === "localhost"
+  );
+}
+
+function isHttpOrigin(url: string): boolean {
+  return url.startsWith("http://") || url.startsWith("https://");
+}
+
 /** Compute the default human-readable Brain name for mDNS TXT records. */
 const getBrainDisplayName = (): string => os.hostname();
 
@@ -115,6 +128,7 @@ export function createBrainAccessService(deps: BrainAccessServiceDeps) {
   let configPromise: Promise<NetworkAccessConfig> | undefined;
   let cachedConfig: NetworkAccessConfig | undefined;
   let lanController: BrainLanController | undefined;
+  let mutationQueue: Promise<void> = Promise.resolve();
   let tailscaleCache:
     | {
         readonly portsKey: string;
@@ -130,6 +144,15 @@ export function createBrainAccessService(deps: BrainAccessServiceDeps) {
     lanPort: null,
     mdnsActive: false,
     explicitWildcardHost: false,
+  };
+
+  const enqueueMutation = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = mutationQueue.then(fn, fn);
+    mutationQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return await run;
   };
 
   const getIdentity = (): Promise<BrainIdentity> => {
@@ -213,10 +236,16 @@ export function createBrainAccessService(deps: BrainAccessServiceDeps) {
     const tailscaleServeOrigins =
       await getTailscaleServeOrigins(activeLocalPorts);
 
-    const isExternallyListening =
+    const isWildcardListening =
       listenState.lanActive ||
       listenState.explicitWildcardHost ||
       isWildcardHost(listenState.host);
+    const exactBoundHost =
+      !isWildcardListening && !isLoopbackHost(listenState.host)
+        ? listenState.host
+        : null;
+    const isExternallyListening =
+      isWildcardListening || exactBoundHost !== null;
     const externalPort =
       listenState.lanPort ??
       (isExternallyListening && listenState.port > 0
@@ -279,7 +308,9 @@ export function createBrainAccessService(deps: BrainAccessServiceDeps) {
     const discovered = discoverInterfaces();
     for (const iface of discovered) {
       const url = formatOrigin(iface.address, externalPort);
-      const reachable = isExternallyListening && externalPort > 0;
+      const reachable =
+        externalPort > 0 &&
+        (isWildcardListening || exactBoundHost === iface.address);
       pushEndpoint({
         id: `${iface.kind}:${iface.interfaceName}:${iface.address}`,
         kind: iface.kind,
@@ -429,70 +460,87 @@ export function createBrainAccessService(deps: BrainAccessServiceDeps) {
   /** Persist network access changes, rebind live listeners if attached, and push endpoints to Workers. */
   const updateConfig = async (
     patch: NetworkAccessPatch
-  ): Promise<BrainAccessSnapshot> => {
-    const current = await getConfig();
-    let next = mergeNetworkAccessConfig(current, patch);
+  ): Promise<BrainAccessSnapshot> =>
+    await enqueueMutation(async () => {
+      const current = await getConfig();
+      let next = mergeNetworkAccessConfig(current, patch);
 
-    if (lanController !== undefined) {
-      const applied = await lanController.applyConfig(next);
-      next = applied.config;
-      ({ listenState } = applied);
-      tailscaleCache = undefined;
-    } else if (next.lanAccessEnabled) {
-      const lockedPort =
-        next.fixedPort ??
-        (await findAvailableFixedPort({
-          preferredPort: DEFAULT_API_PORT,
-          host: "0.0.0.0",
-          ...(deps.probePort === undefined
-            ? {}
-            : { probePort: deps.probePort }),
-        }));
-      next = mergeNetworkAccessConfig(next, { fixedPort: lockedPort });
-      listenState = {
-        ...listenState,
-        lanActive: true,
-        lanPort: lockedPort,
-      };
-      tailscaleCache = undefined;
-    } else {
-      listenState = {
-        ...listenState,
-        lanActive: false,
-        lanPort: null,
-        mdnsActive: false,
-      };
-      tailscaleCache = undefined;
+      if (lanController !== undefined) {
+        const applied = await lanController.applyConfig(next);
+        next = applied.config;
+        ({ listenState } = applied);
+        tailscaleCache = undefined;
+      } else if (next.lanAccessEnabled) {
+        const lockedPort =
+          next.fixedPort ??
+          (await findAvailableFixedPort({
+            preferredPort: DEFAULT_API_PORT,
+            host: "0.0.0.0",
+            ...(deps.probePort === undefined
+              ? {}
+              : { probePort: deps.probePort }),
+          }));
+        next = mergeNetworkAccessConfig(next, { fixedPort: lockedPort });
+        listenState = {
+          ...listenState,
+          lanActive: true,
+          lanPort: lockedPort,
+        };
+        tailscaleCache = undefined;
+      } else {
+        listenState = {
+          ...listenState,
+          lanActive: false,
+          lanPort: null,
+          mdnsActive: false,
+        };
+        tailscaleCache = undefined;
+      }
+
+      const persisted = await writeNetworkAccessConfig(
+        deps.networkAccessPath,
+        next
+      );
+      cachedConfig = persisted;
+      configPromise = Promise.resolve(persisted);
+
+      if (deps.onEndpointsChanged !== undefined) {
+        const payload = await getWorkerEndpointsPayload();
+        await deps.onEndpointsChanged(payload);
+      }
+
+      return await buildSnapshot();
+    });
+
+  const pickRecommendedHttpOrigin = (
+    snapshot: BrainAccessSnapshot
+  ): string | null => {
+    if (
+      snapshot.recommendedEndpoint !== null &&
+      isHttpOrigin(snapshot.recommendedEndpoint.url)
+    ) {
+      return snapshot.recommendedEndpoint.url;
     }
-
-    const persisted = await writeNetworkAccessConfig(
-      deps.networkAccessPath,
-      next
+    const fallbackHttp = snapshot.endpoints.find(
+      (ep) => ep.reachable && ep.kind !== "loopback" && isHttpOrigin(ep.url)
     );
-    cachedConfig = persisted;
-    configPromise = Promise.resolve(persisted);
-
-    if (deps.onEndpointsChanged !== undefined) {
-      const payload = await getWorkerEndpointsPayload();
-      await deps.onEndpointsChanged(payload);
-    }
-
-    return await buildSnapshot();
+    return fallbackHttp?.url ?? null;
   };
 
   /** Resolve the authoritative origin for Remote Computer pairing commands. */
   const resolvePairingOrigin = async (
-    requestOrigin: string
+    requestOrigin: string,
+    snapshot?: BrainAccessSnapshot
   ): Promise<string> => {
-    const snapshot = await buildSnapshot();
-    return snapshot.recommendedEndpoint?.url ?? requestOrigin;
+    const current = snapshot ?? (await buildSnapshot());
+    return pickRecommendedHttpOrigin(current) ?? requestOrigin;
   };
 
   /**
    * Resolve the authoritative web origin for Sign-in Links.
    *
    * Uses the same recommended reachable endpoint as Remote Computer pairing
-   * whenever an external endpoint is reachable, and respects explicit
+   * whenever an external HTTP(S) endpoint is reachable, and respects explicit
    * `AIFY_WEB_ORIGIN` or local Vite dev server during loopback development.
    */
   const resolveSignInWebOrigin = async (
@@ -503,8 +551,9 @@ export function createBrainAccessService(deps: BrainAccessServiceDeps) {
       return configuredWebOrigin;
     }
     const snapshot = await buildSnapshot();
-    if (snapshot.recommendedEndpoint !== null) {
-      return snapshot.recommendedEndpoint.url;
+    const httpOrigin = pickRecommendedHttpOrigin(snapshot);
+    if (httpOrigin !== null) {
+      return httpOrigin;
     }
     return await resolveWebAppOrigin(requestOrigin, env);
   };
@@ -525,22 +574,25 @@ export function createBrainAccessService(deps: BrainAccessServiceDeps) {
   /** Persist a startup-allocated fixedPort through `BrainAccessService` so cached config stays authoritative. */
   const lockStartupFixedPort = async (
     port: number
-  ): Promise<NetworkAccessConfig> => {
-    const current = await getConfig();
-    if (current.fixedPort === port) {
-      return current;
-    }
-    const persisted = await writeNetworkAccessConfig(
-      deps.networkAccessPath,
-      mergeNetworkAccessConfig(current, { fixedPort: port })
-    );
-    cachedConfig = persisted;
-    configPromise = Promise.resolve(persisted);
-    return persisted;
-  };
+  ): Promise<NetworkAccessConfig> =>
+    await enqueueMutation(async () => {
+      const current = await getConfig();
+      if (current.fixedPort === port) {
+        return current;
+      }
+      const persisted = await writeNetworkAccessConfig(
+        deps.networkAccessPath,
+        mergeNetworkAccessConfig(current, { fixedPort: port })
+      );
+      cachedConfig = persisted;
+      configPromise = Promise.resolve(persisted);
+      return persisted;
+    });
 
   const stop = async (): Promise<void> => {
-    await lanController?.stop();
+    await enqueueMutation(async () => {
+      await lanController?.stop();
+    });
   };
 
   return {

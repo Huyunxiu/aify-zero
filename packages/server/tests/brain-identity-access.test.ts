@@ -24,7 +24,6 @@ import {
   pairWorker,
   readWorkerConfig,
   WORKER_PROTOCOL_VERSION,
-  writeWorkerConfig,
 } from "@workspace/worker";
 import type { ConnectedWorkerHandle } from "@workspace/worker";
 import { afterEach, describe, expect, test } from "vitest";
@@ -573,6 +572,7 @@ describe("Brain Identity, Reachable Endpoints, mDNS, and Multi-Route Worker Fail
       lanHealthMatchesBrain: lanHealth.brainId === updatedBody.json.brainId,
       restartHost: run2.host,
       restartPort: run2.port,
+      restartOrigin: run2.origin,
     }).toStrictEqual({
       updateStatus: 200,
       portInRange: true,
@@ -581,6 +581,133 @@ describe("Brain Identity, Reachable Endpoints, mDNS, and Multi-Route Worker Fail
       lanHealthMatchesBrain: true,
       restartHost: "0.0.0.0",
       restartPort: lockedPort,
+      restartOrigin: `http://127.0.0.1:${String(lockedPort)}`,
+    });
+  });
+
+  test("serializes concurrent LAN toggles, closes secondary listener on disable, and stays honest when explicitly bound to 127.0.0.1", async () => {
+    const dataDir = makeTempDir("aify-lan-lifecycle-");
+    const dbFile = path.join(dataDir, "brain.db");
+    const env = {
+      DATABASE_URL: `file:${dbFile}`,
+      [DISABLE_MDNS_ENV]: "1",
+    };
+
+    const run1 = await startServer({
+      host: "127.0.0.1",
+      port: 0,
+      dataDir,
+      webRoot: null,
+      env,
+      enableMdns: false,
+    });
+    servers.push(run1);
+
+    const signInUrl = await run1.signInUrl();
+    const ticket = new URL(signInUrl!).searchParams.get("ticket")!;
+    const signInRes = await fetch(`${run1.origin}/api/auth/redeem`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${ticket}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name: "lifecycle-device" }),
+    });
+    const { token } = (await signInRes.json()) as { token: string };
+
+    const updateAccess = async (patch: Record<string, unknown>) => {
+      const res = await fetch(`${run1.origin}/api/rpc/network/updateAccess`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ json: patch }),
+      });
+      return (await res.json()) as {
+        json: {
+          fixedPort: number | null;
+          lanAccessEnabled: boolean;
+          accessMode: string;
+        };
+      };
+    };
+
+    // Concurrent enable + enable + disable must serialize cleanly without leaking a listener.
+    const [r1, r2, r3] = await Promise.all([
+      updateAccess({ lanAccessEnabled: true }),
+      updateAccess({ lanAccessEnabled: true }),
+      updateAccess({ lanAccessEnabled: false }),
+    ]);
+    const portAfterEnable = r1.json.fixedPort!;
+    const secondaryDownAfterConcurrentDisable = await fetch(
+      `http://127.0.0.1:${String(portAfterEnable)}/health`
+    )
+      .then(() => false)
+      .catch(() => true);
+
+    // Enable again so network-access.json persists lanAccessEnabled: true, then close.
+    const reEnabled = await updateAccess({ lanAccessEnabled: true });
+    await run1.close();
+    servers.pop();
+
+    // Restart with explicit host="127.0.0.1": actual socket is loopback-only, so
+    // BrainAccessService MUST NOT lie or activate mDNS even though config says lanAccessEnabled: true.
+    const runExplicitLoopback = await startServer({
+      host: "127.0.0.1",
+      port: 0,
+      dataDir,
+      webRoot: null,
+      env,
+      enableMdns: false,
+    });
+    servers.push(runExplicitLoopback);
+
+    const accessRes = await fetch(
+      `${runExplicitLoopback.origin}/api/rpc/network/getAccess`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ json: {} }),
+      }
+    );
+    const accessBody = (await accessRes.json()) as {
+      json: {
+        accessMode: string;
+        hasExternalReachableEndpoint: boolean;
+        mdnsActive: boolean;
+        endpoints: readonly {
+          kind: string;
+          reachable: boolean;
+          unavailableReason?: string;
+        }[];
+      };
+    };
+    const nonLoopbackReachable = accessBody.json.endpoints.some(
+      (ep) => ep.kind !== "loopback" && ep.reachable
+    );
+
+    expect({
+      r1PortMatchesR2: r1.json.fixedPort === r2.json.fixedPort,
+      finalConcurrentLan: r3.json.lanAccessEnabled,
+      secondaryDownAfterConcurrentDisable,
+      reEnabledLan: reEnabled.json.lanAccessEnabled,
+      explicitLoopbackMode: accessBody.json.accessMode,
+      explicitLoopbackHasExternal: accessBody.json.hasExternalReachableEndpoint,
+      explicitLoopbackMdnsActive: accessBody.json.mdnsActive,
+      nonLoopbackReachable,
+    }).toStrictEqual({
+      r1PortMatchesR2: true,
+      finalConcurrentLan: false,
+      secondaryDownAfterConcurrentDisable: true,
+      reEnabledLan: true,
+      explicitLoopbackMode: "loopback_only",
+      explicitLoopbackHasExternal: false,
+      explicitLoopbackMdnsActive: false,
+      nonLoopbackReachable: false,
     });
   });
 
@@ -682,7 +809,10 @@ describe("Brain Identity, Reachable Endpoints, mDNS, and Multi-Route Worker Fail
           : undefined;
       }, "workerA persisted pushed endpoint");
 
-      // Part B: Real standalone multi-process `worker.mjs` OS process paired with BOTH endpoints.
+      // Part B: Real standalone multi-process `worker.mjs` OS process without `--config-dir`
+      // (using AIFY_WORKER_CONFIG_DIR). Reset customPublicOrigin first so the child starts
+      // knowing ONLY primaryListener and must persist + fail over via live endpoint push.
+      await ts.client.network.updateAccess({ customPublicOrigin: null });
       const mintedB = await ts.client.computer.createPairingCode({
         name: "Failover Child Process",
       });
@@ -693,23 +823,14 @@ describe("Brain Identity, Reachable Endpoints, mDNS, and Multi-Route Worker Fail
         name: "Failover Child Process",
         configDir: cfgDirB,
       });
-      await writeWorkerConfig(
-        {
-          ...pairedB,
-          endpoints: [
-            { kind: "lan", url: primaryListener.origin, priority: 10 },
-            { kind: "public", url: secondaryListener.origin, priority: 30 },
-          ],
-        },
-        cfgDirB
-      );
 
+      // Launch without `--config-dir` (using AIFY_WORKER_CONFIG_DIR) to verify default CLI endpoint persistence.
       const childLogs: string[] = [];
       const child = spawn(
         process.execPath,
-        [WORKER_BUNDLE, "worker", "start", "--config-dir", cfgDirB],
+        [WORKER_BUNDLE, "worker", "start"],
         {
-          env: { ...process.env },
+          env: { ...process.env, AIFY_WORKER_CONFIG_DIR: cfgDirB },
           stdio: ["ignore", "pipe", "pipe"],
         }
       );
@@ -731,6 +852,19 @@ describe("Brain Identity, Reachable Endpoints, mDNS, and Multi-Route Worker Fail
             : undefined,
         `child process connected to primary (${childLogs.join("")})`
       );
+
+      // Push secondaryListener while default CLI child is connected and assert it writes to config.json.
+      await ts.client.network.updateAccess({
+        customPublicOrigin: secondaryListener.origin,
+      });
+      await waitFor(async () => {
+        const persistedChild = await readWorkerConfig(cfgDirB);
+        return persistedChild?.endpoints.some(
+          (ep) => ep.url === secondaryListener.origin
+        )
+          ? persistedChild
+          : undefined;
+      }, "default CLI worker persisted pushed endpoint without --config-dir");
 
       // Kill the primary listener -> both in-process and standalone OS process fail over to secondary.
       await primaryListener.close();

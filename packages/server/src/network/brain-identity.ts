@@ -7,6 +7,7 @@
  */
 import {
   createHash,
+  createPrivateKey,
   createPublicKey,
   generateKeyPairSync,
   randomBytes,
@@ -23,7 +24,7 @@ import path from "node:path";
 
 import { BRAIN_ID_PREFIX } from "@workspace/shared/brain-access";
 
-export interface KeyPairPemEncoded {
+export interface KeyPairDerEncoded {
   /** Base64url-encoded SPKI DER public key. */
   readonly publicKey: string;
   /** Base64url-encoded PKCS8 DER private key. */
@@ -35,8 +36,8 @@ export interface BrainIdentity {
   readonly version: 1;
   readonly brainId: string;
   readonly createdAt: string;
-  readonly ed25519: KeyPairPemEncoded;
-  readonly x25519: KeyPairPemEncoded;
+  readonly ed25519: KeyPairDerEncoded;
+  readonly x25519: KeyPairDerEncoded;
 }
 
 /** Public projection safe to return to clients, Workers, and mDNS TXT records. */
@@ -56,7 +57,7 @@ export function deriveBrainId(ed25519PublicKey: string): string {
 
 function generateKeyPairBase64Url(
   type: "ed25519" | "x25519"
-): KeyPairPemEncoded {
+): KeyPairDerEncoded {
   const { publicKey, privateKey } =
     type === "ed25519"
       ? generateKeyPairSync("ed25519")
@@ -85,11 +86,11 @@ export function generateBrainIdentity(): BrainIdentity {
 function isValidKeyPair(
   value: unknown,
   expectedType: "ed25519" | "x25519"
-): value is KeyPairPemEncoded {
+): value is KeyPairDerEncoded {
   if (typeof value !== "object" || value === null) {
     return false;
   }
-  const pair = value as Partial<KeyPairPemEncoded>;
+  const pair = value as Partial<KeyPairDerEncoded>;
   if (
     typeof pair.publicKey !== "string" ||
     pair.publicKey.length === 0 ||
@@ -104,7 +105,15 @@ function isValidKeyPair(
       format: "der",
       type: "spki",
     });
-    return pub.asymmetricKeyType === expectedType;
+    const priv = createPrivateKey({
+      key: Buffer.from(pair.privateKey, "base64url"),
+      format: "der",
+      type: "pkcs8",
+    });
+    return (
+      pub.asymmetricKeyType === expectedType &&
+      priv.asymmetricKeyType === expectedType
+    );
   } catch {
     return false;
   }

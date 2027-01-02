@@ -463,7 +463,12 @@ export class EndpointRouter {
     readonly endpoints?: readonly WorkerEndpointCandidate[];
     readonly preserveUrl?: string;
   }): readonly WorkerEndpointCandidate[] {
-    if (next.brainId !== undefined && next.brainId.trim().length > 0) {
+    // Pin brainId once set so a server push cannot silently rebind a Worker to another Brain.
+    if (
+      this.#brainId.length === 0 &&
+      next.brainId !== undefined &&
+      next.brainId.trim().length > 0
+    ) {
       this.#brainId = next.brainId.trim();
     }
     if (next.endpoints !== undefined) {

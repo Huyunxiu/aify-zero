@@ -25,6 +25,7 @@ import type { RemoteComputerClient } from "../routers/computer/computer.service"
 const DEFAULT_PING_INTERVAL_MS = 20_000;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_PING_TIMEOUT_MS = 10_000;
+const DEFAULT_ENDPOINTS_PUSH_TIMEOUT_MS = 5000;
 
 interface ActiveWorkerEntry {
   readonly computerId: string;
@@ -386,7 +387,11 @@ export function createComputerHub(options: ComputerHubOptions) {
       entries
         .filter((entry) => !entry.client.isClosed && entry.hello !== undefined)
         .map(async (entry) => {
-          await entry.client.updateEndpoints(payload);
+          await withTimeout(
+            entry.client.updateEndpoints(payload),
+            DEFAULT_ENDPOINTS_PUSH_TIMEOUT_MS,
+            `Worker endpoint refresh timed out for "${entry.computerId}".`
+          );
         })
     );
   };

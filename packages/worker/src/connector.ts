@@ -269,11 +269,7 @@ export function connectWorker(
     });
     options.onEndpointsUpdated?.(updated);
 
-    if (
-      options.configDir !== null &&
-      options.configDir !== undefined &&
-      options.computerId !== undefined
-    ) {
+    if (options.configDir !== null && options.computerId !== undefined) {
       await writeWorkerConfig(
         {
           version: 2,

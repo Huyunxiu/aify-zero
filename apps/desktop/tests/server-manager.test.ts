@@ -159,7 +159,9 @@ describe("DesktopServer lifecycle", () => {
 
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(Response.json({ ok: true }));
+      .mockResolvedValue(
+        Response.json({ ok: true, brainId: "aify_br_externalServer0001" })
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     try {
@@ -193,7 +195,11 @@ describe("DesktopServer lifecycle", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true }))
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          Response.json({ ok: true, brainId: "aify_br_externalServer0002" })
+        )
     );
 
     try {

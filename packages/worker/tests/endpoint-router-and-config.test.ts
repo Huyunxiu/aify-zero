@@ -232,4 +232,22 @@ describe("WorkerConfig v2 and EndpointRouter (AIFY0-341)", () => {
       thirdUrl: publicServer.url,
     });
   });
+
+  test("pins brainId once populated and ignores attempts to overwrite it via update()", () => {
+    const router = new EndpointRouter({
+      endpoints: [
+        { kind: "lan", url: "http://192.168.1.50:18086", priority: 10 },
+      ],
+    });
+    router.update({ brainId: "aify_br_initial_pin" });
+    const afterBackfill = router.brainId;
+
+    router.update({ brainId: "aify_br_spoofed_rebind" });
+    const afterAttemptedOverwrite = router.brainId;
+
+    expect({ afterBackfill, afterAttemptedOverwrite }).toStrictEqual({
+      afterBackfill: "aify_br_initial_pin",
+      afterAttemptedOverwrite: "aify_br_initial_pin",
+    });
+  });
 });

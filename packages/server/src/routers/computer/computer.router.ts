@@ -45,7 +45,10 @@ export function createComputerRouter(runtime: ServerRuntime) {
     .input(createPairingCodeInputSchema)
     .handler(async ({ context, input }) => {
       const snapshot = await runtime.brainAccess.getSnapshot();
-      const brainOrigin = snapshot.recommendedEndpoint?.url ?? context.origin;
+      const brainOrigin = await runtime.brainAccess.resolvePairingOrigin(
+        context.origin,
+        snapshot
+      );
       return await computerService.createPairingCode({
         ...(input.name === undefined ? {} : { name: input.name }),
         brainOrigin,

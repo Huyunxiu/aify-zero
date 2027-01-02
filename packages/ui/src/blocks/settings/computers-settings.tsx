@@ -5,7 +5,10 @@ import type {
   ComputerSummary,
   IsolationTier,
 } from "@workspace/agent-client";
-import { buildPairingCommands } from "@workspace/shared/brain-access";
+import {
+  buildPairingCommands,
+  normalizeHttpOrigin,
+} from "@workspace/shared/brain-access";
 import type {
   BrainAccessSnapshot,
   ReachableEndpoint,
@@ -297,16 +300,27 @@ function PairComputerDialog({
     }
   }, [open]);
 
+  const customOriginValidation = useMemo(() => {
+    if (selectedEndpoint !== CUSTOM_ENDPOINT_VALUE) {
+      return { normalized: null as string | null, invalid: false };
+    }
+    const trimmed = customOrigin.trim();
+    if (trimmed.length === 0) {
+      return { normalized: null as string | null, invalid: false };
+    }
+    const normalized = normalizeHttpOrigin(trimmed);
+    return { normalized, invalid: normalized === null };
+  }, [customOrigin, selectedEndpoint]);
+
   const effectiveOrigin = useMemo(() => {
     if (selectedEndpoint === CUSTOM_ENDPOINT_VALUE) {
-      const trimmed = customOrigin.trim();
-      return trimmed.length > 0 ? trimmed : defaultEndpointUrl;
+      return customOriginValidation.normalized ?? defaultEndpointUrl;
     }
     return selectedEndpoint.length > 0 ? selectedEndpoint : defaultEndpointUrl;
-  }, [customOrigin, defaultEndpointUrl, selectedEndpoint]);
+  }, [customOriginValidation.normalized, defaultEndpointUrl, selectedEndpoint]);
 
   const liveCommands = useMemo(() => {
-    if (pairing === null) {
+    if (pairing === null || customOriginValidation.invalid) {
       return null;
     }
     const origin =
@@ -317,7 +331,7 @@ function PairComputerDialog({
       ...(pairing.brainId.length > 0 ? { brainId: pairing.brainId } : {}),
       ...(name.trim().length > 0 ? { name: name.trim() } : {}),
     });
-  }, [effectiveOrigin, name, pairing]);
+  }, [customOriginValidation.invalid, effectiveOrigin, name, pairing]);
 
   const endpointSelectItems = useMemo(() => {
     const items = candidateEndpoints.map((ep) => {
@@ -330,12 +344,22 @@ function PairComputerDialog({
         label: `[${kindLabel}] ${ep.url}${suffix}`,
       };
     });
+    if (
+      pairing !== null &&
+      pairing.brainOrigin.length > 0 &&
+      !items.some((item) => item.value === pairing.brainOrigin)
+    ) {
+      items.unshift({
+        value: pairing.brainOrigin,
+        label: pairing.brainOrigin,
+      });
+    }
     items.push({
       value: CUSTOM_ENDPOINT_VALUE,
       label: t("settings.computers.pairDialog.customEndpointOption"),
     });
     return items;
-  }, [candidateEndpoints, t]);
+  }, [candidateEndpoints, pairing, t]);
 
   const activeCommand =
     liveCommands === null
@@ -388,7 +412,7 @@ function PairComputerDialog({
             </Button>
           </div>
 
-          {pairing === null || liveCommands === null ? null : (
+          {pairing === null ? null : (
             <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -447,86 +471,105 @@ function PairComputerDialog({
                 </Select>
 
                 {selectedEndpoint === CUSTOM_ENDPOINT_VALUE ? (
-                  <Input
-                    aria-label={t(
-                      "settings.computers.pairDialog.customOriginLabel"
-                    )}
-                    value={customOrigin}
-                    placeholder={t(
-                      "settings.computers.pairDialog.customOriginPlaceholder"
-                    )}
-                    className="bg-card font-mono text-xs shadow-2xs"
-                    onChange={(event) => {
-                      setCustomOrigin(event.target.value);
-                    }}
-                  />
+                  <div className="flex flex-col gap-1">
+                    <Input
+                      aria-label={t(
+                        "settings.computers.pairDialog.customOriginLabel"
+                      )}
+                      aria-invalid={customOriginValidation.invalid || undefined}
+                      value={customOrigin}
+                      placeholder={t(
+                        "settings.computers.pairDialog.customOriginPlaceholder"
+                      )}
+                      className="bg-card font-mono text-xs shadow-2xs"
+                      onChange={(event) => {
+                        setCustomOrigin(event.target.value);
+                      }}
+                    />
+                    {customOriginValidation.invalid ? (
+                      <p role="alert" className="text-xs text-destructive">
+                        {t("settings.computers.pairDialog.invalidCustomOrigin")}
+                      </p>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
 
-              <SegmentedControl
-                size="sm"
-                value={tab}
-                onValueChange={(value) => {
-                  if (
-                    value === "sh" ||
-                    value === "ps1" ||
-                    value === "cli" ||
-                    value === "qr"
-                  ) {
-                    setTab(value);
-                  }
-                }}
-              >
-                <SegmentedControlItem value="sh">
-                  {t("settings.computers.pairDialog.tabSh")}
-                </SegmentedControlItem>
-                <SegmentedControlItem value="ps1">
-                  {t("settings.computers.pairDialog.tabPs1")}
-                </SegmentedControlItem>
-                <SegmentedControlItem value="cli">
-                  {t("settings.computers.pairDialog.tabCli")}
-                </SegmentedControlItem>
-                <SegmentedControlItem value="qr">
-                  {t("settings.computers.pairDialog.tabQr")}
-                </SegmentedControlItem>
-              </SegmentedControl>
+              {liveCommands === null ? null : (
+                <>
+                  <SegmentedControl
+                    size="sm"
+                    value={tab}
+                    onValueChange={(value) => {
+                      if (
+                        value === "sh" ||
+                        value === "ps1" ||
+                        value === "cli" ||
+                        value === "qr"
+                      ) {
+                        setTab(value);
+                      }
+                    }}
+                  >
+                    <SegmentedControlItem value="sh">
+                      {t("settings.computers.pairDialog.tabSh")}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="ps1">
+                      {t("settings.computers.pairDialog.tabPs1")}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="cli">
+                      {t("settings.computers.pairDialog.tabCli")}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="qr">
+                      {t("settings.computers.pairDialog.tabQr")}
+                    </SegmentedControlItem>
+                  </SegmentedControl>
 
-              {tab === "qr" ? (
-                <div className="flex flex-col items-center gap-3 pt-1">
-                  <QrCode
-                    value={liveCommands.deepLink}
-                    label={t("settings.computers.pairDialog.qrLabel")}
-                  />
-                  <div className="flex w-full items-center gap-2">
-                    <Input
-                      readOnly
-                      aria-label={t(
-                        "settings.computers.pairDialog.deepLinkLabel"
-                      )}
-                      value={liveCommands.deepLink}
-                      className="flex-1 bg-card font-mono text-xs shadow-2xs"
-                    />
-                    <CopyButton
-                      message={liveCommands.deepLink}
-                      label={t("settings.computers.pairDialog.copyDeepLink")}
-                      size="icon-sm"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <Input
-                    readOnly
-                    aria-label={t("settings.computers.pairDialog.commandLabel")}
-                    value={activeCommand}
-                    className="flex-1 bg-card font-mono text-xs shadow-2xs"
-                  />
-                  <CopyButton
-                    message={activeCommand}
-                    label={t("settings.computers.pairDialog.copyCommand")}
-                    size="icon-sm"
-                  />
-                </div>
+                  {tab === "qr" ? (
+                    <div className="flex flex-col items-center gap-3 pt-1">
+                      <QrCode
+                        value={liveCommands.deepLink}
+                        label={t("settings.computers.pairDialog.qrLabel")}
+                        overflowMessage={t(
+                          "settings.computers.pairDialog.qrOverflow"
+                        )}
+                      />
+                      <div className="flex w-full items-center gap-2">
+                        <Input
+                          readOnly
+                          aria-label={t(
+                            "settings.computers.pairDialog.deepLinkLabel"
+                          )}
+                          value={liveCommands.deepLink}
+                          className="flex-1 bg-card font-mono text-xs shadow-2xs"
+                        />
+                        <CopyButton
+                          message={liveCommands.deepLink}
+                          label={t(
+                            "settings.computers.pairDialog.copyDeepLink"
+                          )}
+                          size="icon-sm"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        readOnly
+                        aria-label={t(
+                          "settings.computers.pairDialog.commandLabel"
+                        )}
+                        value={activeCommand}
+                        className="flex-1 bg-card font-mono text-xs shadow-2xs"
+                      />
+                      <CopyButton
+                        message={activeCommand}
+                        label={t("settings.computers.pairDialog.copyCommand")}
+                        size="icon-sm"
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -573,12 +616,13 @@ export function ComputersSettings() {
   });
 
   const access = accessQuery.data;
+  const savedCustomOrigin = access?.customPublicOrigin;
 
   useEffect(() => {
-    if (access !== undefined) {
-      setDraftCustomOrigin(access.customPublicOrigin ?? "");
+    if (savedCustomOrigin !== undefined) {
+      setDraftCustomOrigin(savedCustomOrigin ?? "");
     }
-  }, [access]);
+  }, [savedCustomOrigin]);
 
   const networkMutation = useMutation({
     mutationFn: async (input: {

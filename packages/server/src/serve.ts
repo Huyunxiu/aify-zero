@@ -115,7 +115,7 @@ const isLoopbackSocketAddress = (
   remoteAddress: string | undefined
 ): boolean => {
   if (remoteAddress === undefined) {
-    return true;
+    return false;
   }
   return (
     remoteAddress === "127.0.0.1" ||
@@ -390,8 +390,7 @@ export async function startServer(
       return mdnsHandle.active;
     };
 
-    const initialLanActive =
-      explicitWildcardHost || networkConfig.lanAccessEnabled;
+    const initialLanActive = isWildcardHost(host);
     const initialLanPort = initialLanActive ? primaryPort : null;
     const initialMdnsActive = await syncMdns(
       initialLanActive,
@@ -454,10 +453,16 @@ export async function startServer(
               "0.0.0.0",
               targetPort
             );
-            const closeLanWs = attachWebSocket(
-              boundLan.server as unknown as Server,
-              { runtime: runtime! }
-            );
+            let closeLanWs: () => Promise<void>;
+            try {
+              closeLanWs = attachWebSocket(
+                boundLan.server as unknown as Server,
+                { runtime: runtime! }
+              );
+            } catch (error) {
+              await closeHttpServer(boundLan.server, () => Promise.resolve());
+              throw error;
+            }
             lanListener = {
               server: boundLan.server,
               closeWs: closeLanWs,
@@ -545,9 +550,14 @@ export async function startServer(
     };
 
     const publicOrigin = resolvePublicOrigin(env);
-    const printableOrigin =
-      publicOrigin ??
-      formatOrigin(isWildcardHost(host) ? DEFAULT_API_HOST : host, primaryPort);
+    const connectHost =
+      host === "::" || host === "[::]"
+        ? "::1"
+        : host === "0.0.0.0"
+          ? DEFAULT_API_HOST
+          : host;
+    const connectableOrigin = formatOrigin(connectHost, primaryPort);
+    const printableOrigin = publicOrigin ?? connectableOrigin;
 
     if (publicOrigin === undefined && !isLoopbackHost(host)) {
       logger.warn(
@@ -573,7 +583,7 @@ export async function startServer(
                   printableOrigin
                 ),
             }),
-      origin: formatOrigin(host, primaryPort),
+      origin: connectableOrigin,
       port: primaryPort,
     };
   } catch (error) {

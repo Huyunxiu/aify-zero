@@ -9,10 +9,13 @@ export interface QrCodeProps {
   readonly label: string;
   /** Rendered pixel width and height (defaults to 168). */
   readonly size?: number;
+  /** Fallback text shown when the payload exceeds supported QR capacity. */
+  readonly overflowMessage?: string;
   readonly className?: string;
 }
 
-const QUIET_ZONE_MODULES = 2;
+// ISO/IEC 18004 Section 6.5 requires at least 4 modules of light quiet zone.
+const QUIET_ZONE_MODULES = 4;
 
 /**
  * Crisp inline SVG QR Code backed by the pure-TS ISO/IEC 18004 encoder.
@@ -22,26 +25,49 @@ const QUIET_ZONE_MODULES = 2;
  * modules on a white quiet zone framed inside a semantic `bg-card border-border`
  * container.
  */
-export function QrCode({ value, label, size = 168, className }: QrCodeProps) {
+export function QrCode({
+  value,
+  label,
+  size = 168,
+  overflowMessage = "QR code unavailable for this payload length.",
+  className,
+}: QrCodeProps) {
   const pathData = useMemo(() => {
-    const matrix = encodeQrMatrix(value);
-    const total = matrix.size + QUIET_ZONE_MODULES * 2;
-    const segments: string[] = [];
-    for (let r = 0; r < matrix.size; r++) {
-      const row = matrix.modules[r]!;
-      for (let c = 0; c < matrix.size; c++) {
-        if (row[c]) {
-          segments.push(
-            `M${String(c + QUIET_ZONE_MODULES)},${String(r + QUIET_ZONE_MODULES)}h1v1h-1z`
-          );
+    try {
+      const matrix = encodeQrMatrix(value);
+      const total = matrix.size + QUIET_ZONE_MODULES * 2;
+      const segments: string[] = [];
+      for (let r = 0; r < matrix.size; r++) {
+        const row = matrix.modules[r]!;
+        for (let c = 0; c < matrix.size; c++) {
+          if (row[c]) {
+            segments.push(
+              `M${String(c + QUIET_ZONE_MODULES)},${String(r + QUIET_ZONE_MODULES)}h1v1h-1z`
+            );
+          }
         }
       }
+      return {
+        total,
+        d: segments.join(""),
+      };
+    } catch {
+      return null;
     }
-    return {
-      total,
-      d: segments.join(""),
-    };
   }, [value]);
+
+  if (pathData === null) {
+    return (
+      <output
+        className={cn(
+          "inline-flex items-center justify-center rounded-lg border border-border bg-card px-4 py-3 text-center text-xs text-muted-foreground shadow-2xs",
+          className
+        )}
+      >
+        {overflowMessage}
+      </output>
+    );
+  }
 
   return (
     <div

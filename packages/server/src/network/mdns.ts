@@ -46,6 +46,7 @@ export interface MdnsUdpSocket {
   ): void;
   on(event: "message", listener: (msg: Buffer) => void): this;
   on(event: "error", listener: (error: Error) => void): this;
+  off?: (event: "error", listener: (error: Error) => void) => this;
   close(callback?: () => void): void;
   unref?: () => void;
 }
@@ -371,10 +372,12 @@ export async function startMdnsAdvertiser(
   try {
     await new Promise<void>((resolve, reject) => {
       const onBindError = (error: Error): void => {
+        socket.off?.("error", onBindError);
         reject(error);
       };
       socket.on("error", onBindError);
       socket.bind(MDNS_PORT, () => {
+        socket.off?.("error", onBindError);
         try {
           socket.setMulticastTTL(255);
           socket.setMulticastLoopback(true);
@@ -419,12 +422,36 @@ export async function startMdnsAdvertiser(
       if (closed) {
         return;
       }
-      if (active) {
-        // RFC 6762 goodbye packet (TTL = 0) so peers evict the stale record promptly.
-        sendPacket(encodeMdnsResponse(descriptor, 0));
-      }
+      const shouldSendGoodbye = active;
       closed = true;
       active = false;
+      if (shouldSendGoodbye) {
+        // RFC 6762 goodbye packet (TTL = 0) so peers evict the stale record promptly.
+        const { promise: goodbyeSent, resolve: resolveGoodbye } =
+          Promise.withResolvers<undefined>();
+        let settled = false;
+        const finish = (): void => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          resolveGoodbye(undefined);
+        };
+        const timer = setTimeout(finish, 200);
+        timer.unref();
+        try {
+          socket.send(
+            encodeMdnsResponse(descriptor, 0),
+            MDNS_PORT,
+            MDNS_MULTICAST_ADDR,
+            finish
+          );
+        } catch {
+          finish();
+        }
+        await goodbyeSent;
+      }
       await new Promise<void>((resolve) => {
         try {
           socket.close(() => {

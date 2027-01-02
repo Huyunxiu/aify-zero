@@ -496,11 +496,16 @@ export function encodeQrMatrix(text: string): QrMatrix {
     setFn(i, 6, i % 2 === 0);
   }
 
-  // Alignment patterns
+  // Alignment patterns (skip only the 3 finder+separator corners; centers on
+  // row 6 or col 6 in Version >= 7 intentionally share timing-line modules).
   const align = ALIGNMENT_POSITIONS[spec.version] ?? [];
   for (const ar of align) {
     for (const ac of align) {
-      if (isFunction[ar]![ac]) {
+      const overlapsFinder =
+        (ar <= 8 && ac <= 8) ||
+        (ar <= 8 && ac >= size - 9) ||
+        (ar >= size - 9 && ac <= 8);
+      if (overlapsFinder) {
         continue;
       }
       for (let dr = -2; dr <= 2; dr++) {
