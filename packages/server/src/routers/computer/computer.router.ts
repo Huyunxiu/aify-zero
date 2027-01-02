@@ -58,7 +58,7 @@ export function createComputerRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/computers/{computerId}/revoke-token" })
     .errors({
       COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND,
-      CANNOT_DELETE_LOCAL_COMPUTER: ErrorMap.CANNOT_DELETE_LOCAL_COMPUTER,
+      BAD_REQUEST: ErrorMap.BAD_REQUEST,
     })
     .input(computerIdInputSchema)
     .handler(async ({ input }) => ({

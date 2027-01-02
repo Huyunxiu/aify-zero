@@ -417,9 +417,18 @@ describe("Brain ComputerHub, Reverse WS pairing, and Worker distribution (AIFY0-
     });
 
     // Local Computer remains protected.
-    await expect(
-      client.computer.delete({ computerId: LOCAL_COMPUTER_ID })
-    ).rejects.toMatchObject({ code: "CANNOT_DELETE_LOCAL_COMPUTER" });
+    const protectedErrors = await Promise.all([
+      client.computer
+        .delete({ computerId: LOCAL_COMPUTER_ID })
+        .catch((error: unknown) => error),
+      client.computer
+        .revokeToken({ computerId: LOCAL_COMPUTER_ID })
+        .catch((error: unknown) => error),
+    ]);
+    expect(protectedErrors).toMatchObject([
+      { code: "CANNOT_DELETE_LOCAL_COMPUTER" },
+      { code: "BAD_REQUEST" },
+    ]);
   });
 
   test("serves pure-Worker bundle with verified SHA-256 and install.sh / install.ps1 scripts without auth", async () => {
