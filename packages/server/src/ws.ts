@@ -73,6 +73,8 @@ export interface WebSocketOptions {
   readonly runtime: ServerRuntime;
   /** Terminal channel injection points. */
   readonly terminal?: TerminalWebSocketOptions;
+  /** Optional peer-address guard enforced when LAN access is toggled off at runtime. */
+  readonly allowRemoteAddress?: (remoteAddress: string | undefined) => boolean;
 }
 
 /** The result of one upgrade authentication: allowed, or the status to answer. */
@@ -413,6 +415,14 @@ export const attachWebSocket = (
   };
 
   server.on("upgrade", (request, socket, head) => {
+    if (
+      options.allowRemoteAddress !== undefined &&
+      !options.allowRemoteAddress(request.socket.remoteAddress)
+    ) {
+      rejectUpgrade(socket, 403);
+      return;
+    }
+
     const url = new URL(request.url ?? "/", "http://aify.invalid");
 
     void (async () => {

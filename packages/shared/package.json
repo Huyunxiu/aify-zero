@@ -24,6 +24,7 @@
     "./api-endpoint": "./src/api-endpoint.ts",
     "./api-status": "./src/api-status.ts",
     "./app-url": "./src/app-url.ts",
+    "./brain-access": "./src/brain-access.ts",
     "./constants": "./src/constants/index.ts",
     "./desktop-open": "./src/desktop-open.ts",
     "./desktop-update": "./src/desktop-update.ts",

@@ -109,26 +109,58 @@ describe("server origin", () => {
   });
 
   describe("health probe", () => {
-    it("sends the bearer token and requires ok:true", async () => {
+    it("sends no bearer token, requires ok:true and a valid brainId, and enforces expectedBrainId", async () => {
       let authorization: string | undefined;
+      let payload: Record<string, unknown> = {
+        ok: true,
+        brainId: "aify_br_validBrainIdentity01",
+      };
       const server = createServer((request, response) => {
         ({ authorization } = request.headers);
         response.setHeader("content-type", "application/json");
-        response.end(JSON.stringify({ ok: true }));
+        response.end(JSON.stringify(payload));
       });
 
       await new Promise<void>((resolve) => {
         server.listen(0, "127.0.0.1", resolve);
       });
       const { port } = server.address() as AddressInfo;
+      const origin = `http://127.0.0.1:${port}`;
 
       try {
-        await expect(
-          isServerHealthy(`http://127.0.0.1:${port}`)
-        ).resolves.toBeTruthy();
-        // The probe carries no credential: an origin is checked before anyone
-        // knows which token it accepts.
-        expect(authorization).toBeUndefined();
+        const validResult = await isServerHealthy(origin);
+        const expectedMatch = await isServerHealthy(
+          origin,
+          1500,
+          "aify_br_validBrainIdentity01"
+        );
+        const expectedMismatch = await isServerHealthy(
+          origin,
+          1500,
+          "aify_br_differentBrain000000"
+        );
+
+        payload = { ok: true };
+        const missingBrainId = await isServerHealthy(origin);
+
+        payload = { ok: true, brainId: "not_a_brain_id" };
+        const wrongPrefix = await isServerHealthy(origin);
+
+        expect({
+          authorization,
+          validResult,
+          expectedMatch,
+          expectedMismatch,
+          missingBrainId,
+          wrongPrefix,
+        }).toStrictEqual({
+          authorization: undefined,
+          validResult: true,
+          expectedMatch: true,
+          expectedMismatch: false,
+          missingBrainId: false,
+          wrongPrefix: false,
+        });
       } finally {
         await new Promise<void>((resolve, reject) => {
           server.close((error) => {

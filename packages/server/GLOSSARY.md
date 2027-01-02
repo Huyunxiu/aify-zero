@@ -370,3 +370,31 @@ A revocable long-lived credential identifying one **Remote Computer** on the wor
 channel. The server stores only its hash; it is distinct from an **Access Token**, **Provider
 Key**, **Authorization Token**, and **Managed Secret**.
 _Avoid_: Access Token, API key, 设备令牌, worker secret
+
+**Brain Identity (大脑身份)**:
+The permanent cryptographic identity of one control plane server, persisted at
+`<dataRoot>/brain-identity.json` (`0o600`). It holds an Ed25519 signing keypair, an X25519
+key-exchange keypair, and the derived `brainId` (`aify_br_<base64url>`). Every **Worker** verifies
+`brainId` on `/health` and, when it knows `brainPublicKey`, verifies the Ed25519 signature over a
+fresh challenge nonce to reject replayed responses.
+_Avoid_: Server ID, Instance ID, 节点标识, 主机 ID
+
+**Reachable Endpoint (可达端点)**:
+One candidate network address for reaching the control plane (`lan`, `tailnet`, `public`, `relay`,
+or `loopback`) produced by `BrainAccessService`. Its `reachable` flag equals the intersection of the
+server's active listener scope and the candidate network path; when listening only on `127.0.0.1`,
+local LAN and Tailnet IP candidates are marked `reachable: false` (`loopback_only`).
+_Avoid_: Server URL, Host Address, 猜测地址, 监听地址
+
+**Access Mode (访问模式)**:
+The effective network exposure state of the control plane: `loopback_only` (default stealth on
+`127.0.0.1`, no mDNS), `lan` (bound on `0.0.0.0` with a persistent fixed port and optional
+`_aify-brain._tcp.local` mDNS broadcast), or `public` (an explicit public origin or active
+`tailscale serve` HTTPS origin is available).
+_Avoid_: Network Mode, Exposure Level, 监听模式, 局域网开关
+
+**Blind Relay (盲中继)**:
+An optional stateless ciphertext-forwarding relay configured in `<dataRoot>/network-access.json`
+(`relays[]`) and represented as a `relay` **Reachable Endpoint**. End-to-end encryption keeps tokens,
+RPC payloads, and workspace bytes opaque to the relay node.
+_Avoid_: Tunnel, Proxy Server, 明文代理, 云隧道

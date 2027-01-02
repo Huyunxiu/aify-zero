@@ -10,6 +10,7 @@ import { createComputerRouter } from "./computer/computer.router";
 import { createDeliverableRouter } from "./deliverable/deliverable.router";
 import { createMcpRouter } from "./mcp/mcp.router";
 import { createMemoryRouter } from "./memory/memory.router";
+import { createNetworkRouter } from "./network/network.router";
 import { createOutboxRouter } from "./outbox/outbox.router";
 import { createPluginRouter } from "./plugin/plugin.router";
 import { createProjectRouter } from "./project/project.router";
@@ -32,6 +33,7 @@ export function createAppRouter(runtime: ServerRuntime) {
     computer: createComputerRouter(runtime),
     mcp: createMcpRouter(runtime),
     memory: createMemoryRouter(runtime),
+    network: createNetworkRouter(runtime),
     outbox: createOutboxRouter(runtime),
     plugin: createPluginRouter(runtime),
     project: createProjectRouter(runtime),
