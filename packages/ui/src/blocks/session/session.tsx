@@ -183,6 +183,11 @@ export function Session({
     [sessionId]
   );
 
+  const projects = React.useMemo(
+    () => listProjectsQuery.data?.projects ?? [],
+    [listProjectsQuery.data?.projects]
+  );
+
   const {
     config,
     markRowSaved,
@@ -196,6 +201,7 @@ export function Session({
     defaultModel: getSettingsQuery.data?.defaultModel,
     initialProjectId,
     models,
+    projects,
     rowReady: !sessionId || getSessionQuery.isFetched,
     session: loadedSession,
     sessionId,
@@ -314,11 +320,6 @@ export function Session({
       view.collapse();
     }
   }, [panel.open, panelRef, sessionId]);
-
-  const projects = React.useMemo(
-    () => listProjectsQuery.data?.projects ?? [],
-    [listProjectsQuery.data?.projects]
-  );
 
   const [trustDialogOpen, setTrustDialogOpen] = React.useState(false);
   const [diagnosticsDialogOpen, setDiagnosticsDialogOpen] =
@@ -600,6 +601,7 @@ export function Session({
                     ? (config.projectId ?? null)
                     : undefined
                 }
+                computerId={config.computerId}
                 questionnairePlacement={questionnairePlacement}
                 sessionId={sessionId}
               />

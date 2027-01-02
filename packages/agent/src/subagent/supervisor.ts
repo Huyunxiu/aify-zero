@@ -434,6 +434,9 @@ export class SubagentSupervisor {
               botId: agent.context.botId,
               delegateBotId,
               projectId: agent.context.projectId,
+              ...(agent.context.computerId === undefined
+                ? {}
+                : { computerId: agent.context.computerId }),
               approvalPolicy: agent.approvalPolicy,
               subagentType:
                 delegateBotId === null

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ASSET_IMAGE_TYPES } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
@@ -8,20 +8,12 @@ import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { CopyButton } from "@workspace/ui/components/copy-button";
 import { Input } from "@workspace/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
 import { toast } from "@workspace/ui/components/toast";
 import { FolderOpenIcon, Trash2Icon } from "@workspace/ui/icons";
 import { assetEndpoint, assetUrl } from "@workspace/ui/lib/asset-url";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
 import { accessTokenHeaders } from "@workspace/ui/lib/transport/access-token";
-import { client } from "@workspace/ui/lib/transport/orpc";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -36,8 +28,6 @@ import {
   SettingSeparator,
 } from "../settings/setting-frame";
 import { useBotSettings } from "./bot-settings-context";
-
-const NO_PROJECT_VALUE = "__none__";
 
 export function BotGeneralSection() {
   const { bot, isSaving, onUpdate } = useBotSettings();
@@ -104,23 +94,6 @@ export function BotGeneralSection() {
       });
     },
   });
-
-  const projectsQuery = useQuery({
-    queryKey: ["list_projects"],
-    queryFn: () => client.project.list(),
-  });
-  const projectsData = projectsQuery.data?.projects;
-  const projectItems = useMemo(
-    () => [
-      { value: NO_PROJECT_VALUE, label: t("projects.none") },
-      ...(projectsData ?? []).map((project) => ({
-        value: project.id,
-        label: project.name,
-      })),
-    ],
-    [projectsData, t]
-  );
-  const projects = projectsData ?? [];
 
   const trimmedName = name.trim();
   const trimmedDescription = description.trim();
@@ -260,41 +233,6 @@ export function BotGeneralSection() {
                   setDescription(event.target.value);
                 }}
               />
-            </SettingItemActions>
-          </SettingItem>
-          <SettingSeparator />
-          <SettingItem variant="muted">
-            <SettingItemContent>
-              <SettingItemTitle>
-                {t("bots.fields.defaultProject")}
-              </SettingItemTitle>
-            </SettingItemContent>
-            <SettingItemActions>
-              <Select
-                items={projectItems}
-                value={bot.defaultProjectId ?? NO_PROJECT_VALUE}
-                disabled={isSaving}
-                onValueChange={(value) => {
-                  void onUpdate({
-                    defaultProjectId:
-                      !value || value === NO_PROJECT_VALUE ? null : value,
-                  });
-                }}
-              >
-                <SelectTrigger className="w-56 shadow-2xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_PROJECT_VALUE}>
-                    {t("projects.none")}
-                  </SelectItem>
-                  {projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>
-                      {project.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </SettingItemActions>
           </SettingItem>
         </SettingGroup>

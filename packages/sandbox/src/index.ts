@@ -46,6 +46,7 @@ export {
   createHostSandbox,
   createHostSandboxAdapter,
 } from "./host/adapter";
+export { detectLocalShells } from "./host/shell-program";
 export {
   ISOLATED_ADAPTER,
   createIsolatedSandboxAdapter,

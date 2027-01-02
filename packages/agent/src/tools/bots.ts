@@ -102,14 +102,14 @@ function renderSummary(bot: BotToolSummary): string {
       : `: ${bot.description}`;
   const effort =
     bot.defaultEffort === null ? "" : ` (effort: ${bot.defaultEffort})`;
-  const project =
-    bot.defaultProjectId === null ? "" : ` project=${bot.defaultProjectId}`;
+  const computer =
+    bot.defaultComputerId === null ? "" : ` computer=${bot.defaultComputerId}`;
 
   return `- ${bot.id} — ${bot.name}${
     bot.isDefault ? " (Default Bot)" : ""
   }${description}. model=${renderModel(bot.defaultModel)}${effort} approval=${
     bot.defaultApprovalPolicy
-  }${project} groups=${renderEnabledGroups(bot.toolGroups)}`;
+  }${computer} groups=${renderEnabledGroups(bot.toolGroups)}`;
 }
 
 /** One titled list of references: the id first, so the model can pass it back. */
@@ -188,7 +188,7 @@ function renderDetail(bot: BotToolDetail): string {
     `Model: ${renderModel(bot.defaultModel)}${
       bot.defaultEffort === null ? "" : ` (effort: ${bot.defaultEffort})`
     }`,
-    `Default project: ${bot.defaultProjectId ?? "none"}`,
+    `Default computer: ${bot.sandbox.defaultComputerId ?? "local"}`,
     `Approval policy: ${bot.defaultApprovalPolicy}`,
     `Include global context: ${bot.includeGlobalContext ? "yes" : "no"}`,
     `Tool groups: ${renderEnabledGroups(bot.toolGroups)}`,
@@ -209,9 +209,11 @@ function renderDetail(bot: BotToolDetail): string {
         ? "inherit global"
         : JSON.stringify(bot.compaction)
     }`,
-    `Sandbox: adapter=${bot.sandbox.adapter} isolateHome=${
-      bot.sandbox.isolateHome ? "yes" : "no"
-    }${bot.sandbox.image === undefined ? "" : ` image=${bot.sandbox.image}`}`,
+    `Sandbox: isolationTier=${bot.sandbox.isolationTier} defaultComputer=${
+      bot.sandbox.defaultComputerId ?? "local"
+    } isolateHome=${bot.sandbox.isolateHome ? "yes" : "no"}${
+      bot.sandbox.image === undefined ? "" : ` image=${bot.sandbox.image}`
+    }`,
     `Environment keys: ${renderList(bot.envKeys)}`,
     `Bot Home: ${bot.homeDir}`,
     `Bot Workspace: ${bot.workspaceDir}`,
@@ -223,7 +225,7 @@ const LIST_DESCRIPTION = `List the Bots this server holds, the Default Bot first
 
 Call it with includeOptions: true before you create or change a Bot. The same call then returns the Projects, the active Models, the global Skills, and the global MCP Servers that a Bot field may name. It returns no credential.`;
 
-const GET_DESCRIPTION = `Read one Bot: its instructions, model, Default Project, Approval Policy, tool groups, skills, global MCP selection, private MCP servers, Delegation policy, compaction override, Bot Home, Bot Workspace, and skills directory.
+const GET_DESCRIPTION = `Read one Bot: its instructions, model, Default Computer, Isolation Tier, Approval Policy, tool groups, skills, global MCP selection, private MCP servers, Delegation policy, compaction override, Bot Home, Bot Workspace, and skills directory.
 
 Private MCP servers show the names of their environment variables or headers, never the values. The Bot environment is the same: names only.`;
 

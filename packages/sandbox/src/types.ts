@@ -219,4 +219,10 @@ export interface SandboxAdapter {
    * `physicalId` 覆盖输入，宿主据此更新持久化的标识。
    */
   acquire(input: AcquireSandboxInput): Promise<SandboxHandle>;
+
+  /**
+   * Optional cleanup by persisted Physical Id (used when releasing a deleted session
+   * whose sandbox was created before a server restart and is not currently in memory).
+   */
+  disposePhysical?(physicalId: string): Promise<void>;
 }

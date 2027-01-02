@@ -94,6 +94,9 @@ import {
   resolveBotForRun,
   resolveDelegatableBots,
 } from "./routers/bot/bot.service";
+import type { LocalComputerProbeFn } from "./routers/computer/computer.probe";
+import { createComputerRepository } from "./routers/computer/computer.repository";
+import { createComputerService } from "./routers/computer/computer.service";
 import { createDictRepository } from "./routers/dict/dict.repository";
 import { createProjectRepository } from "./routers/project/project.repository";
 import { createProjectService } from "./routers/project/project.service";
@@ -101,7 +104,9 @@ import { createSettingsService } from "./routers/settings/settings.service";
 import { createWorkspaceService } from "./routers/workspace/workspace.service";
 import { wireHookExtension } from "./runtime-canvas-host";
 import type { ServerRuntimeServices } from "./runtime-canvas-host";
+import { createSandboxHandleStore } from "./sandbox/handle-store";
 import { createSandboxRegistry } from "./sandbox/registry";
+import type { SandboxRegistryOptions } from "./sandbox/registry";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import {
@@ -178,6 +183,10 @@ export interface CreateServerRuntimeOptions {
   readonly builtInPlugins?: (registry: BuiltInPluginRegistry) => void;
   /** Injectable completion callback for host-mediated `ui/ai-complete` (used by tests). */
   readonly completeCanvasAi?: PluginCanvasAiCompleteFn;
+  /** Optional local Computer capability probe override (used by tests). */
+  readonly probeLocalComputer?: LocalComputerProbeFn;
+  /** Optional sandbox adapter factory overrides (used by tests). */
+  readonly sandboxAdapterFactories?: SandboxRegistryOptions["adapterFactories"];
 }
 
 /**
@@ -359,7 +368,14 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       });
     }
   });
-  const sandboxes = createSandboxRegistry({ env });
+  const sandboxHandleStore = createSandboxHandleStore(options.db);
+  const sandboxes = createSandboxRegistry({
+    env,
+    handleStore: sandboxHandleStore,
+    ...(options.sandboxAdapterFactories === undefined
+      ? {}
+      : { adapterFactories: options.sandboxAdapterFactories }),
+  });
   /**
    * The Bot management port, bound after the Bot service exists.
    *
@@ -376,6 +392,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const automationTools: { port?: AutomationToolsPort } = {};
 
   const botRepo = createBotRepository(options.db, allowRuleRepo);
+  const computerRepo = createComputerRepository(options.db);
+  const computerService = createComputerService({
+    computers: computerRepo,
+    ...(options.probeLocalComputer === undefined
+      ? {}
+      : { probeLocal: options.probeLocalComputer }),
+  });
   const projectRepo = createProjectRepository(options.db, allowRuleRepo);
   const dictRepo = createDictRepository(options.db);
   const projectService = createProjectService(projectRepo);
@@ -1012,6 +1035,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   });
   const { resolveSessionHost, resolveSubagentHost } = createHostAssembly({
     bots: botRepo,
+    resolveComputerForRun: (computerId) =>
+      computerService.resolveComputerForRun(computerId),
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
@@ -1044,6 +1069,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           ? {}
           : { automationId: session.automationId }),
         approvalPolicy: session.approvalPolicy,
+        computerId: session.computerId,
       };
     },
     automationRunGuardOf: async (automationId) => {
@@ -1210,6 +1236,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     findConfiguredModel: (ref) => settingsService.findConfiguredModel(ref),
     resolveBotForRun: (botId) => resolveBotForRun(botRepo, botId),
     findProjectById: (id) => projectRepo.findById(id),
+    resolveComputerForRun: (computerId) =>
+      computerService.resolveComputerForRun(computerId),
     addProjectAllowRule: (projectId, rule) =>
       projectRepo.addAllowRule(projectId, rule),
     addBotAllowRule: async (botId, rule) => {
@@ -1226,7 +1254,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
 
   const botService = createBotService({
     bots: botRepo,
-    projects: projectRepo,
+    computers: computerRepo,
     settings: settingsService,
     store,
     sessionHost,
@@ -1280,6 +1308,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     stopped = false;
     stopping = undefined;
     const run = (async () => {
+      await computerService.ensureLocalComputer();
       await botService.ensureDefaultBot();
 
       // The index is derived: a failed rebuild must not keep the server down.
@@ -1552,6 +1581,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     pluginInstallManager,
     auth,
     botRepo,
+    computerRepo,
+    computerService,
+    sandboxHandleStore,
     projectRepo,
     botService,
     memoryAdapter,

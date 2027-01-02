@@ -1,7 +1,8 @@
-import { BOT_SANDBOX_ADAPTERS, BOT_TOOL_GROUPS } from "@workspace/agent-client";
+import { useQuery } from "@tanstack/react-query";
+import { BOT_ISOLATION_TIERS, BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import type {
   AllowRule,
-  BotSandboxAdapterChoice,
+  BotIsolationTier,
   BotToolGroup,
 } from "@workspace/agent-client";
 import { Button } from "@workspace/ui/components/button";
@@ -15,6 +16,7 @@ import {
 } from "@workspace/ui/components/select";
 import { Switch } from "@workspace/ui/components/switch";
 import { PlusIcon, Trash2Icon } from "@workspace/ui/icons";
+import { client } from "@workspace/ui/lib/transport/orpc";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -32,10 +34,10 @@ import {
 } from "../settings/setting-frame";
 import { useBotSettings } from "./bot-settings-context";
 
-function isSandboxAdapterChoice(
-  value: string
-): value is BotSandboxAdapterChoice {
-  return BOT_SANDBOX_ADAPTERS.some((item) => item === value);
+const DEFAULT_LOCAL_COMPUTER_VALUE = "__local_default__";
+
+function isBotIsolationTier(value: string): value is BotIsolationTier {
+  return BOT_ISOLATION_TIERS.some((item) => item === value);
 }
 
 export type BotAllowRulesSectionProps = {
@@ -84,11 +86,31 @@ export function BotRuntimeSection() {
   const [newEnvKey, setNewEnvKey] = useState("");
   const [newEnvValue, setNewEnvValue] = useState("");
 
-  const adapterItems = useMemo(
+  const computersQuery = useQuery({
+    queryKey: ["list_computers"],
+    queryFn: async () => await client.computer.list(),
+  });
+  const computersData = computersQuery.data?.computers;
+  const computers = useMemo(() => computersData ?? [], [computersData]);
+  const computerItems = useMemo(
+    () => [
+      {
+        value: DEFAULT_LOCAL_COMPUTER_VALUE,
+        label: t("bots.runtime.defaultComputerLocal"),
+      },
+      ...computers.map((computer) => ({
+        value: computer.id,
+        label: computer.name,
+      })),
+    ],
+    [computers, t]
+  );
+
+  const isolationTierItems = useMemo(
     () =>
-      BOT_SANDBOX_ADAPTERS.map((adapter) => ({
-        value: adapter,
-        label: t(`bots.runtime.adapters.${adapter}`),
+      BOT_ISOLATION_TIERS.map((tier) => ({
+        value: tier,
+        label: t(`bots.runtime.isolationTiers.${tier}`),
       })),
     [t]
   );
@@ -182,20 +204,26 @@ export function BotRuntimeSection() {
           <SettingItem variant="muted">
             <SettingItemContent>
               <SettingItemTitle>
-                {t("bots.runtime.sandboxAdapter")}
+                {t("bots.runtime.defaultComputer")}
               </SettingItemTitle>
             </SettingItemContent>
             <SettingItemActions>
               <Select
-                items={adapterItems}
-                value={bot.sandbox.adapter}
+                items={computerItems}
+                value={
+                  bot.sandbox.defaultComputerId ?? DEFAULT_LOCAL_COMPUTER_VALUE
+                }
                 disabled={isSaving}
                 onValueChange={(value) => {
-                  if (!value || !isSandboxAdapterChoice(value)) {
-                    return;
-                  }
+                  const nextComputerId =
+                    !value || value === DEFAULT_LOCAL_COMPUTER_VALUE
+                      ? null
+                      : value;
                   void onUpdate({
-                    sandbox: { ...bot.sandbox, adapter: value },
+                    sandbox: {
+                      ...bot.sandbox,
+                      defaultComputerId: nextComputerId,
+                    },
                   });
                 }}
               >
@@ -203,9 +231,46 @@ export function BotRuntimeSection() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {BOT_SANDBOX_ADAPTERS.map((adapter) => (
-                    <SelectItem key={adapter} value={adapter}>
-                      {t(`bots.runtime.adapters.${adapter}`)}
+                  <SelectItem value={DEFAULT_LOCAL_COMPUTER_VALUE}>
+                    {t("bots.runtime.defaultComputerLocal")}
+                  </SelectItem>
+                  {computers.map((computer) => (
+                    <SelectItem key={computer.id} value={computer.id}>
+                      {computer.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SettingItemActions>
+          </SettingItem>
+          <SettingSeparator />
+          <SettingItem variant="muted">
+            <SettingItemContent>
+              <SettingItemTitle>
+                {t("bots.runtime.isolationTier")}
+              </SettingItemTitle>
+            </SettingItemContent>
+            <SettingItemActions>
+              <Select
+                items={isolationTierItems}
+                value={bot.sandbox.isolationTier}
+                disabled={isSaving}
+                onValueChange={(value) => {
+                  if (!value || !isBotIsolationTier(value)) {
+                    return;
+                  }
+                  void onUpdate({
+                    sandbox: { ...bot.sandbox, isolationTier: value },
+                  });
+                }}
+              >
+                <SelectTrigger className="w-48 shadow-2xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {BOT_ISOLATION_TIERS.map((tier) => (
+                    <SelectItem key={tier} value={tier}>
+                      {t(`bots.runtime.isolationTiers.${tier}`)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -213,7 +278,7 @@ export function BotRuntimeSection() {
             </SettingItemActions>
           </SettingItem>
 
-          {bot.sandbox.adapter === "apple-container" ? (
+          {bot.sandbox.isolationTier === "container" ? (
             <>
               <SettingSeparator />
               <SettingItem variant="muted">
@@ -238,7 +303,8 @@ export function BotRuntimeSection() {
                       onClick={() => {
                         void onUpdate({
                           sandbox: {
-                            adapter: bot.sandbox.adapter,
+                            defaultComputerId: bot.sandbox.defaultComputerId,
+                            isolationTier: bot.sandbox.isolationTier,
                             isolateHome: bot.sandbox.isolateHome,
                             ...(trimmedImage ? { image: trimmedImage } : {}),
                           },

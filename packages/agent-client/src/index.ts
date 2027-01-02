@@ -9,6 +9,7 @@ export * from "./automation-recurrence";
 export * from "./time-zone";
 export type * from "./background-activity";
 export * from "./bot";
+export * from "./computer";
 export * from "./context-breakdown";
 export * from "./types";
 export type * from "./transcript";

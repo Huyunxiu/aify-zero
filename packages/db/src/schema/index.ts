@@ -40,7 +40,8 @@ export type BotToolGroupsColumn = {
 
 /** Aligns with `BotSandboxConfig` in `@workspace/agent-client`. */
 export type BotSandboxColumn = {
-  adapter: "inherit" | "host" | "isolated" | "apple-container";
+  defaultComputerId: string | null;
+  isolationTier: "inherit" | "direct" | "os" | "container";
   image?: string;
   isolateHome: boolean;
 };
@@ -121,9 +122,6 @@ export const bot_table = sqliteTable(
       mode: "json",
     }).$type<BotModelRefColumn | null>(),
     defaultEffort: text("default_effort"),
-    defaultProjectId: text("default_project_id"),
-    /** Custom host workspace path reserved for future releases; null resolves to `<botHome>/workspace`. */
-    workspaceDir: text("workspace_dir"),
     /** Aligns with `ApprovalPolicy` in `@workspace/agent-client`. */
     defaultApprovalPolicy: text("default_approval_policy", {
       enum: ["edit", "readonly", "auto", "unrestricted"],
@@ -139,7 +137,9 @@ export const bot_table = sqliteTable(
     sandbox: text("sandbox", { mode: "json" })
       .$type<BotSandboxColumn>()
       .notNull()
-      .default(sql`'{"adapter":"inherit","isolateHome":false}'`),
+      .default(
+        sql`'{"defaultComputerId":null,"isolationTier":"inherit","isolateHome":false}'`
+      ),
     env: text("env", { mode: "json" })
       .$type<Record<string, string>>()
       .notNull()
@@ -199,6 +199,8 @@ export const project_table = sqliteTable(
       .$defaultFn(() => randomUUID()),
     name: text("name").notNull(),
     description: text("description"),
+    /** Owning Computer where this Project's directories live (ADR-0098). */
+    computerId: text("computer_id").notNull().default("local"),
     /**
      * 主目录的绝对路径。
      *
@@ -231,8 +233,14 @@ export const project_table = sqliteTable(
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
-  // 一个目录只能是一个项目的主目录，否则资源加载会出现两份来源。
-  (table) => [uniqueIndex("idx_project_primary_dir").on(table.primaryDir)]
+  // One primary directory per Computer: two different Computers may share a path.
+  (table) => [
+    uniqueIndex("idx_project_computer_primary_dir").on(
+      table.computerId,
+      table.primaryDir
+    ),
+    index("idx_project_computer").on(table.computerId),
+  ]
 );
 
 export type ProjectModel = InferSelectModel<typeof project_table>;
@@ -280,6 +288,8 @@ export const automation_table = sqliteTable(
     /** The owning Bot: it decides the tools, the memory, and the defaults. */
     botId: text("bot_id").notNull().default("default"),
     projectId: text("project_id"),
+    /** Optional explicit Computer for a project-less Automation (ADR-0098). */
+    computerId: text("computer_id"),
     /** Aligns with `ModelRef` in `@workspace/shared/model`; null uses the Bot default. */
     model: text("model", { mode: "json" }).$type<BotModelRefColumn | null>(),
     modelEffort: text("model_effort"),
@@ -324,6 +334,7 @@ export const automation_table = sqliteTable(
     index("idx_automation_due").on(table.enabled, table.dueAt),
     // The Bot-scoped tool list, and the Bot delete check.
     index("idx_automation_bot").on(table.botId),
+    index("idx_automation_computer").on(table.computerId),
   ]
 );
 
@@ -373,6 +384,8 @@ export const session_table = sqliteTable(
      * 时不会出现在任何项目里。子会话与 fork 出来的会话继承源会话的值。
      */
     projectId: text("project_id"),
+    /** Target Computer locked when this session row is created (ADR-0098). */
+    computerId: text("computer_id").notNull().default("local"),
     /**
      * Which kind of session this row is.
      *
@@ -486,6 +499,7 @@ export const session_table = sqliteTable(
       table.kind,
       table.updatedAt
     ),
+    index("idx_session_computer").on(table.computerId),
     // Deleting a Bot must find the child sessions that ran it, not only the
     // sessions it owns.
     index("idx_session_delegate_bot").on(table.delegateBotId),
@@ -863,6 +877,8 @@ export const allow_rule_table = sqliteTable(
     serverIdentity: text("server_identity"),
     /** Optional deterministic digest of `(transport.type, url | command)` for MCP Allow Rules. */
     transportDigest: text("transport_digest"),
+    /** Computer identity bound on command/path Allow Rules so Bot approvals never cross Computers (ADR-0098). */
+    computerId: text("computer_id"),
     /** Serialized `AllowRule` JSON payload. */
     ruleJson: text("rule_json", { mode: "json" }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -882,6 +898,7 @@ export const allow_rule_table = sqliteTable(
     ),
     index("idx_allow_rule_server_identity").on(table.serverIdentity),
     index("idx_allow_rule_kind_identity").on(table.kind, table.serverIdentity),
+    index("idx_allow_rule_computer").on(table.computerId),
   ]
 );
 
@@ -1877,4 +1894,142 @@ export type BuiltInPluginStateModel = InferSelectModel<
 >;
 export type BuiltInPluginStateInsertModel = InferInsertModel<
   typeof builtin_plugin_state_table
+>;
+
+/**
+ * Registered execution Computers (ADR-0097, ADR-0098).
+ *
+ * The built-in Local Computer uses `id = "local"` and cannot be deleted.
+ * Remote Computers authenticate via hashed `token_hash` (reverse WS) or connect
+ * on demand via `ssh_config`. Plaintext `env` stays server-side.
+ */
+export const computer_table = sqliteTable(
+  "computer",
+  {
+    id: text("id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    name: text("name").notNull(),
+    transport: text("transport", { enum: ["local", "ws", "ssh"] })
+      .notNull()
+      .default("ws"),
+    status: text("status", {
+      enum: ["online", "offline", "version_mismatch"],
+    })
+      .notNull()
+      .default("offline"),
+    os: text("os", { enum: ["darwin", "linux", "win32"] }),
+    arch: text("arch"),
+    shells: text("shells", { mode: "json" })
+      .$type<("bash" | "powershell" | "cmd")[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    supportedIsolationTiers: text("supported_isolation_tiers", { mode: "json" })
+      .$type<("direct" | "os" | "container")[]>()
+      .notNull()
+      .default(sql`'["direct"]'`),
+    defaultIsolationTier: text("default_isolation_tier", {
+      enum: ["direct", "os", "container"],
+    })
+      .notNull()
+      .default("direct"),
+    env: text("env", { mode: "json" })
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'`),
+    /** SHA-256 hash of the revocable Computer Token for reverse WebSocket pairing. */
+    tokenHash: text("token_hash"),
+    /** Optional SSH transport settings for zero-install Remote Computers. */
+    sshConfig: text("ssh_config", { mode: "json" }).$type<Record<
+      string,
+      unknown
+    > | null>(),
+    /** Computer-local stdio MCP server configurations. */
+    mcpServers: text("mcp_servers", { mode: "json" })
+      .$type<unknown[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    protocolVersion: integer("protocol_version"),
+    lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    index("idx_computer_status").on(table.status),
+    uniqueIndex("idx_computer_token_hash").on(table.tokenHash),
+  ]
+);
+
+export type ComputerModel = InferSelectModel<typeof computer_table>;
+export type ComputerInsertModel = InferInsertModel<typeof computer_table>;
+
+/**
+ * Short-lived single-use Pairing Codes minted by the control plane to onboard
+ * a Remote Computer and exchange it for one permanent Computer Token (ADR-0097).
+ */
+export const computer_pairing_code_table = sqliteTable(
+  "computer_pairing_code",
+  {
+    id: text("id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    codeHash: text("code_hash").notNull(),
+    computerName: text("computer_name"),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    computerId: text("computer_id"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex("idx_computer_pairing_code_hash").on(table.codeHash),
+    index("idx_computer_pairing_code_expires").on(table.expiresAt),
+  ]
+);
+
+export type ComputerPairingCodeModel = InferSelectModel<
+  typeof computer_pairing_code_table
+>;
+export type ComputerPairingCodeInsertModel = InferInsertModel<
+  typeof computer_pairing_code_table
+>;
+
+/**
+ * Persisted Sandbox Physical Ids for restart recovery and Delete Session cleanup (ADR-0098).
+ *
+ * Host and OS-native adapters hold no persistent Physical Id and write no row.
+ * Container and future cloud adapters persist their handle here so server restarts
+ * reattach to the same environment and Delete Session releases it cleanly.
+ */
+export const session_sandbox_handle_table = sqliteTable(
+  "session_sandbox_handle",
+  {
+    sessionId: text("session_id").primaryKey(),
+    computerId: text("computer_id").notNull().default("local"),
+    isolationTier: text("isolation_tier", {
+      enum: ["direct", "os", "container"],
+    }).notNull(),
+    adapterName: text("adapter_name").notNull(),
+    physicalId: text("physical_id").notNull(),
+    image: text("image"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [index("idx_session_sandbox_handle_computer").on(table.computerId)]
+);
+
+export type SessionSandboxHandleModel = InferSelectModel<
+  typeof session_sandbox_handle_table
+>;
+export type SessionSandboxHandleInsertModel = InferInsertModel<
+  typeof session_sandbox_handle_table
 >;

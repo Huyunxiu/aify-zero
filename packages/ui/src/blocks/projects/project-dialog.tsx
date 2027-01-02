@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LOCAL_COMPUTER_ID } from "@workspace/agent-client";
 import type { AllowRule } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ProjectPluginsConfig } from "@workspace/shared/plugin";
@@ -33,10 +34,17 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@workspace/ui/components/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select";
 import { EllipsisIcon, PlusIcon } from "@workspace/ui/icons";
 import { nanoid } from "nanoid";
 import type { SyntheticEvent } from "react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { client } from "../../lib/transport/orpc";
@@ -87,6 +95,7 @@ function comparableDir(value: string) {
 export type ProjectSummary = {
   id: string;
   name: string;
+  computerId?: string;
   primaryDir: string;
   additionalDirs: string[];
   allowRules?: AllowRule[];
@@ -140,6 +149,9 @@ export function ProjectDialog({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [name, setName] = useState(project?.name ?? "");
+  const [computerId, setComputerId] = useState(
+    project?.computerId ?? LOCAL_COMPUTER_ID
+  );
   // 用户自己动过名称之后，就不再跟着主目录自动改写；编辑已有项目时同理。
   const [nameEdited, setNameEdited] = useState(Boolean(project));
   const [dirs, setDirs] = useState<DirRow[]>(() =>
@@ -163,6 +175,22 @@ export function ProjectDialog({
   );
   const [trustDialogOpen, setTrustDialogOpen] = useState(false);
 
+  const computersQuery = useQuery({
+    queryKey: ["list_computers"],
+    enabled: open,
+    queryFn: async () => await client.computer.list(),
+  });
+  const computersData = computersQuery.data?.computers;
+  const computers = useMemo(() => computersData ?? [], [computersData]);
+  const computerItems = useMemo(
+    () =>
+      computers.map((computer) => ({
+        value: computer.id,
+        label: computer.name,
+      })),
+    [computers]
+  );
+
   const trustQuery = useQuery({
     queryKey: ["project-trust", project?.id ?? ""],
     enabled: open && Boolean(project?.id),
@@ -179,6 +207,7 @@ export function ProjectDialog({
   const saveProjectMutation = useMutation({
     mutationFn: async (input: {
       name: string;
+      computerId: string;
       primaryDir: string;
       additionalDirs: string[];
       allowRules?: AllowRule[];
@@ -335,6 +364,7 @@ export function ProjectDialog({
 
     saveProjectMutation.mutate({
       name: resolvedName,
+      computerId,
       primaryDir: trimmedDir,
       additionalDirs,
       ...(project ? { allowRules, plugins: projectPlugins } : {}),
@@ -382,6 +412,35 @@ export function ProjectDialog({
                   <FieldError errors={[{ message: errors.name }]} />
                 ) : null}
               </Field>
+
+              {computers.length > 1 ? (
+                <Field>
+                  <FieldLabel htmlFor="project-computer">
+                    {t("projects.dialog.computer")}
+                  </FieldLabel>
+                  <Select
+                    items={computerItems}
+                    value={computerId}
+                    disabled={saveProjectMutation.isPending}
+                    onValueChange={(value) => {
+                      if (value) {
+                        setComputerId(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="project-computer">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {computers.map((computer) => (
+                        <SelectItem key={computer.id} value={computer.id}>
+                          {computer.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              ) : null}
 
               <Field data-invalid={Object.keys(errors.dirs).length > 0}>
                 <FieldLabel htmlFor={`project-dir-${dirs[0]?.id ?? "primary"}`}>

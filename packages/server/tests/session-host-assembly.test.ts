@@ -251,10 +251,13 @@ describe("session host assembly", () => {
         instructions: "Shared rules.",
         defaultModel: TARGET_MODEL,
         defaultEffort: "high",
-        defaultProjectId: project.id,
         defaultApprovalPolicy: "edit",
         toolGroups: { ...CUSTOM_BOT_TOOL_GROUPS, web: false },
-        sandbox: { adapter: "host", isolateHome: true },
+        sandbox: {
+          defaultComputerId: null,
+          isolationTier: "direct",
+          isolateHome: true,
+        },
         env: { WORKER_FLAG: "on" },
       });
       await server.runtime.store.saveSession({
@@ -407,8 +410,7 @@ describe("session host assembly", () => {
       expect(mainHost.projectId).toBeUndefined();
     });
 
-    test("a child cannot loosen the parent policy, and owning Bot rules survive the target's default Project", async () => {
-      const targetProject = await createProject("target-default-project");
+    test("a child cannot loosen the parent policy, and owning Bot rules apply without a Project", async () => {
       const rule: AllowRule = { kind: "tool", toolName: "echo" };
       const targetRule: AllowRule = { kind: "tool", toolName: "target-only" };
       const { bot: parent } = await client.bot.create({
@@ -418,7 +420,6 @@ describe("session host assembly", () => {
       });
       const { bot: target } = await client.bot.create({
         name: "Rules target",
-        defaultProjectId: targetProject.id,
         allowRules: [targetRule],
         defaultApprovalPolicy: "unrestricted",
       });
@@ -453,18 +454,14 @@ describe("session host assembly", () => {
         readOnlyParentPolicy: "readonly",
         readOnlyTargetPolicy: "readonly",
         persistentRuleScope: "bot",
-        projectId: targetProject.id,
-        projectDirs: [
-          targetProject.primaryDir,
-          server.runtime.paths.getBotWorkspaceDir(target.id),
-        ],
+        projectId: undefined,
+        projectDirs: [server.runtime.paths.getBotWorkspaceDir(target.id)],
         allowRules: [rule],
       });
     });
 
     test("a Delegated Bot mounts the parent Project first, under the parent rule scope", async () => {
       const parentProject = await createProject("parent-project");
-      const targetProject = await createProject("target-project");
       const botRule: AllowRule = { kind: "tool", toolName: "bot-rule" };
       const sessionRule: AllowRule = {
         kind: "tool",
@@ -476,12 +473,10 @@ describe("session host assembly", () => {
       };
       const { bot: parent } = await client.bot.create({
         name: "Project parent",
-        defaultProjectId: parentProject.id,
         allowRules: [botRule],
       });
       const { bot: target } = await client.bot.create({
         name: "Project target",
-        defaultProjectId: targetProject.id,
         instructions: "Target rules.",
       });
       await server.runtime.store.saveSession({
@@ -652,7 +647,6 @@ describe("session host assembly", () => {
         name: "Digest Bot",
         instructions: "Digest rules.",
         defaultModel: TARGET_MODEL,
-        defaultProjectId: project.id,
         defaultApprovalPolicy: "edit",
       });
       await server.runtime.store.saveSession({
@@ -785,11 +779,19 @@ describe("session host assembly", () => {
     test("a Delegated Bot acquires the sandbox config clamped from the parent and target", async () => {
       const { bot: parent } = await client.bot.create({
         name: "Sandbox parent",
-        sandbox: { adapter: "isolated", isolateHome: false },
+        sandbox: {
+          defaultComputerId: null,
+          isolationTier: "os",
+          isolateHome: false,
+        },
       });
       const { bot: target } = await client.bot.create({
         name: "Sandbox target",
-        sandbox: { adapter: "host", isolateHome: true },
+        sandbox: {
+          defaultComputerId: null,
+          isolationTier: "direct",
+          isolateHome: true,
+        },
       });
       const judged: { sessionId: string; toolName: string }[] = [];
       const acquired: AcquireSessionSandboxInput[] = [];
@@ -827,7 +829,8 @@ describe("session host assembly", () => {
       });
 
       expect(acquired[0]?.sandbox).toStrictEqual({
-        adapter: "isolated",
+        defaultComputerId: null,
+        isolationTier: "os",
         isolateHome: true,
       });
       expect(judged).toStrictEqual([

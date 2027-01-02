@@ -6,7 +6,7 @@ import {
   projectPluginsConfigSchema,
 } from "@workspace/shared/plugin";
 import type { ProjectPluginsConfig } from "@workspace/shared/plugin";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { createAllowRuleRepository } from "../../storage/allow-rule.repository";
 import type { AllowRuleRepository } from "../../storage/allow-rule.repository";
@@ -82,17 +82,31 @@ export function createProjectRepository(
   };
 
   /**
-   * Look up a project by primary directory so a unique-index conflict becomes
-   * `PROJECT_DIR_EXISTS` instead of a 500 error.
+   * Look up a project by `(computerId, primaryDir)` so a unique-index conflict
+   * becomes `PROJECT_DIR_EXISTS` instead of a 500 error.
    */
-  const findByPrimaryDir = async (primaryDir: string) => {
+  const findByComputerAndPrimaryDir = async (
+    computerId: string,
+    primaryDir: string
+  ) => {
     const [project] = await db
       .select()
       .from(project_table)
-      .where(eq(project_table.primaryDir, primaryDir))
+      .where(
+        and(
+          eq(project_table.computerId, computerId),
+          eq(project_table.primaryDir, primaryDir)
+        )
+      )
       .limit(1);
     return await hydrateOne(project);
   };
+
+  /**
+   * Look up a project by primary directory on the Local Computer.
+   */
+  const findByPrimaryDir = async (primaryDir: string) =>
+    await findByComputerAndPrimaryDir("local", primaryDir);
 
   const create = async (data: ProjectCreateInput) => {
     const { allowRules: initialRules, ...rowData } = data;
@@ -175,6 +189,7 @@ export function createProjectRepository(
     list,
     findById,
     findByPrimaryDir,
+    findByComputerAndPrimaryDir,
     create,
     update,
     deleteById,

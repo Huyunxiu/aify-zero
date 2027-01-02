@@ -108,6 +108,13 @@ export function createAutomationRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/automations" })
     .input(automationCreateSchema)
     .handler(async ({ input }) => {
+      if (
+        (input.projectId === null || input.projectId === undefined) &&
+        typeof input.computerId === "string"
+      ) {
+        await runtime.computerService.resolveComputerForRun(input.computerId);
+      }
+
       try {
         return {
           automation: await automationStore.create({
@@ -118,6 +125,9 @@ export function createAutomationRouter(runtime: ServerRuntime) {
             ...(input.projectId === undefined
               ? {}
               : { projectId: input.projectId }),
+            ...(input.computerId === undefined
+              ? {}
+              : { computerId: input.computerId }),
             ...(input.model === undefined ? {} : { model: input.model }),
             ...(input.modelEffort === undefined
               ? {}
@@ -147,6 +157,9 @@ export function createAutomationRouter(runtime: ServerRuntime) {
     .input(automationUpdateSchema.extend({ automationId: z.string() }))
     .handler(async ({ input }) => {
       const { automationId, ...patch } = input;
+      if (typeof patch.computerId === "string") {
+        await runtime.computerService.resolveComputerForRun(patch.computerId);
+      }
 
       try {
         return {

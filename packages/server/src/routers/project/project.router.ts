@@ -29,10 +29,21 @@ export function createProjectRouter(runtime: ServerRuntime) {
   // POST /projects — create a project
   const create = publicProcedure
     .route({ method: "POST", path: "/projects" })
+    .errors({
+      COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND,
+      PROJECT_DIR_EXISTS: ErrorMap.PROJECT_DIR_EXISTS,
+    })
     .input(projectCreateSchema)
     .handler(async ({ input }) => {
-      // Check primary directory uniqueness up front to report PROJECT_DIR_EXISTS cleanly.
-      const existing = await projectRepo.findByPrimaryDir(input.primaryDir);
+      const computer = await runtime.computerService.resolveComputerForRun(
+        input.computerId
+      );
+
+      // Check (computerId, primaryDir) uniqueness up front to report PROJECT_DIR_EXISTS cleanly.
+      const existing = await projectRepo.findByComputerAndPrimaryDir(
+        computer.id,
+        input.primaryDir
+      );
       if (existing) {
         throw new ApiError("PROJECT_DIR_EXISTS", {
           data: { primaryDir: input.primaryDir },
@@ -41,6 +52,7 @@ export function createProjectRouter(runtime: ServerRuntime) {
 
       return await projectRepo.create({
         name: input.name,
+        computerId: computer.id,
         primaryDir: input.primaryDir,
         additionalDirs: input.additionalDirs,
       });
@@ -49,6 +61,11 @@ export function createProjectRouter(runtime: ServerRuntime) {
   // PUT /projects/{projectId} — update a project
   const update = publicProcedure
     .route({ method: "PUT", path: "/projects/{projectId}" })
+    .errors({
+      COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND,
+      PROJECT_NOT_FOUND: ErrorMap.PROJECT_NOT_FOUND,
+      PROJECT_DIR_EXISTS: ErrorMap.PROJECT_DIR_EXISTS,
+    })
     .input(projectUpdateSchema)
     .handler(async ({ input }) => {
       const { projectId, ...data } = input;
@@ -58,15 +75,24 @@ export function createProjectRouter(runtime: ServerRuntime) {
         throw new ApiError("PROJECT_NOT_FOUND", { data: { projectId } });
       }
 
-      // Check primary directory uniqueness against other projects on rename.
-      const clash = await projectRepo.findByPrimaryDir(data.primaryDir);
+      const targetComputerId = data.computerId ?? existing.computerId;
+      await runtime.computerService.resolveComputerForRun(targetComputerId);
+
+      // Check (computerId, primaryDir) uniqueness against other projects on rename or move.
+      const clash = await projectRepo.findByComputerAndPrimaryDir(
+        targetComputerId,
+        data.primaryDir
+      );
       if (clash && clash.id !== projectId) {
         throw new ApiError("PROJECT_DIR_EXISTS", {
           data: { primaryDir: data.primaryDir },
         });
       }
 
-      const updated = await projectRepo.update(projectId, data);
+      const updated = await projectRepo.update(projectId, {
+        ...data,
+        computerId: targetComputerId,
+      });
       if (existing.primaryDir !== data.primaryDir) {
         await workspaceTrustService.deleteForPrimaryDir(existing.primaryDir);
       }

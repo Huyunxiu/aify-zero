@@ -1,7 +1,10 @@
-import { BOT_SANDBOX_ADAPTERS } from "@workspace/agent-client";
-import type { BotSandboxConfig } from "@workspace/agent-client";
 import {
-  APPLE_CONTAINER_ADAPTER,
+  ISOLATION_TIER_RANK,
+  ISOLATION_TIERS,
+  LOCAL_COMPUTER_ID,
+} from "@workspace/agent-client";
+import type { BotSandboxConfig, IsolationTier } from "@workspace/agent-client";
+import {
   createAppleContainerSandboxAdapter,
   createHostSandboxAdapter,
   createIsolatedSandboxAdapter,
@@ -12,98 +15,163 @@ import type {
   SandboxHandle,
 } from "@workspace/sandbox";
 
-const ADAPTER_ENV = "AIFY_SANDBOX_ADAPTER";
+import type { SandboxHandleStore } from "./handle-store";
+
+const ISOLATION_ENV = "AIFY_SANDBOX_ISOLATION";
+const LEGACY_ADAPTER_ENV = "AIFY_SANDBOX_ADAPTER";
 const IMAGE_ENV = "AIFY_SANDBOX_IMAGE";
-const DEFAULT_ADAPTER = "host";
+const DEFAULT_TIER: IsolationTier = "direct";
 
-type EffectiveAdapter = Exclude<
-  (typeof BOT_SANDBOX_ADAPTERS)[number],
-  "inherit"
->;
-
-const EFFECTIVE_ADAPTERS = BOT_SANDBOX_ADAPTERS.filter(
-  (adapter): adapter is EffectiveAdapter => adapter !== "inherit"
-);
-
-const ADAPTER_RANK: Record<EffectiveAdapter, number> = {
-  host: 0,
-  isolated: 1,
-  [APPLE_CONTAINER_ADAPTER]: 2,
+const LEGACY_ADAPTER_TO_TIER: Readonly<Record<string, IsolationTier>> = {
+  host: "direct",
+  isolated: "os",
+  "apple-container": "container",
 };
 
-function knownAdapter(name: string, fromEnv: boolean): EffectiveAdapter {
-  const match = EFFECTIVE_ADAPTERS.find((adapter) => adapter === name);
+function parseIsolationTier(value: string, source: string): IsolationTier {
+  const match = ISOLATION_TIERS.find((tier) => tier === value);
   if (match !== undefined) {
     return match;
   }
-  const choices = `Use ${EFFECTIVE_ADAPTERS.map((adapter) => `"${adapter}"`).join(", ")}.`;
+  const choices = `Use ${ISOLATION_TIERS.map((tier) => `"${tier}"`).join(", ")}.`;
+  throw new Error(`Unknown ${source}: "${value}". ${choices}`);
+}
+
+function parseLegacyAdapterEnv(value: string): IsolationTier {
+  const mapped = LEGACY_ADAPTER_TO_TIER[value];
+  if (mapped !== undefined) {
+    return mapped;
+  }
   throw new Error(
-    fromEnv
-      ? `Unknown ${ADAPTER_ENV}: "${name}". ${choices}`
-      : `Unknown sandbox adapter: "${name}". ${choices}`
+    `Unknown ${LEGACY_ADAPTER_ENV}: "${value}". Use "host", "isolated", "apple-container".`
   );
 }
 
 /**
- * Resolve one Bot's effective adapter without acquiring a sandbox.
+ * Resolve one Bot's requested Isolation Tier without acquiring a sandbox.
  *
- * `inherit` follows the runtime environment table. Unknown names fail as
- * ADR-0008 requires; this function never degrades to `host`.
+ * Explicit Bot tier takes precedence; `"inherit"` checks `AIFY_SANDBOX_ISOLATION`,
+ * then legacy `AIFY_SANDBOX_ADAPTER`, then the target Computer's default tier
+ * (defaulting to `"direct"`). Unknown names fail closed (ADR-0008).
  */
-function effectiveAdapter(
+export function resolveRequestedIsolationTier(
   sandbox: BotSandboxConfig | undefined,
-  env: NodeJS.ProcessEnv
-): EffectiveAdapter {
-  if (sandbox !== undefined && sandbox.adapter !== "inherit") {
-    return knownAdapter(sandbox.adapter, false);
+  env: NodeJS.ProcessEnv,
+  computerDefaultTier: IsolationTier = DEFAULT_TIER
+): IsolationTier {
+  if (sandbox !== undefined && sandbox.isolationTier !== "inherit") {
+    return parseIsolationTier(sandbox.isolationTier, "isolation tier");
   }
-  const name = (env[ADAPTER_ENV] ?? DEFAULT_ADAPTER).trim() || DEFAULT_ADAPTER;
-  return knownAdapter(name, true);
+
+  const envTier = env[ISOLATION_ENV]?.trim();
+  if (envTier !== undefined && envTier.length > 0) {
+    return parseIsolationTier(envTier, ISOLATION_ENV);
+  }
+
+  const legacyEnv = env[LEGACY_ADAPTER_ENV]?.trim();
+  if (legacyEnv !== undefined && legacyEnv.length > 0) {
+    return parseLegacyAdapterEnv(legacyEnv);
+  }
+
+  return computerDefaultTier;
 }
 
 /**
- * The stricter of two isolation levels, with the target Bot's container facts.
+ * Clamp isolation monotonically across parent and target Bots (ADR-0098).
  *
- * Delegating can keep the parent's isolation or tighten it, never loosen it.
+ * Compares abstract tiers (`direct < os < container`). When `targetSupportedTiers`
+ * is provided, selects the minimum supported tier at or above the floor, or
+ * throws fail-closed if no supported tier meets the parent's isolation level.
  */
 export function clampSandbox(
   parent: BotSandboxConfig,
   target: BotSandboxConfig,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  options: {
+    readonly parentDefaultTier?: IsolationTier;
+    readonly targetDefaultTier?: IsolationTier;
+    readonly targetSupportedTiers?: readonly IsolationTier[];
+    readonly targetComputerId?: string;
+  } = {}
 ): BotSandboxConfig {
-  const parentAdapter = effectiveAdapter(parent, env);
-  const targetAdapter = effectiveAdapter(target, env);
-  const adapter =
-    ADAPTER_RANK[parentAdapter] >= ADAPTER_RANK[targetAdapter]
-      ? parentAdapter
-      : targetAdapter;
+  const parentTier = resolveRequestedIsolationTier(
+    parent,
+    env,
+    options.parentDefaultTier
+  );
+  const targetTier = resolveRequestedIsolationTier(
+    target,
+    env,
+    options.targetDefaultTier
+  );
+  const requiredRank = Math.max(
+    ISOLATION_TIER_RANK[parentTier],
+    ISOLATION_TIER_RANK[targetTier]
+  );
+
+  let effectiveTier: IsolationTier =
+    ISOLATION_TIER_RANK[parentTier] >= ISOLATION_TIER_RANK[targetTier]
+      ? parentTier
+      : targetTier;
+
+  if (options.targetSupportedTiers !== undefined) {
+    const candidates = options.targetSupportedTiers
+      .filter((tier) => ISOLATION_TIER_RANK[tier] >= requiredRank)
+      .toSorted(
+        (left, right) => ISOLATION_TIER_RANK[left] - ISOLATION_TIER_RANK[right]
+      );
+    const [chosen] = candidates;
+    if (chosen === undefined) {
+      throw new Error(
+        `Isolation tier "${effectiveTier}" is not supported on computer "${options.targetComputerId ?? target.defaultComputerId ?? LOCAL_COMPUTER_ID}".`
+      );
+    }
+    effectiveTier = chosen;
+  }
 
   return {
-    adapter,
-    ...(adapter === APPLE_CONTAINER_ADAPTER && target.image !== undefined
+    defaultComputerId: target.defaultComputerId,
+    isolationTier: effectiveTier,
+    ...(effectiveTier === "container" && target.image !== undefined
       ? { image: target.image }
       : {}),
     isolateHome: target.isolateHome,
   };
 }
 
-const ADAPTER_FACTORIES: Record<
-  EffectiveAdapter,
-  (image: string | undefined) => SandboxAdapter
+export type TierAdapterFactory = (image: string | undefined) => SandboxAdapter;
+
+const DEFAULT_LOCAL_ADAPTER_FACTORIES: Readonly<
+  Record<IsolationTier, TierAdapterFactory>
 > = {
-  host: () => createHostSandboxAdapter(),
-  isolated: () => createIsolatedSandboxAdapter(),
-  [APPLE_CONTAINER_ADAPTER]: (image) =>
-    createAppleContainerSandboxAdapter(image === undefined ? {} : { image }),
+  direct: () => createHostSandboxAdapter(),
+  os: () => createIsolatedSandboxAdapter(),
+  container: (image) => {
+    if (process.platform !== "darwin") {
+      throw new Error(
+        `Isolation tier "container" is not supported on platform "${process.platform}".`
+      );
+    }
+    return createAppleContainerSandboxAdapter(
+      image === undefined ? {} : { image }
+    );
+  },
 };
 
 interface CachedSandbox {
   readonly configKey: string;
   readonly handle: Promise<SandboxHandle>;
+  /** True when the handle's Physical Id is persisted in SQLite and must survive server restart. */
+  persisted: boolean;
 }
 
 export interface AcquireSessionSandboxInput {
   sessionId: string;
+  computerId?: string;
+  /** Supported Isolation Tiers reported by the target Computer; omitted skips pre-check. */
+  supportedIsolationTiers?: readonly IsolationTier[];
+  /** Default Isolation Tier configured on the target Computer. */
+  computerDefaultIsolationTier?: IsolationTier;
   projectDirs: readonly string[];
   sessionDir: string;
   sandbox?: BotSandboxConfig;
@@ -122,10 +190,17 @@ export interface SandboxRegistry {
 export interface SandboxRegistryOptions {
   /** Optional environment table override; defaults to live `process.env` reads. */
   readonly env?: NodeJS.ProcessEnv;
+  /** Optional SQLite store for persisting Sandbox Physical Ids across restarts. */
+  readonly handleStore?: SandboxHandleStore;
+  /** Optional adapter factory overrides (used by tests to inject deterministic container adapters). */
+  readonly adapterFactories?: Partial<
+    Record<IsolationTier, TierAdapterFactory>
+  >;
 }
 
 function buildConfigKey(input: {
-  adapterName: string;
+  computerId: string;
+  isolationTier: IsolationTier;
   image?: string;
   projectDirs: readonly string[];
   sessionDir: string;
@@ -141,9 +216,9 @@ function buildConfigKey(input: {
     ? [...new Set(input.writableDirs)].toSorted((a, b) => a.localeCompare(b))
     : [];
   return JSON.stringify({
-    adapterName: input.adapterName,
-    image:
-      input.adapterName === APPLE_CONTAINER_ADAPTER ? input.image : undefined,
+    computerId: input.computerId,
+    isolationTier: input.isolationTier,
+    image: input.isolationTier === "container" ? input.image : undefined,
     projectDirs: input.projectDirs,
     sessionDir: input.sessionDir,
     readOnlyDirs: input.readOnlyDirs ?? [],
@@ -163,15 +238,19 @@ async function disposeHandle(entry: Promise<SandboxHandle>): Promise<void> {
 }
 
 /**
- * Create an instance-scoped sandbox registry holding adapter and per-session handle caches.
- *
- * Replaces module-level caches so separate server runtimes isolate and dispose their own handles.
+ * Create an instance-scoped sandbox registry holding adapter, per-session handle caches,
+ * and optional SQLite Physical Id persistence for restart recovery and Delete Session cleanup.
  */
 export function createSandboxRegistry(
   options: SandboxRegistryOptions = {}
 ): SandboxRegistry {
   const adapters = new Map<string, SandboxAdapter>();
   const sandboxes = new Map<string, CachedSandbox>();
+  const { handleStore } = options;
+  const factories: Readonly<Record<IsolationTier, TierAdapterFactory>> = {
+    ...DEFAULT_LOCAL_ADAPTER_FACTORIES,
+    ...options.adapterFactories,
+  };
 
   const readEnv = (): NodeJS.ProcessEnv => options.env ?? process.env;
 
@@ -187,48 +266,92 @@ export function createSandboxRegistry(
   };
 
   const getAdapter = (
-    name: EffectiveAdapter,
+    tier: IsolationTier,
     image: string | undefined
   ): SandboxAdapter => {
-    const key =
-      name === APPLE_CONTAINER_ADAPTER ? `${name}:${image ?? ""}` : name;
+    const key = tier === "container" ? `${tier}:${image ?? ""}` : tier;
     const cached = adapters.get(key);
     if (cached) {
       return cached;
     }
 
-    const adapter = ADAPTER_FACTORIES[name](image);
+    const adapter = factories[tier](image);
     adapters.set(key, adapter);
     return adapter;
+  };
+
+  const disposePersistedRecord = async (
+    tier: IsolationTier,
+    image: string | undefined,
+    physicalId: string
+  ): Promise<void> => {
+    try {
+      const adapter = getAdapter(tier, image);
+      await adapter.disposePhysical?.(physicalId);
+    } catch {
+      // Best-effort cleanup when disposing an orphaned or replaced physical sandbox.
+    }
   };
 
   return {
     async release(sessionId: string): Promise<void> {
       const entry = sandboxes.get(sessionId);
-      if (entry === undefined) {
-        return;
+      const persisted = handleStore ? await handleStore.get(sessionId) : null;
+
+      if (entry !== undefined) {
+        sandboxes.delete(sessionId);
+        await disposeHandle(entry.handle);
+      } else if (persisted !== null) {
+        // After a server restart, the handle is not in memory yet; release via adapter directly.
+        await disposePersistedRecord(
+          persisted.isolationTier,
+          persisted.image,
+          persisted.physicalId
+        );
       }
 
-      sandboxes.delete(sessionId);
-      await disposeHandle(entry.handle);
+      if (handleStore && persisted !== null) {
+        await handleStore.delete(sessionId);
+      }
     },
 
     async clear(): Promise<void> {
-      const entries = [...sandboxes.values()].map((entry) => entry.handle);
+      const entries = [...sandboxes.values()];
       sandboxes.clear();
       adapters.clear();
-      await Promise.all(entries.map(disposeHandle));
+      // Keep persisted physical handles alive across server shutdown so restart can reattach.
+      await Promise.all(
+        entries
+          .filter((entry) => !entry.persisted)
+          .map((entry) => disposeHandle(entry.handle))
+      );
     },
 
     async acquire(input: AcquireSessionSandboxInput): Promise<Sandbox> {
-      const adapterName = effectiveAdapter(input.sandbox, readEnv());
+      const computerId = input.computerId ?? LOCAL_COMPUTER_ID;
+      const isolationTier = resolveRequestedIsolationTier(
+        input.sandbox,
+        readEnv(),
+        input.computerDefaultIsolationTier
+      );
+
+      if (
+        input.supportedIsolationTiers !== undefined &&
+        !input.supportedIsolationTiers.includes(isolationTier)
+      ) {
+        throw new Error(
+          `Isolation tier "${isolationTier}" is not supported on computer "${computerId}".`
+        );
+      }
+
       const image =
-        adapterName === APPLE_CONTAINER_ADAPTER
+        isolationTier === "container"
           ? resolveContainerImage(input.sandbox)
           : undefined;
 
       const configKey = buildConfigKey({
-        adapterName,
+        computerId,
+        isolationTier,
         image,
         projectDirs: input.projectDirs,
         sessionDir: input.sessionDir,
@@ -249,7 +372,31 @@ export function createSandboxRegistry(
         await disposeHandle(existing.handle);
       }
 
-      const adapter = getAdapter(adapterName, image);
+      const adapter = getAdapter(isolationTier, image);
+
+      let physicalIdToReattach: string | undefined;
+      if (handleStore) {
+        const persisted = await handleStore.get(input.sessionId);
+        if (persisted !== null) {
+          const samePhysicalTarget =
+            persisted.computerId === computerId &&
+            persisted.isolationTier === isolationTier &&
+            persisted.adapterName === adapter.name &&
+            (persisted.image ?? undefined) === image;
+
+          if (samePhysicalTarget) {
+            physicalIdToReattach = persisted.physicalId;
+          } else {
+            await disposePersistedRecord(
+              persisted.isolationTier,
+              persisted.image,
+              persisted.physicalId
+            );
+            await handleStore.delete(input.sessionId);
+          }
+        }
+      }
+
       const pending = adapter.acquire({
         id: input.sessionId,
         projectDirs: input.projectDirs,
@@ -262,9 +409,16 @@ export function createSandboxRegistry(
           : { writableDirs: input.writableDirs }),
         ...(input.env === undefined ? {} : { env: input.env }),
         ...(input.homeDir === undefined ? {} : { homeDir: input.homeDir }),
+        ...(physicalIdToReattach === undefined
+          ? {}
+          : { physicalId: physicalIdToReattach }),
       });
 
-      const cached: CachedSandbox = { configKey, handle: pending };
+      const cached: CachedSandbox = {
+        configKey,
+        handle: pending,
+        persisted: false,
+      };
       sandboxes.set(input.sessionId, cached);
       pending.catch(() => {
         if (sandboxes.get(input.sessionId) === cached) {
@@ -273,6 +427,21 @@ export function createSandboxRegistry(
       });
 
       const handle = await pending;
+      if (handleStore) {
+        if (handle.physicalId !== undefined) {
+          await handleStore.upsert({
+            sessionId: input.sessionId,
+            computerId,
+            isolationTier,
+            adapterName: adapter.name,
+            physicalId: handle.physicalId,
+            ...(image === undefined ? {} : { image }),
+          });
+          cached.persisted = true;
+        } else {
+          await handleStore.delete(input.sessionId);
+        }
+      }
       return handle.sandbox;
     },
   };

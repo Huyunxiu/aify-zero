@@ -119,13 +119,13 @@ describe("bot session integration", () => {
   test("createSession seeds Bot defaults on insert and listSessions filters by botId", async () => {
     const { bot } = await client.bot.create({
       name: "Seeded Bot",
-      defaultProjectId: projectId,
       defaultApprovalPolicy: "readonly",
     });
 
     await client.session.createSession({
       sessionId: "seeded-s1",
       botId: bot.id,
+      projectId,
       model: TEST_MODEL,
       turns: [
         {
@@ -249,7 +249,11 @@ describe("bot session integration", () => {
         timers: false,
         subagent: false,
       },
-      sandbox: { adapter: "host", isolateHome: true },
+      sandbox: {
+        defaultComputerId: null,
+        isolationTier: "direct",
+        isolateHome: true,
+      },
       env: { BOT_SECRET: "xyz" },
     });
 
@@ -423,10 +427,9 @@ describe("bot session integration", () => {
     });
   });
 
-  test("createSession allows explicitly detaching a project when the Bot has a defaultProjectId", async () => {
+  test("createSession starts a project-less session in Bot Workspace when projectId is omitted or null", async () => {
     const { bot } = await client.bot.create({
-      name: "Project Default Bot",
-      defaultProjectId: projectId,
+      name: "Project-less Bot",
     });
 
     await client.session.createSession({

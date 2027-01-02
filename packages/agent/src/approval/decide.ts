@@ -56,6 +56,8 @@ export type ApprovalPatternOptions = {
   adapter?: ApprovalAdapter;
   sandbox: Sandbox;
   projectDirs: readonly string[];
+  /** Target Computer id of the running session for computer-scoped Allow Rule matching. */
+  computerId?: string;
   /** Active Allow Rules for the session, Project, or Bot. */
   allowRules: readonly AllowRule[];
   persistentRuleScope: PersistentAllowRuleScope;
@@ -106,6 +108,9 @@ export function createApprovalPattern(
       const matchTarget = {
         toolName: request.toolName,
         input: request.input,
+        ...(input.computerId === undefined
+          ? {}
+          : { computerId: input.computerId }),
         ...(server === undefined ? {} : { mcpServerName: server.name }),
         ...(server?.identity === undefined
           ? {}
@@ -123,6 +128,9 @@ export function createApprovalPattern(
           {
             persistentScope: input.persistentRuleScope,
             sandbox: input.sandbox,
+            ...(input.computerId === undefined
+              ? {}
+              : { computerId: input.computerId }),
             ...(server === undefined ? {} : { mcpServerName: server.name }),
             ...(server?.identity === undefined
               ? {}

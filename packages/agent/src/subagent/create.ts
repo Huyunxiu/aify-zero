@@ -302,6 +302,7 @@ export async function resolveSubagentSession(
     botId,
     delegateBotId,
     projectId,
+    computerId,
     approvalPolicy,
     subagentType = DEFAULT_SUBAGENT_TYPE,
   }: {
@@ -320,6 +321,8 @@ export async function resolveSubagentSession(
     delegateBotId?: string | null;
     /** 父会话的项目归属；子会话跟着父走，列表按项目过滤时才不会漏掉它。 */
     projectId?: string;
+    /** Target Computer inherited from the parent session (or delegated Bot). */
+    computerId?: string;
     /** The effective policy of the parent. The child row copies it, or it falls back to Standard. */
     approvalPolicy: ApprovalPolicy;
     /**
@@ -388,6 +391,7 @@ export async function resolveSubagentSession(
         ...(botId === undefined ? {} : { botId }),
         delegateBotId: delegateBotId ?? null,
         projectId,
+        ...(computerId === undefined ? {} : { computerId }),
         approvalPolicy,
       });
 
@@ -472,6 +476,9 @@ export async function createSubagent(
     prompt,
     botId: parent.context.botId,
     projectId: parent.context.projectId,
+    ...(parent.context.computerId === undefined
+      ? {}
+      : { computerId: parent.context.computerId }),
     approvalPolicy: parent.approvalPolicy,
     subagentType: options.definition.name,
   });

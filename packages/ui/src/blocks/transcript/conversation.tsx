@@ -129,6 +129,8 @@ export type ConversationProps = {
    * `null` detaches it.
    */
   projectId?: string | null;
+  /** Target Computer id for a project-less new session. */
+  computerId?: string;
   /** Whether an opaque layer stands between the reader and this record. */
   covered: boolean;
   mode: ConversationMode;
@@ -201,6 +203,7 @@ export function Conversation({
   onRowSaved,
   onSettled,
   projectId,
+  computerId,
   readMarkRefresh,
   questionnairePlacement = "composer",
   sessionId,
@@ -577,6 +580,7 @@ export function Conversation({
           modelEffort,
           botId,
           projectId,
+          ...(computerId === undefined ? {} : { computerId }),
           approvalPolicy: configuration.approvalPolicy,
         },
       });

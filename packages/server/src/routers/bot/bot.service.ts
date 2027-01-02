@@ -54,7 +54,7 @@ import {
 import type { McpHost } from "../../mcp/host";
 import type { SessionHost } from "../../session/host";
 import type { SQLiteStore } from "../../storage/sqlite-store";
-import type { ProjectRepository } from "../project/project.repository";
+import type { ComputerRepository } from "../computer/computer.repository";
 import type { SettingsService } from "../settings/settings.service";
 import {
   delegatableBotsOf,
@@ -77,8 +77,6 @@ export interface NormalizedBot {
   instructions: string | null;
   defaultModel: ModelRef | null;
   defaultEffort: ModelEffort | null;
-  defaultProjectId: string | null;
-  workspaceDirOverride: string | null;
   defaultApprovalPolicy: BotDetail["defaultApprovalPolicy"];
   allowRules: AllowRule[];
   toolGroups: BotToolGroups;
@@ -172,8 +170,6 @@ export function normalizeBotRow(row: BotRecord): NormalizedBot {
     instructions: row.instructions ?? null,
     defaultModel: row.defaultModel ?? null,
     defaultEffort: parsedEffort.success ? parsedEffort.data : null,
-    defaultProjectId: row.defaultProjectId ?? null,
-    workspaceDirOverride: row.workspaceDir ?? null,
     defaultApprovalPolicy: row.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY,
     allowRules: parseAllowRules(row.allowRules),
     // A row written before Bot management has six keys: the Default Bot reads
@@ -202,18 +198,14 @@ export function normalizeBotRow(row: BotRecord): NormalizedBot {
   };
 }
 
-/** Resolve the Bot Workspace directory, respecting any reserved host override column. */
+/** Resolve the Bot Workspace directory under `<botHome>/workspace`. */
 export function resolveBotWorkspaceDir(
   bot: {
     id: string;
-    workspaceDirOverride?: string | null;
   },
   paths: Pick<DataPaths, "getBotWorkspaceDir">
 ): string {
-  const override = bot.workspaceDirOverride?.trim();
-  return override !== undefined && override.length > 0
-    ? override
-    : paths.getBotWorkspaceDir(bot.id);
+  return paths.getBotWorkspaceDir(bot.id);
 }
 
 /** Map a normalized Bot to its compact list representation. */
@@ -226,7 +218,7 @@ export function toBotSummary(bot: NormalizedBot): BotSummary {
     description: bot.description,
     defaultModel: bot.defaultModel,
     defaultEffort: bot.defaultEffort,
-    defaultProjectId: bot.defaultProjectId,
+    defaultComputerId: bot.sandbox.defaultComputerId,
     defaultApprovalPolicy: bot.defaultApprovalPolicy,
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,
@@ -314,7 +306,7 @@ export interface BotServiceDeps {
   readonly bots: BotRepository;
   /** Tell open clients that a Bot changed; the runtime owns the broadcast. */
   readonly notifyBotsChanged: (data: BotsChangedData) => void;
-  readonly projects: ProjectRepository;
+  readonly computers?: Pick<ComputerRepository, "findById">;
   readonly settings: SettingsService;
   readonly store: Pick<SQLiteStore, "listSessionsByBotOrDelegateBotId">;
   readonly sessionHost: Pick<SessionHost, "isSessionBusy" | "deleteSession">;
@@ -355,15 +347,20 @@ export function createBotService(deps: BotServiceDeps) {
     workspaceDir: resolveBotWorkspaceDir(bot, deps.paths),
   });
 
-  const assertProjectExistsIfSet = async (
-    projectId: string | null | undefined
+  const assertComputerExistsIfSet = async (
+    computerId: string | null | undefined
   ): Promise<void> => {
-    if (typeof projectId !== "string" || projectId.length === 0) {
+    if (
+      typeof computerId !== "string" ||
+      computerId.length === 0 ||
+      computerId === "local" ||
+      deps.computers === undefined
+    ) {
       return;
     }
-    const project = await deps.projects.findById(projectId);
-    if (!project) {
-      throw new ApiError("PROJECT_NOT_FOUND", { data: { projectId } });
+    const computer = await deps.computers.findById(computerId);
+    if (!computer) {
+      throw new ApiError("COMPUTER_NOT_FOUND", { data: { computerId } });
     }
   };
 
@@ -465,7 +462,7 @@ export function createBotService(deps: BotServiceDeps) {
   };
 
   const createBot = async (input: CreateBotInput): Promise<BotDetail> => {
-    await assertProjectExistsIfSet(input.defaultProjectId);
+    await assertComputerExistsIfSet(input.sandbox?.defaultComputerId);
 
     const settings = await deps.settings.getUserSettings();
     const activeRows = await deps.bots.listActive();
@@ -495,7 +492,6 @@ export function createBotService(deps: BotServiceDeps) {
       instructions: emptyToNull(input.instructions) ?? null,
       defaultModel: input.defaultModel ?? null,
       defaultEffort: input.defaultEffort ?? null,
-      defaultProjectId: input.defaultProjectId ?? null,
       defaultApprovalPolicy:
         input.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY,
       ...(input.allowRules === undefined
@@ -530,8 +526,8 @@ export function createBotService(deps: BotServiceDeps) {
   const updateBot = async (input: UpdateBotInput): Promise<BotDetail> => {
     const current = await resolveBotForRun(deps.bots, input.botId);
 
-    if (input.defaultProjectId !== undefined) {
-      await assertProjectExistsIfSet(input.defaultProjectId);
+    if (input.sandbox !== undefined) {
+      await assertComputerExistsIfSet(input.sandbox.defaultComputerId);
     }
 
     let nextMcp = current.mcp;
@@ -597,9 +593,6 @@ export function createBotService(deps: BotServiceDeps) {
       ...(input.defaultEffort === undefined
         ? {}
         : { defaultEffort: input.defaultEffort }),
-      ...(input.defaultProjectId === undefined
-        ? {}
-        : { defaultProjectId: input.defaultProjectId }),
       ...(input.defaultApprovalPolicy === undefined
         ? {}
         : { defaultApprovalPolicy: input.defaultApprovalPolicy }),

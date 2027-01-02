@@ -48,6 +48,7 @@ const toSummary = (automation: {
   name: string | null;
   prompt: string;
   projectId: string | null;
+  computerId: string | null;
   outputMode: AutomationToolSummary["outputMode"];
   recurrence: AutomationToolSummary["recurrence"];
   startsAt: AutomationToolSummary["startsAt"];
@@ -59,6 +60,7 @@ const toSummary = (automation: {
   name: automation.name ?? deriveAutomationName(automation.prompt),
   prompt: automation.prompt,
   projectId: automation.projectId,
+  computerId: automation.computerId,
   outputMode: automation.outputMode,
   recurrence: automation.recurrence,
   startsAt: automation.startsAt,
@@ -154,6 +156,9 @@ export function createAutomationToolsPort(
           ...(request.projectId === undefined
             ? {}
             : { projectId: request.projectId }),
+          ...(request.computerId === undefined
+            ? {}
+            : { computerId: request.computerId }),
           ...(request.model === undefined ? {} : { model: request.model }),
           ...(request.modelEffort === undefined
             ? {}
@@ -194,6 +199,7 @@ export function createAutomationToolsPort(
       const changesExecution =
         request.prompt !== undefined ||
         request.projectId !== undefined ||
+        request.computerId !== undefined ||
         request.model !== undefined ||
         request.modelEffort !== undefined ||
         request.approvalPolicy !== undefined ||
@@ -217,6 +223,9 @@ export function createAutomationToolsPort(
           ...(request.projectId === undefined
             ? {}
             : { projectId: request.projectId }),
+          ...(request.computerId === undefined
+            ? {}
+            : { computerId: request.computerId }),
           ...(request.model === undefined ? {} : { model: request.model }),
           ...(request.modelEffort === undefined
             ? {}

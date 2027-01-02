@@ -16,6 +16,7 @@ import type {
   SessionConfigEffect,
   SessionConfigEvent,
   SessionConfigObservation,
+  SessionConfigProject,
   SessionConfigSession,
   SessionConfigState,
 } from "../lib/session/session-config";
@@ -27,6 +28,7 @@ export type UseSessionConfigOptions = {
   defaultModel: ModelRef | null | undefined;
   initialProjectId: string | undefined;
   models: readonly ModelOption[];
+  projects?: readonly SessionConfigProject[];
   rowReady: boolean;
   session: SessionConfigSession | null | undefined;
   sessionId: string | undefined;
@@ -37,6 +39,7 @@ export type UseSessionConfigOptions = {
 export type UseSessionConfigResult = {
   config: SessionConfigState;
   markRowSaved: () => void;
+  pickComputer: (computerId: string) => void;
   pickEffort: (effort: ModelEffort) => void;
   pickModel: (model: ModelRef) => void;
   pickPolicy: (policy: ApprovalPolicy) => void;
@@ -64,6 +67,7 @@ export function useSessionConfig({
   defaultModel,
   initialProjectId,
   models,
+  projects,
   rowReady,
   session,
   sessionId,
@@ -138,6 +142,7 @@ export function useSessionConfig({
       botId,
       defaultModel,
       models,
+      ...(projects === undefined ? {} : { projects }),
       rowReady,
       session,
       sessionId,
@@ -148,6 +153,7 @@ export function useSessionConfig({
       botId,
       defaultModel,
       models,
+      projects,
       rowReady,
       session,
       sessionId,
@@ -161,6 +167,10 @@ export function useSessionConfig({
 
   const markRowSaved = React.useCallback(
     () => dispatch({ type: "row-saved" }),
+    [dispatch]
+  );
+  const pickComputer = React.useCallback(
+    (computerId: string) => dispatch({ computerId, type: "computer-picked" }),
     [dispatch]
   );
   const pickEffort = React.useCallback(
@@ -184,6 +194,7 @@ export function useSessionConfig({
   return {
     config,
     markRowSaved,
+    pickComputer,
     pickEffort,
     pickModel,
     pickPolicy,
