@@ -124,3 +124,37 @@ describe("MCP allow rule identity and key", () => {
     expect(allowRuleKey(hostBound)).not.toBe(allowRuleKey(pluginBound));
   });
 });
+
+describe("computer-scoped command and path allow rules", () => {
+  test("parses optional computerId and produces distinct keys per computer", () => {
+    const localCmd = allowRuleSchema.parse({
+      kind: "command",
+      tool: "bash",
+      command: "ls -la",
+      cwd: "/tmp",
+      computerId: "local",
+    });
+    const remoteCmd = allowRuleSchema.parse({
+      kind: "command",
+      tool: "bash",
+      command: "ls -la",
+      cwd: "/tmp",
+      computerId: "comp-linux",
+    });
+    const localPath = allowRuleSchema.parse({
+      kind: "path",
+      tool: "write-file",
+      dir: "/tmp",
+      computerId: "local",
+    });
+    const remotePath = allowRuleSchema.parse({
+      kind: "path",
+      tool: "write-file",
+      dir: "/tmp",
+      computerId: "comp-linux",
+    });
+
+    expect(allowRuleKey(localCmd)).not.toBe(allowRuleKey(remoteCmd));
+    expect(allowRuleKey(localPath)).not.toBe(allowRuleKey(remotePath));
+  });
+});

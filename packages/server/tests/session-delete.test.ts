@@ -387,11 +387,13 @@ describe("deleting a session", () => {
       .filter((table) => "sessionId" in getTableColumns(table))
       .map((table) => getTableName(table));
 
-    // Purged with the session: future work, plus derived snapshot and recall state.
+    // Purged with the session: future work, derived snapshot/recall state, and
+    // persisted sandbox handles (released and deleted by `SessionHost.deleteSession`).
     const purged = new Set([
       "inbox_item",
       "outbox_item",
       "session_memory_state",
+      "session_sandbox_handle",
       "timer",
       "transcript_turn",
     ]);

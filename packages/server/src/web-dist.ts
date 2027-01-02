@@ -71,7 +71,7 @@ export function mountWebApp(app: Hono<HonoEnv>, root: string): void {
       return;
     }
 
-    await serveFile(c, next);
+    return await serveFile(c, next);
   });
 
   app.get("/*", async (c, next) => {
@@ -81,6 +81,6 @@ export function mountWebApp(app: Hono<HonoEnv>, root: string): void {
       return;
     }
 
-    await serveIndex(c, next);
+    return await serveIndex(c, next);
   });
 }

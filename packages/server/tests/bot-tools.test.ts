@@ -497,7 +497,7 @@ describe("Bot management tools", () => {
           "AUTHORIZATION",
           "Bot Workspace:",
           "Skills directory:",
-          "Sandbox: adapter=inherit",
+          "Sandbox: isolationTier=inherit",
           "secret-zebra",
           "secret-header",
         ].filter((text) => result.includes(text))
@@ -506,7 +506,7 @@ describe("Bot management tools", () => {
         "AUTHORIZATION",
         "Bot Workspace:",
         "Skills directory:",
-        "Sandbox: adapter=inherit",
+        "Sandbox: isolationTier=inherit",
       ]);
     });
   });
@@ -567,7 +567,11 @@ describe("Bot management tools", () => {
       await client.bot.update({
         botId: DEFAULT_BOT_ID,
         envPatch: { KEEP_ME: "kept" },
-        sandbox: { adapter: "inherit", isolateHome: true },
+        sandbox: {
+          defaultComputerId: null,
+          isolationTier: "inherit",
+          isolateHome: true,
+        },
         mcp: {
           globalMode: "selected",
           globalServerIds: [],
@@ -639,7 +643,11 @@ describe("Bot management tools", () => {
         envKeys: ["KEEP_ME"],
         instructions: "New domain rules.",
         mcpIds: ["priv-keep"],
-        sandbox: { adapter: "inherit", isolateHome: true },
+        sandbox: {
+          defaultComputerId: null,
+          isolationTier: "inherit",
+          isolateHome: true,
+        },
         toolGroups: { bots: true, jobs: false, shell: false },
       });
     });
@@ -661,16 +669,6 @@ describe("Bot management tools", () => {
           },
           {
             when: { stream: true, bodyContains: "looser than this session" },
-            toolCall: {
-              name: "create-bot",
-              args: {
-                name: "Lost Project Bot",
-                defaultProjectId: "no-project",
-              },
-            },
-          },
-          {
-            when: { stream: true, bodyContains: "No Project has id" },
             toolCall: {
               name: "create-bot",
               args: {
@@ -704,7 +702,6 @@ describe("Bot management tools", () => {
       expect(
         [
           "looser than this session's policy",
-          "No Project has id",
           "No other active Bot has id",
           "list-bots({ includeOptions: true })",
         ].filter((text) => !toolText.includes(text))

@@ -64,7 +64,10 @@ export class SkillExtension extends Extension {
   async init(api: ExtensionAPI): Promise<void> {
     const manager = await loadSkillManager(
       this.#sources,
-      { projectDir: primaryProjectDir(api.agent) },
+      {
+        projectDir: primaryProjectDir(api.agent),
+        sandbox: api.environment.sandbox,
+      },
       this.#dirs
     );
     this.#manager = manager;
@@ -73,6 +76,7 @@ export class SkillExtension extends Extension {
       "load-skill",
       createLoadSkillTool({
         skills: manager,
+        sandbox: api.environment.sandbox,
       })
     );
 
@@ -107,6 +111,7 @@ export class ContextExtension extends Extension {
   async init(api: ExtensionAPI): Promise<void> {
     const files: ContextFile[] = await loadContextFiles(this.#sources, {
       projectDir: primaryProjectDir(api.agent),
+      sandbox: api.environment.sandbox,
     });
     const rendered = renderProjectContext(files);
     if (!rendered) {

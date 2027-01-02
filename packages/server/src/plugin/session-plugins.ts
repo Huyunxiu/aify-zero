@@ -507,8 +507,10 @@ export function createSessionPluginResolver(
           });
         }
 
-        // Mount only the package root (never `format: "path" | "directory"` config values).
-        if (existsSync(entry.rootPath)) {
+        // Only repo-local plugins live on the Project's Computer; Brain-installed
+        // plugins and Brain Skills are served from the Brain and never mounted
+        // into the session Sandbox (ADR-0099).
+        if (entry.isRepoLocal && existsSync(entry.rootPath)) {
           readOnlyDirs.push(entry.rootPath);
         }
         mkdirSync(entry.pluginDataDir, { recursive: true });
@@ -623,9 +625,6 @@ export function createSessionPluginResolver(
           }
           mkdirSync(def.dataDir, { recursive: true });
           writableDirSet.add(def.dataDir);
-          if (def.rootPath !== undefined && existsSync(def.rootPath)) {
-            readOnlyDirs.push(def.rootPath);
-          }
         }
       }
 

@@ -110,6 +110,18 @@ test("Settings covers the session without unmounting it", async ({ page }) => {
     // Seen at last: the tick goes away.
     await expect(page.locator('[aria-label="Idle"]').first()).toBeVisible();
 
+    // Reloading a deep settings section keeps the app as the close target.
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page).toHaveURL(/\/settings\/general$/u);
+    await page.getByRole("button", { name: "Appearance" }).click();
+    await expect(page).toHaveURL(/\/settings\/appearance$/u);
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: "Back to app" })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Back to app" }).click();
+    await expect(page).toHaveURL(sessionUrl);
+
     // A section address can be opened on its own, and survives a reload.
     await page.goto(new URL("/settings/provider", sessionUrl).href);
     await expect(page).toHaveURL(/\/settings\/provider$/u);

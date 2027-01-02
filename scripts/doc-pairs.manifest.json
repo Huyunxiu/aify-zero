@@ -2,7 +2,6 @@
   "note": "Documents that are still Chinese. The list only gets shorter: translate a document, add its copy, then delete the entry. See docs/agents/language.md.",
   "documents": [
     "packages/db/GLOSSARY.md",
-    "packages/sandbox/GLOSSARY.md",
     "docs/adr/0001-mcp-connections-shared-across-sessions.md",
     "docs/adr/0003-mcp-authorization-callback-lands-on-the-api-server.md",
     "docs/adr/0004-tool-catalog-routes-rather-than-injects.md",

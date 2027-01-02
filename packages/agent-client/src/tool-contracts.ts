@@ -503,7 +503,7 @@ export type BotToolSummary = {
   description: string | null;
   defaultModel: ModelRef | null;
   defaultEffort: ModelEffort | null;
-  defaultProjectId: string | null;
+  defaultComputerId: string | null;
   defaultApprovalPolicy: ApprovalPolicy;
   toolGroups: BotToolGroups;
 };

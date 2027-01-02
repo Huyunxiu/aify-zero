@@ -22,12 +22,16 @@ import type { Duplex } from "node:stream";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { TERMINAL_MAX_DIMENSION } from "@workspace/shared/terminal-protocol";
+import {
+  createWebSocketTransport,
+  WORKER_WEBSOCKET_PATH,
+} from "@workspace/worker";
+import type { NodeWsLike } from "@workspace/worker";
 import { WebSocketServer } from "ws";
 import type { RawData, WebSocket } from "ws";
 
 import { ApiError } from "./errors";
 import type { ServerRuntime } from "./runtime";
-import { spawnShellPty } from "./terminal/pty";
 import type { SpawnShellPty } from "./terminal/pty";
 import { acceptTerminal } from "./terminal/session";
 import type { TerminalTransport } from "./terminal/session";
@@ -38,6 +42,11 @@ export const WEBSOCKET_CHANNEL_PATH = "/api/ws";
 
 /** 终端通道。 */
 export const TERMINAL_WEBSOCKET_PATH = "/api/terminal";
+
+export { WORKER_WEBSOCKET_PATH };
+
+/** Maximum Worker RPC frame size: 32 MiB for binary file transfers. */
+const WORKER_FRAME_LIMIT = 32 * 1024 * 1024;
 
 /** 一条终端帧的上限：1 MiB 输入加 1 字节标签。 */
 const TERMINAL_FRAME_LIMIT = 1024 * 1024 + 1;
@@ -64,6 +73,8 @@ export interface WebSocketOptions {
   readonly runtime: ServerRuntime;
   /** Terminal channel injection points. */
   readonly terminal?: TerminalWebSocketOptions;
+  /** Optional peer-address guard enforced when LAN access is toggled off at runtime. */
+  readonly allowRemoteAddress?: (remoteAddress: string | undefined) => boolean;
 }
 
 /** The result of one upgrade authentication: allowed, or the status to answer. */
@@ -114,6 +125,24 @@ const toWebHeaders = (request: IncomingMessage): Headers => {
 };
 
 /**
+ * Read a Computer Token offered by a Worker over either `Authorization: Bearer`
+ * or `Sec-WebSocket-Protocol: bearer, <token>`.
+ */
+const readWorkerUpgradeToken = (
+  request: IncomingMessage
+): string | undefined => {
+  const authHeader = request.headers.authorization;
+  if (typeof authHeader === "string") {
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    const headerToken = match?.[1]?.trim();
+    if (headerToken !== undefined && headerToken.length > 0) {
+      return headerToken;
+    }
+  }
+  return readSubprotocolToken(request);
+};
+
+/**
  * Choose the subprotocol to answer with.
  *
  * The browser aborts the handshake unless the server echoes one of the protocols
@@ -152,8 +181,10 @@ const rejectUpgrade = (socket: Duplex, status: number): void => {
     401: "Unauthorized",
     403: "Forbidden",
     404: "Not Found",
+    409: "Conflict",
     429: "Too Many Requests",
     500: "Internal Server Error",
+    501: "Not Implemented",
   };
 
   socket.end(
@@ -282,16 +313,13 @@ export const attachWebSocket = (
     maxPayload: TERMINAL_FRAME_LIMIT,
     noServer: true,
   });
+  const workerServer = new WebSocketServer({
+    handleProtocols: selectSubprotocol,
+    maxPayload: WORKER_FRAME_LIMIT,
+    noServer: true,
+  });
   const terminalClients = new Set<WebSocket>();
   const maxSessions = terminal.maxSessions ?? DEFAULT_MAX_TERMINAL_SESSIONS;
-  const resolveCwd =
-    terminal.resolveCwd ??
-    (async (sessionId: string): Promise<string> => {
-      const workspace = await runtime.resolveSessionWorkspace(sessionId);
-
-      return workspace.primaryDir;
-    });
-  const spawn = terminal.spawn ?? spawnShellPty;
 
   const handleTerminalUpgrade = async (
     request: IncomingMessage,
@@ -323,12 +351,37 @@ export const attachWebSocket = (
     }
 
     let cwd: string;
+    let spawn: SpawnShellPty;
 
     try {
-      cwd = await resolveCwd(sessionId);
+      if (terminal.resolveCwd !== undefined && terminal.spawn !== undefined) {
+        cwd = await terminal.resolveCwd(sessionId);
+        ({ spawn } = terminal);
+      } else {
+        const workspace = await runtime.resolveSessionWorkspace(sessionId);
+        cwd =
+          terminal.resolveCwd === undefined
+            ? workspace.primaryDir
+            : await terminal.resolveCwd(sessionId);
+        if (terminal.spawn !== undefined) {
+          ({ spawn } = terminal);
+        } else {
+          const openPty = workspace.sandbox.openPty?.bind(workspace.sandbox);
+          if (openPty === undefined) {
+            rejectUpgrade(socket, 501);
+            return;
+          }
+          spawn = (spawnOptions) => openPty(spawnOptions);
+        }
+      }
     } catch (error) {
       if (error instanceof ApiError) {
-        rejectUpgrade(socket, error.status === 404 ? 404 : 500);
+        rejectUpgrade(
+          socket,
+          error.status === 400 || error.status === 404 || error.status === 409
+            ? error.status
+            : 500
+        );
       } else {
         logger.error("[ws] terminal workspace resolution failed", error);
         rejectUpgrade(socket, 500);
@@ -362,9 +415,49 @@ export const attachWebSocket = (
   };
 
   server.on("upgrade", (request, socket, head) => {
+    if (
+      options.allowRemoteAddress !== undefined &&
+      !options.allowRemoteAddress(request.socket.remoteAddress)
+    ) {
+      rejectUpgrade(socket, 403);
+      return;
+    }
+
     const url = new URL(request.url ?? "/", "http://aify.invalid");
 
     void (async () => {
+      if (url.pathname === WORKER_WEBSOCKET_PATH) {
+        const workerToken = readWorkerUpgradeToken(request);
+        if (workerToken === undefined) {
+          rejectUpgrade(socket, 401);
+          return;
+        }
+        const computer =
+          await runtime.computerService.authenticateWorkerToken(workerToken);
+        if (computer === null) {
+          rejectUpgrade(socket, 401);
+          return;
+        }
+        if (socket.destroyed) {
+          return;
+        }
+        workerServer.handleUpgrade(request, socket, head, (websocket) => {
+          const transport = createWebSocketTransport(
+            websocket as unknown as NodeWsLike
+          );
+          void runtime.computerHub
+            .acceptWorkerConnection(computer.id, transport)
+            .catch((error: unknown) => {
+              logger.error(
+                `[ws] worker connection failed for computer "${computer.id}"`,
+                error
+              );
+              transport.close(1011, "worker handshake error");
+            });
+        });
+        return;
+      }
+
       if (
         url.pathname !== WEBSOCKET_CHANNEL_PATH &&
         url.pathname !== TERMINAL_WEBSOCKET_PATH
@@ -419,6 +512,7 @@ export const attachWebSocket = (
     await Promise.all([
       closeWebSocketServer(channelServer),
       closeWebSocketServer(terminalServer),
+      closeWebSocketServer(workerServer),
     ]);
   };
 };

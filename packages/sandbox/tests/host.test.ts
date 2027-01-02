@@ -14,8 +14,12 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { defaultBashShell, defaultPowerShell } from "../src/host/resolve.js";
 import { shellProgramArgv } from "../src/host/shell-program.js";
-import { HOST_BACKEND, createHostSandboxAdapter } from "../src/index.js";
-import type { Sandbox } from "../src/index.js";
+import {
+  HOST_BACKEND,
+  createHostSandboxAdapter,
+  validateLocalDir,
+} from "../src/index.js";
+import type { Sandbox, SandboxPty } from "../src/index.js";
 import { describeSandboxContract } from "../src/testing/contract.js";
 
 const IS_WINDOWS = process.platform === "win32";
@@ -648,5 +652,118 @@ describe(shellProgramArgv, () => {
         ? "No PowerShell executable found."
         : "Get-Date"
     );
+  });
+});
+
+describe("host openPty and validateLocalDir", () => {
+  afterEach(async () => {
+    await Promise.all(
+      tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))
+    );
+  });
+
+  test("forwards cwd and base env to injected spawnPty and omits openPty when unset", async () => {
+    const { root, session } = await createTempRoots();
+    const withoutPty = await createHostSandboxAdapter().acquire({
+      id: "no-pty",
+      projectDirs: [root],
+      sessionDir: session,
+    });
+    expect(
+      withoutPty.sandbox.openPty?.bind(withoutPty.sandbox)
+    ).toBeUndefined();
+
+    const received: {
+      cwd: string;
+      cols: number;
+      rows: number;
+      env?: NodeJS.ProcessEnv;
+    }[] = [];
+    const fakePty: SandboxPty = {
+      pid: 99,
+      write: () => {},
+      resize: () => {},
+      pause: () => {},
+      resume: () => {},
+      kill: () => {},
+      onData: () => ({ dispose: () => {} }),
+      onExit: () => ({ dispose: () => {} }),
+    };
+
+    const withPty = await createHostSandboxAdapter({
+      spawnPty: (opts) => {
+        received.push({
+          cwd: opts.cwd,
+          cols: opts.cols,
+          rows: opts.rows,
+          env: opts.env,
+        });
+        return fakePty;
+      },
+    }).acquire({
+      id: "with-pty",
+      projectDirs: [root],
+      sessionDir: session,
+      env: { COMPUTER_ENV: "from-computer" },
+    });
+
+    const pty = await withPty.sandbox.openPty!({ cols: 100, rows: 30 });
+    expect(pty).toBe(fakePty);
+    expect(received).toStrictEqual([
+      {
+        cwd: root,
+        cols: 100,
+        rows: 30,
+        env: { COMPUTER_ENV: "from-computer" },
+      },
+    ]);
+  });
+
+  test("validates local directory paths and rejects existing files or cross-OS syntax", async () => {
+    const { root } = await createTempRoots();
+    const filePath = join(root, "plain.txt");
+    await writeFile(filePath, "hi");
+
+    const validExisting = await validateLocalDir(root);
+    const validMissing = await validateLocalDir(join(root, "not-created-yet"));
+    const invalidFile = await validateLocalDir(filePath);
+    const invalidRelative = await validateLocalDir("relative/dir");
+    const winOnPosix = await validateLocalDir("C:\\work\\app", {
+      platform: "darwin",
+    });
+    const winOnWin = await validateLocalDir("C:/work/app/", {
+      platform: "win32",
+    });
+
+    expect({
+      validExisting,
+      validMissing,
+      invalidFileValid: invalidFile.valid,
+      invalidRelativeValid: invalidRelative.valid,
+      winOnPosixValid: winOnPosix.valid,
+      winOnWin,
+    }).toStrictEqual({
+      validExisting: {
+        valid: true,
+        normalizedPath: root,
+        exists: true,
+        isDirectory: true,
+      },
+      validMissing: {
+        valid: true,
+        normalizedPath: join(root, "not-created-yet"),
+        exists: false,
+        isDirectory: false,
+      },
+      invalidFileValid: false,
+      invalidRelativeValid: false,
+      winOnPosixValid: false,
+      winOnWin: {
+        valid: true,
+        normalizedPath: "C:\\work\\app",
+        exists: false,
+        isDirectory: false,
+      },
+    });
   });
 });

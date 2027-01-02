@@ -10,8 +10,14 @@ import { closeDb, createDb, migrateDb } from "@workspace/db";
 import type { Database } from "@workspace/db";
 import {
   formatOrigin,
+  normalizeApiHost,
   resolveApiEndpoint,
 } from "@workspace/shared/api-endpoint";
+import {
+  DISABLE_MDNS_ENV,
+  EPHEMERAL_WHEN_LOOPBACK_ENV,
+} from "@workspace/shared/brain-access";
+import type { NetworkAccessConfig } from "@workspace/shared/brain-access";
 import {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
@@ -32,7 +38,17 @@ import type { EnvTable } from "@workspace/shared/web-origin";
 
 import { createApp } from "./app";
 import { resolveDataDir } from "./config";
-import { resolveWebAppOrigin } from "./login-link";
+import type {
+  BrainLanController,
+  BrainListenState,
+} from "./network/brain-access.service";
+import { startMdnsAdvertiser } from "./network/mdns";
+import type { MdnsAdvertiserHandle } from "./network/mdns";
+import {
+  findAvailableFixedPort,
+  mergeNetworkAccessConfig,
+} from "./network/network-access";
+import { discoverLocalNetworkInterfaces } from "./network/network-interfaces";
 import { createServerRuntime } from "./runtime";
 import type { ServerRuntime } from "./runtime";
 import { attachWebSocket } from "./ws";
@@ -65,6 +81,8 @@ export interface ServerOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Host application version for Plugin `minHostVersion` checks. */
   readonly hostVersion?: string;
+  /** Disable mDNS UDP multicast broadcasting (used by isolated tests). */
+  readonly enableMdns?: boolean;
 }
 
 /** Handle to a running server instance. */
@@ -92,6 +110,63 @@ const isWildcardHost = (host: string): boolean =>
 
 const isLoopbackHost = (host: string): boolean =>
   host === "127.0.0.1" || host === "::1" || host === "localhost";
+
+const isLoopbackSocketAddress = (
+  remoteAddress: string | undefined
+): boolean => {
+  if (remoteAddress === undefined) {
+    return false;
+  }
+  return (
+    remoteAddress === "127.0.0.1" ||
+    remoteAddress === "::1" ||
+    remoteAddress === "::ffff:127.0.0.1"
+  );
+};
+
+async function bindHttpServer(
+  fetchHandler: Parameters<typeof serve>[0]["fetch"],
+  hostname: string,
+  port: number
+): Promise<{ readonly server: ServerType; readonly port: number }> {
+  const server = await new Promise<ServerType>((resolve, reject) => {
+    const onError = (error: Error): void => reject(error);
+    const created = serve({ fetch: fetchHandler, hostname, port }, () => {
+      created.off("error", onError);
+      resolve(created);
+    });
+    created.once("error", onError);
+  });
+
+  server.on("error", (error) => {
+    console.error("[api] server error", error);
+  });
+
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("API server did not report a TCP address");
+  }
+  return { server, port: address.port };
+}
+
+async function closeHttpServer(
+  server: ServerType,
+  closeWs: () => Promise<void>
+): Promise<void> {
+  const http = server as unknown as Server;
+  await closeWs();
+  http.closeIdleConnections();
+  http.closeAllConnections();
+  await new Promise<void>((resolve, reject) => {
+    http.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}
 
 /** Resolve listen address from environment variables, failing early on invalid ports. */
 export function resolveListenAddress(): ListenAddress {
@@ -158,14 +233,25 @@ export async function startServer(
   options: ServerOptions = {}
 ): Promise<ServerHandle> {
   const env = options.env ?? process.env;
-  // Only consult the environment for the parts the caller did not supply, so an
-  // explicit host/port pair is not rejected by an unrelated malformed env var.
+  const rawEnvHost = env.AIFY_API_HOST?.trim();
+  const explicitEnvHost =
+    rawEnvHost !== undefined && rawEnvHost !== "" ? rawEnvHost : undefined;
   const resolved =
     options.host === undefined || options.port === undefined
       ? resolveApiEndpoint({ env })
       : undefined;
-  const host = options.host ?? resolved?.host ?? DEFAULT_API_HOST;
-  const port = options.port ?? resolved?.port ?? DEFAULT_API_PORT;
+  const explicitHost =
+    options.host !== undefined
+      ? normalizeApiHost(options.host)
+      : explicitEnvHost !== undefined
+        ? normalizeApiHost(explicitEnvHost)
+        : undefined;
+  const explicitPort =
+    options.port !== undefined
+      ? options.port
+      : resolved?.portExplicit
+        ? resolved.port
+        : undefined;
 
   const dataDir = options.dataDir ?? resolveDataDir(env);
   const ownsDb = options.db === undefined;
@@ -201,42 +287,241 @@ export async function startServer(
     await runtime.start();
     startedRuntime = true;
 
+    let networkConfig = await runtime.brainAccess.getConfig();
+    const explicitWildcardHost =
+      explicitHost !== undefined && isWildcardHost(explicitHost);
+
+    const host =
+      explicitHost ??
+      (networkConfig.lanAccessEnabled ? "0.0.0.0" : DEFAULT_API_HOST);
+
+    let port: number;
+    if (explicitPort !== undefined) {
+      port = explicitPort;
+    } else if (networkConfig.lanAccessEnabled) {
+      const preferredPort = networkConfig.fixedPort ?? DEFAULT_API_PORT;
+      const allocatedPort = await findAvailableFixedPort({
+        preferredPort,
+        host,
+      });
+      if (networkConfig.fixedPort !== allocatedPort) {
+        networkConfig =
+          await runtime.brainAccess.lockStartupFixedPort(allocatedPort);
+      }
+      port = allocatedPort;
+    } else if (env[EPHEMERAL_WHEN_LOOPBACK_ENV]?.trim() === "1") {
+      port = 0;
+    } else {
+      port = DEFAULT_API_PORT;
+    }
+
     const app = createApp({
       runtime,
       ...(options.webRoot === undefined ? {} : { webRoot: options.webRoot }),
       env,
     });
 
-    const server = await new Promise<ServerType>((resolve, reject) => {
-      const onError = (error: Error): void => reject(error);
-      const created = serve({ fetch: app.fetch, hostname: host, port }, () => {
-        // The listener has done its job; keep a runtime listener below so a
-        // later error is logged instead of being swallowed by a settled promise.
-        created.off("error", onError);
-        resolve(created);
-      });
+    let enforcePrimaryLoopbackOnly = false;
+    const primaryFetch: typeof app.fetch = (request, envObj, executionCtx) => {
+      if (enforcePrimaryLoopbackOnly) {
+        const incoming = (
+          envObj as
+            | { incoming?: { socket?: { remoteAddress?: string } } }
+            | undefined
+        )?.incoming;
+        if (!isLoopbackSocketAddress(incoming?.socket?.remoteAddress)) {
+          return new Response("Forbidden", { status: 403 });
+        }
+      }
+      return app.fetch(request, envObj, executionCtx);
+    };
 
-      created.once("error", onError);
-    });
-
-    server.on("error", (error) => {
-      console.error("[api] server error", error);
-    });
+    const primaryBound = await bindHttpServer(primaryFetch, host, port);
+    const { server } = primaryBound;
+    const primaryPort = primaryBound.port;
 
     const closeWebSocket = attachWebSocket(server as unknown as Server, {
       runtime,
+      allowRemoteAddress: (remoteAddress) =>
+        !enforcePrimaryLoopbackOnly || isLoopbackSocketAddress(remoteAddress),
     });
 
-    const address = server.address();
+    const mdnsAllowed =
+      options.enableMdns !== false && env[DISABLE_MDNS_ENV]?.trim() !== "1";
 
-    if (address === null || typeof address === "string") {
-      await closeWebSocket();
-      throw new Error("API server did not report a TCP address");
-    }
+    let lanListener:
+      | {
+          readonly server: ServerType;
+          readonly closeWs: () => Promise<void>;
+          readonly port: number;
+        }
+      | undefined;
+    let mdnsHandle: MdnsAdvertiserHandle | undefined;
+
+    const syncMdns = async (
+      lanActive: boolean,
+      lanPort: number | null,
+      mdnsEnabled: boolean
+    ): Promise<boolean> => {
+      if (!mdnsAllowed || !lanActive || !mdnsEnabled || lanPort === null) {
+        if (mdnsHandle !== undefined) {
+          const prev = mdnsHandle;
+          mdnsHandle = undefined;
+          await prev.stop();
+        }
+        return false;
+      }
+
+      const identity = await runtime!.brainAccess.getIdentity();
+      const lanAddresses = discoverLocalNetworkInterfaces()
+        .filter((iface) => iface.kind === "lan")
+        .map((iface) => iface.address);
+      const descriptor = {
+        brainId: identity.brainId,
+        name: runtime!.brainAccess.getBrainDisplayName(),
+        port: lanPort,
+        addresses: lanAddresses,
+      };
+      if (mdnsHandle !== undefined && mdnsHandle.active) {
+        mdnsHandle.update(descriptor);
+        return true;
+      }
+      mdnsHandle = await startMdnsAdvertiser(descriptor);
+      return mdnsHandle.active;
+    };
+
+    const initialLanActive = isWildcardHost(host);
+    const initialLanPort = initialLanActive ? primaryPort : null;
+    const initialMdnsActive = await syncMdns(
+      initialLanActive,
+      initialLanPort,
+      networkConfig.mdnsEnabled
+    );
+
+    const buildListenState = (
+      lanActive: boolean,
+      lanPort: number | null,
+      mdnsActive: boolean
+    ): BrainListenState => ({
+      host: lanActive
+        ? "0.0.0.0"
+        : isWildcardHost(host)
+          ? DEFAULT_API_HOST
+          : host,
+      port: primaryPort,
+      lanActive,
+      lanPort,
+      mdnsActive,
+      explicitWildcardHost,
+    });
+
+    runtime.brainAccess.setListenState(
+      buildListenState(initialLanActive, initialLanPort, initialMdnsActive)
+    );
+
+    const lanController: BrainLanController = {
+      async applyConfig(nextConfig: NetworkAccessConfig) {
+        if (nextConfig.lanAccessEnabled) {
+          if (isWildcardHost(host)) {
+            enforcePrimaryLoopbackOnly = false;
+            const lockedPort = nextConfig.fixedPort ?? primaryPort;
+            const updatedConfig =
+              nextConfig.fixedPort === lockedPort
+                ? nextConfig
+                : mergeNetworkAccessConfig(nextConfig, {
+                    fixedPort: lockedPort,
+                  });
+            const mdnsActive = await syncMdns(
+              true,
+              primaryPort,
+              updatedConfig.mdnsEnabled
+            );
+            return {
+              config: updatedConfig,
+              listenState: buildListenState(true, primaryPort, mdnsActive),
+            };
+          }
+
+          if (lanListener === undefined) {
+            const preferredPort = nextConfig.fixedPort ?? DEFAULT_API_PORT;
+            const targetPort = await findAvailableFixedPort({
+              preferredPort,
+              host: "0.0.0.0",
+            });
+            const boundLan = await bindHttpServer(
+              app.fetch,
+              "0.0.0.0",
+              targetPort
+            );
+            let closeLanWs: () => Promise<void>;
+            try {
+              closeLanWs = attachWebSocket(
+                boundLan.server as unknown as Server,
+                { runtime: runtime! }
+              );
+            } catch (error) {
+              await closeHttpServer(boundLan.server, () => Promise.resolve());
+              throw error;
+            }
+            lanListener = {
+              server: boundLan.server,
+              closeWs: closeLanWs,
+              port: boundLan.port,
+            };
+          }
+
+          const updatedConfig =
+            nextConfig.fixedPort === lanListener.port
+              ? nextConfig
+              : mergeNetworkAccessConfig(nextConfig, {
+                  fixedPort: lanListener.port,
+                });
+          const mdnsActive = await syncMdns(
+            true,
+            lanListener.port,
+            updatedConfig.mdnsEnabled
+          );
+          return {
+            config: updatedConfig,
+            listenState: buildListenState(true, lanListener.port, mdnsActive),
+          };
+        }
+
+        // Turning LAN access off: stop mDNS and close secondary LAN listener (or
+        // immediately enforce loopback-only on the primary wildcard socket).
+        await syncMdns(false, null, false);
+        if (lanListener !== undefined) {
+          const closingLan = lanListener;
+          lanListener = undefined;
+          await closeHttpServer(closingLan.server, closingLan.closeWs);
+        }
+        if (isWildcardHost(host) && !explicitWildcardHost) {
+          enforcePrimaryLoopbackOnly = true;
+        }
+        return {
+          config: nextConfig,
+          listenState: buildListenState(
+            explicitWildcardHost,
+            explicitWildcardHost ? primaryPort : null,
+            false
+          ),
+        };
+      },
+
+      async stop() {
+        await syncMdns(false, null, false);
+        if (lanListener !== undefined) {
+          const closingLan = lanListener;
+          lanListener = undefined;
+          await closeHttpServer(closingLan.server, closingLan.closeWs);
+        }
+      },
+    };
+    runtime.brainAccess.setLanController(lanController);
 
     // Bind the MCP OAuth loopback URL only after the actual TCP port is known.
     runtime.mcpHost.setRedirectUrl(
-      `http://127.0.0.1:${address.port}/api/mcp/oauth/callback`
+      `http://127.0.0.1:${primaryPort}/api/mcp/oauth/callback`
     );
 
     // Two shapes, decided by who started this process. A parent process is the
@@ -256,35 +541,23 @@ export async function startServer(
     let closing: Promise<void> | undefined;
 
     const close = async (): Promise<void> => {
-      const http = server as unknown as Server;
-
       await activeRuntime.stop();
       // Close WebSockets cleanly before force-closing remaining HTTP keep-alive sockets.
-      await closeWebSocket();
-      http.closeIdleConnections();
-      http.closeAllConnections();
-      await new Promise<void>((resolve, reject) => {
-        http.close((error) => {
-          if (error) {
-            reject(error);
-            return;
-          }
-
-          resolve();
-        });
-      });
+      await closeHttpServer(server, closeWebSocket);
       if (ownsDb) {
         closeDb(db);
       }
     };
 
     const publicOrigin = resolvePublicOrigin(env);
-    const printableOrigin =
-      publicOrigin ??
-      formatOrigin(
-        isWildcardHost(host) ? DEFAULT_API_HOST : host,
-        address.port
-      );
+    const connectHost =
+      host === "::" || host === "[::]"
+        ? "::1"
+        : host === "0.0.0.0"
+          ? DEFAULT_API_HOST
+          : host;
+    const connectableOrigin = formatOrigin(connectHost, primaryPort);
+    const printableOrigin = publicOrigin ?? connectableOrigin;
 
     if (publicOrigin === undefined && !isLoopbackHost(host)) {
       logger.warn(
@@ -305,10 +578,13 @@ export async function startServer(
           ? undefined
           : buildSignInUrl({
               ticket: signInTicket,
-              webOrigin: await resolveWebAppOrigin(printableOrigin, env),
+              webOrigin:
+                await activeRuntime.brainAccess.resolveSignInWebOrigin(
+                  printableOrigin
+                ),
             }),
-      origin: formatOrigin(host, address.port),
-      port: address.port,
+      origin: connectableOrigin,
+      port: primaryPort,
     };
   } catch (error) {
     if (startedRuntime && runtime !== undefined) {

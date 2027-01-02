@@ -89,6 +89,7 @@ type BudgetMode = "inherit" | "unlimited" | "custom";
 type Draft = TriggerDraft & {
   readonly approvalPolicy: ApprovalPolicy | null;
   readonly botId: string;
+  readonly computerId: string;
   readonly effort: string;
   readonly enabled: boolean;
   readonly modelKey: string;
@@ -108,6 +109,7 @@ const DEFAULT_DRAFT: Draft = {
   ...DEFAULT_TRIGGER_DRAFT,
   approvalPolicy: null,
   botId: DEFAULT_BOT_ID,
+  computerId: INHERIT,
   effort: INHERIT,
   enabled: true,
   modelKey: INHERIT,
@@ -126,6 +128,7 @@ const toDraft = (automation: Automation | null): Draft =>
         ...triggerDraftFromAutomation(automation),
         approvalPolicy: automation.approvalPolicy,
         botId: automation.botId,
+        computerId: automation.computerId ?? INHERIT,
         effort: automation.modelEffort ?? INHERIT,
         enabled: automation.enabled,
         modelKey:
@@ -372,6 +375,10 @@ export function AutomationOverview({
     queryKey: ["list_projects"],
     queryFn: async () => await client.project.list(),
   });
+  const computersQuery = useQuery({
+    queryKey: ["list_computers"],
+    queryFn: async () => await client.computer.list(),
+  });
   const settingsQuery = useQuery({
     queryKey: ["get_settings"],
     queryFn: async () => await client.setting.get(),
@@ -379,6 +386,7 @@ export function AutomationOverview({
 
   const bots = botsQuery.data?.bots ?? [];
   const projects = projectsQuery.data?.projects ?? [];
+  const computers = computersQuery.data?.computers ?? [];
   const models = flattenModels(settingsQuery.data?.providers ?? []);
   const { isReady: skillsReady, skills } = useComposerSkills({
     botId: draft.botId,
@@ -528,6 +536,10 @@ export function AutomationOverview({
         name: next.name.trim() === "" ? null : next.name.trim(),
         outputMode: next.outputMode,
         projectId: next.projectId === NO_PROJECT ? null : next.projectId,
+        computerId:
+          next.projectId !== NO_PROJECT || next.computerId === INHERIT
+            ? null
+            : next.computerId,
         prompt: next.prompt.trim(),
         recurrence: triggerDraftRecurrence(next, effectiveTimeZone),
         startsAt: window.startsAt,
@@ -774,9 +786,12 @@ export function AutomationOverview({
             triggerId="automation-bot"
           />
           <ProjectSelect
-            noneLabel={t("automations.form.inheritBot")}
+            noneLabel={t("projects.none")}
             onProjectChange={(next) => {
-              updateDraft({ projectId: next ?? NO_PROJECT });
+              updateDraft({
+                projectId: next ?? NO_PROJECT,
+                ...(next !== undefined ? { computerId: INHERIT } : {}),
+              });
             }}
             projectId={
               draft.projectId === NO_PROJECT ? undefined : draft.projectId
@@ -784,6 +799,40 @@ export function AutomationOverview({
             projects={projects}
             triggerId="automation-project"
           />
+          {draft.projectId === NO_PROJECT && computers.length > 1 ? (
+            <Select
+              items={[
+                { value: INHERIT, label: t("automations.form.inheritBot") },
+                ...computers.map((computer) => ({
+                  value: computer.id,
+                  label: computer.name,
+                })),
+              ]}
+              value={draft.computerId}
+              onValueChange={(value) => {
+                if (value) {
+                  updateDraft({ computerId: value });
+                }
+              }}
+            >
+              <SelectTrigger
+                className="h-8 w-auto min-w-36 text-xs"
+                id="automation-computer"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={INHERIT}>
+                  {t("automations.form.inheritBot")}
+                </SelectItem>
+                {computers.map((computer) => (
+                  <SelectItem key={computer.id} value={computer.id}>
+                    {computer.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
         </div>
       </section>
 

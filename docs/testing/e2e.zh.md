@@ -118,6 +118,9 @@ Playwright 会把 `--` 后面的参数从过滤条件里去掉，所以 `vp run 
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+两种写法在已构建 Worker 包时都能用。`vp run e2e` 会在 Playwright 启动前构建它。长写法不会
+执行这次构建，所以在干净检出上先运行 `vp run @workspace/worker#build`。
+
 UI 改动必须先跑通对应界面的用例，再进入 Audit 门禁。下面的「按界面找用例」表是起点，门禁规则见
 [docs/agents/verification.md](../agents/verification.md)。
 
@@ -172,6 +175,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 会话面板的折叠与布局                                        | `session-panel-collapse.e2e.ts`                                                      |
 | 会话面板里的 Trace View                                     | `trace-view.e2e.ts`                                                                  |
 | 侧边会话（打开、刷新、重定向、转正）                        | `side-session.e2e.ts`                                                                |
+| 委派 Bot 运行（Activity 视图点名 Bot）                      | `delegation-run.e2e.ts`                                                              |
 | 子代理视图与审批                                            | `subagent-view.e2e.ts`、`subagent-approval.e2e.ts`                                   |
 | 产出文件与交互式产物                                        | `artifacts-and-deliverables.e2e.ts`                                                  |
 | 第二轮产物：图钉批注、上下文、AI 授权、离线导出、文件查看器 | `artifacts-wave2.e2e.ts`                                                             |
@@ -182,6 +186,10 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 发件箱通知与隐藏页面的已读标记                              | `outbox.e2e.ts`、`outbox-hidden.e2e.ts`                                              |
 | 透明效果和本地背景图片                                      | `transparency.e2e.ts`                                                                |
 | Bot 删除（设置页、侧栏、隐藏会话）                          | `bot-delete.e2e.ts`                                                                  |
+| Bot 与设置页地址                                            | `bots-settings.e2e.ts`、`settings-focus.e2e.ts`、`settings-keepalive.e2e.ts`         |
+| 远端电脑 Worker 与电脑管理页                                | `remote-computer-worker.e2e.ts`                                                      |
+| 网络接入与配对电脑端点切换                                  | `network-access-pairing.e2e.ts`                                                      |
+| 自动化概览与列表                                            | `automation.e2e.ts`                                                                  |
 | 插件详情与插件页面                                          | `plugin-capabilities.e2e.ts`、`plugin-canvas.e2e.ts`、`plugin-canvas-session.e2e.ts` |
 | 主流程（项目、会话、消息、改动）                            | `journey.e2e.ts`                                                                     |
 | 输入框模型选择器                                            | `model-select.e2e.ts`                                                                |

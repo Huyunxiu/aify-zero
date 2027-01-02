@@ -1,6 +1,6 @@
 import z from "zod";
 
-import { ApiError } from "../../errors";
+import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import type { AutomationStore } from "../../storage/automation-store";
@@ -106,8 +106,16 @@ export function createAutomationRouter(runtime: ServerRuntime) {
 
   const create = publicProcedure
     .route({ method: "POST", path: "/automations" })
+    .errors({ COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND })
     .input(automationCreateSchema)
     .handler(async ({ input }) => {
+      if (
+        (input.projectId === null || input.projectId === undefined) &&
+        typeof input.computerId === "string"
+      ) {
+        await runtime.computerService.requireComputer(input.computerId);
+      }
+
       try {
         return {
           automation: await automationStore.create({
@@ -118,6 +126,9 @@ export function createAutomationRouter(runtime: ServerRuntime) {
             ...(input.projectId === undefined
               ? {}
               : { projectId: input.projectId }),
+            ...(input.computerId === undefined
+              ? {}
+              : { computerId: input.computerId }),
             ...(input.model === undefined ? {} : { model: input.model }),
             ...(input.modelEffort === undefined
               ? {}
@@ -144,9 +155,16 @@ export function createAutomationRouter(runtime: ServerRuntime) {
 
   const update = publicProcedure
     .route({ method: "PATCH", path: "/automations/{automationId}" })
+    .errors({ COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND })
     .input(automationUpdateSchema.extend({ automationId: z.string() }))
     .handler(async ({ input }) => {
       const { automationId, ...patch } = input;
+      const existing = await requireAutomation(automationStore, automationId);
+      const effectiveProjectId =
+        patch.projectId === undefined ? existing.projectId : patch.projectId;
+      if (effectiveProjectId === null && typeof patch.computerId === "string") {
+        await runtime.computerService.requireComputer(patch.computerId);
+      }
 
       try {
         return {

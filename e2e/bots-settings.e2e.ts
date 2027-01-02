@@ -105,6 +105,28 @@ test("Bot settings are addresses and cover the session", async ({ page }) => {
     ).toHaveCount(1);
     await expect(page.getByText(ANSWER).first()).toBeVisible();
 
+    // Reloading a deep section keeps the app as the close target. Closing
+    // steps over every section to the session, not to the previous section.
+    await openSidebarSection(page, "Bots");
+    const reopenedRow = page
+      .getByRole("button", { name: "Bot actions" })
+      .first()
+      .locator("xpath=ancestor::li[1]");
+    await reopenedRow
+      .locator("span[aria-label]")
+      .first()
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Configure" }).click();
+    await expect(page).toHaveURL(/\/bots\/[^/]+\/settings\/general$/u);
+    await page.getByRole("button", { name: "Tools & Runtime" }).click();
+    await expect(page).toHaveURL(/\/bots\/[^/]+\/settings\/runtime$/u);
+    await page.reload();
+    await expect(
+      page.getByText("Default Computer", { exact: true })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Back to app" }).click();
+    await expect(page).toHaveURL(sessionUrl);
+
     // The bare Bot address names no section, so it hands the reader to the first
     // one, and `replace` keeps that hand-over out of the history: walking back
     // lands on the page that was open before, not on the address it replaced.

@@ -29,7 +29,9 @@ import {
   findToolApprovalRequests,
   generateStepId,
   generateTurnId,
+  LOCAL_COMPUTER_ID,
   readApprovalRequestDescriptor,
+  resolveTargetComputerId,
 } from "@workspace/agent-client";
 import type {
   ActionPayload,
@@ -115,6 +117,7 @@ export interface SessionHostStore {
   getSessionById(sessionId: string): Promise<{
     botId: string;
     projectId: string | null;
+    computerId?: string;
     approvalPolicy: ApprovalPolicy;
     activeStreamId: string | null;
     allowRules: AllowRule[];
@@ -166,10 +169,11 @@ export interface SessionHostDependencies {
   findConfiguredModel: (ref: ModelRef) => Promise<ConfiguredModel | undefined>;
   resolveBotForRun: (
     botId?: string
-  ) => Promise<
-    Pick<NormalizedBot, "id" | "defaultProjectId" | "defaultApprovalPolicy">
-  >;
-  findProjectById: (id: string) => Promise<{ id: string } | null>;
+  ) => Promise<Pick<NormalizedBot, "id" | "defaultApprovalPolicy" | "sandbox">>;
+  findProjectById: (
+    id: string
+  ) => Promise<{ id: string; computerId?: string } | null>;
+  resolveComputerForRun?: (computerId?: string) => Promise<{ id: string }>;
   addProjectAllowRule?: (
     projectId: string,
     rule: AllowRule
@@ -187,8 +191,10 @@ export interface CreateAndSendSessionInput {
   model: ModelRef;
   modelEffort?: string;
   botId?: string;
-  /** `null` explicitly detaches any project; `undefined` inherits the Bot default. */
+  /** Attached Project id; omitted or `null` starts a project-less session. */
   projectId?: string | null;
+  /** Explicit target Computer id for a project-less session; ignored when a Project is attached. */
+  computerId?: string;
   inboxId?: string;
   /** Applied only when creating a new row; existing rows keep their own policy. */
   approvalPolicy?: ApprovalPolicy;
@@ -522,6 +528,7 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     findConfiguredModel: lookupModel,
     resolveBotForRun: lookupBot,
     findProjectById: lookupProject,
+    resolveComputerForRun: lookupComputer,
     addProjectAllowRule,
     addBotAllowRule,
     logger = defaultLogger,
@@ -593,10 +600,17 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
         answer.allowRuleScope === "bot" &&
         suggestion.persistentScope === "bot"
       ) {
-        // The server computed this scope for the card. The owner row may still
-        // name a Project whose directory no longer resolves; the card's scope
-        // is the authority, so the rule is not dropped.
-        await addBotAllowRule?.(ownerSession.botId, suggestion.rule);
+        // The server computed this scope for the card. Bind command/path rules
+        // to the session's locked Computer so approvals never cross Computers.
+        const sessionComputerId = ownerSession.computerId ?? LOCAL_COMPUTER_ID;
+        const ruleForBot =
+          suggestion.rule.kind === "command" || suggestion.rule.kind === "path"
+            ? {
+                ...suggestion.rule,
+                computerId: suggestion.rule.computerId ?? sessionComputerId,
+              }
+            : suggestion.rule;
+        await addBotAllowRule?.(ownerSession.botId, ruleForBot);
       }
     }
   };
@@ -764,9 +778,8 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
 
       const effectiveProjectId = hasActiveRow
         ? (existingRow.projectId ?? undefined)
-        : projectId === null
-          ? undefined
-          : (projectId ?? bot.defaultProjectId ?? undefined);
+        : (projectId ?? undefined);
+      let projectComputerId: string | undefined;
       if (!hasActiveRow && effectiveProjectId !== undefined) {
         const project = await lookupProject(effectiveProjectId);
         if (!project) {
@@ -774,6 +787,17 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
             data: { projectId: effectiveProjectId },
           });
         }
+        projectComputerId = project.computerId ?? LOCAL_COMPUTER_ID;
+      }
+      const effectiveComputerId = hasActiveRow
+        ? (existingRow.computerId ?? LOCAL_COMPUTER_ID)
+        : resolveTargetComputerId({
+            projectComputerId,
+            requestedComputerId: input.computerId,
+            botDefaultComputerId: bot.sandbox.defaultComputerId,
+          });
+      if (lookupComputer !== undefined) {
+        await lookupComputer(effectiveComputerId);
       }
       const effectiveApprovalPolicy = hasActiveRow
         ? existingRow.approvalPolicy
@@ -787,6 +811,7 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
           ...(effectiveProjectId === undefined
             ? {}
             : { projectId: effectiveProjectId }),
+          computerId: effectiveComputerId,
           approvalPolicy: effectiveApprovalPolicy,
         });
       } catch (error) {

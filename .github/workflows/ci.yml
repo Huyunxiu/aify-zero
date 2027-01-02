@@ -45,52 +45,10 @@ jobs:
       - name: Install dependencies
         run: vp install --frozen-lockfile
 
-      # 迁移与 schema 的漂移是这里最容易漏的一环：本地改完 schema 忘记生成迁移，
-      # 应用启动时才会炸。
-      - name: Migrations match the schema
-        run: vp run db#db:check
-
-      # The check reads `scripts/doc-pairs.manifest.json`. A changed document that is
-      # still in the manifest must be translated and removed from the manifest.
-      - name: Documents have their copies
-        run: vp run check:docs --base "${{ steps.base.outputs.sha }}"
-
-      # 新写的注释必须是英文。提交钩子跑的是同一条规则，但钩子可以被绕过，也可以
-      # 根本没装；这一条让它在合并之前一定跑过。
-      - name: Comments are English
-        run: vp run check:comments --base "${{ steps.base.outputs.sha }}"
-
-      # 文档里点名的路径必须存在：文档是地图，路径搬走会让它指向一间没有的房间。
-      - name: Documents name paths that exist
-        run: vp run check:docs:paths --base "${{ steps.base.outputs.sha }}"
-
-      # The live verification guide can go stale as the UI moves. Keep its
-      # claim check in CI instead of relying on a local `vp run ready` pass.
-      - name: Verification guide claims are current
-        run: vp run check:verify-guide --base "${{ steps.base.outputs.sha }}"
-
-      # 新加的对话框要带 Storybook 故事：套件看不见渲染出来的样子。
-      - name: Every new dialog has a story
-        run: vp run check:stories --base "${{ steps.base.outputs.sha }}"
-
-      # A new ThemeProvider setting is a new concept. It needs its word in the package
-      # glossary before the code uses that word.
-      - name: New provider settings have a glossary term
-        run: vp run check:glossary --base "${{ steps.base.outputs.sha }}"
-
-      - name: Format and lint
-        run: vp check
-
-      # `vp check` runs the Oxlint type-aware rules, not the TypeScript compiler. This
-      # step compiles the packages that ship a `typecheck` script.
-      - name: Types
-        run: vp run -r typecheck
-
-      - name: Unit tests
-        run: vp test
-
-      - name: Build
-        run: vp run -r build
+      # The Ready gate owns the command list for local runs and CI.
+      # Pass the PR base so the changed-file checks compare the right range.
+      - name: Ready gate
+        run: vp run ready --base "${{ steps.base.outputs.sha }}"
 
       # The staged server must read the desktop version baked in at build time
       # and enforce it for Plugin minHostVersion.

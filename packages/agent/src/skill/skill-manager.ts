@@ -6,6 +6,8 @@ import type {
   BotGlobalSkillsMode,
   SkillDiagnostic,
 } from "@workspace/agent-client";
+import { pathApiFor } from "@workspace/sandbox";
+import type { Sandbox } from "@workspace/sandbox";
 import { glob } from "glob";
 
 import {
@@ -49,9 +51,57 @@ export type SkillScanOptions = {
   disabledGlobalNames?: readonly string[];
   /** Home directory containing global skill roots. Defaults to `os.homedir()`. */
   homeDir?: string;
+  /** Session Sandbox used to scan Project skills without touching Brain host disk. */
+  sandbox?: Sandbox;
   /** How many SKILL.md files this scan may read. Defaults to 2000. */
   maxSkillFiles?: number;
 };
+
+async function scanProjectSkillRootViaSandbox(
+  sandbox: Sandbox,
+  root: string
+): Promise<{ readonly scanRoot: string; readonly matches: string[] }> {
+  const api = pathApiFor(root);
+  const scanRoot =
+    sandbox.realpath === undefined
+      ? api.normalize(root)
+      : await sandbox.realpath(root).catch(() => api.normalize(root));
+  const skillsRoot = api.join(scanRoot, "skills");
+  const matches: string[] = [];
+
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    let entries;
+    try {
+      entries = await sandbox.readdir(dir);
+    } catch {
+      return;
+    }
+
+    const sorted = entries.toSorted((a, b) => a.name.localeCompare(b.name));
+    for (const entry of sorted) {
+      if (entry.name === "node_modules" || entry.name === ".git") {
+        continue;
+      }
+      const fullPath = api.join(dir, entry.name);
+      if (entry.isDirectory) {
+        if (!entry.isSymbolicLink && depth < MAX_SKILL_DEPTH) {
+          await walk(fullPath, depth + 1);
+        }
+        continue;
+      }
+      if (entry.isFile && entry.name === "SKILL.md") {
+        const canonical =
+          sandbox.realpath === undefined
+            ? fullPath
+            : await sandbox.realpath(fullPath).catch(() => fullPath);
+        matches.push(canonical);
+      }
+    }
+  };
+
+  await walk(skillsRoot, 2);
+  return { scanRoot, matches };
+}
 
 /** The real path of a resource root, or the root itself when it does not exist. */
 function resolveRoot(root: string): string {
@@ -503,10 +553,17 @@ export class SkillManager {
     }
 
     if (options.scanProject !== false && options.projectDir) {
+      const projectApi = pathApiFor(options.projectDir);
       levels.push({
         category: "project",
         pattern: SKILL_PATTERN,
-        roots: getProjectResourceRoots(options.projectDir, this.dirs),
+        roots:
+          options.sandbox === undefined
+            ? getProjectResourceRoots(options.projectDir, this.dirs)
+            : this.dirs.map((dir) => ({
+                dir,
+                root: projectApi.join(options.projectDir!, dir),
+              })),
       });
     }
 
@@ -518,6 +575,8 @@ export class SkillManager {
     let truncated = false;
 
     for (const level of levels) {
+      const useSandbox =
+        level.category === "project" && options.sandbox !== undefined;
       for (const { dir, root } of level.roots) {
         // A root may be a link: this repository links `.claude` to `.agents`.
         // The scan follows it here, once, and never below the root, so a link
@@ -526,30 +585,45 @@ export class SkillManager {
         // `.gitignore` is not a filter. This repository ignores
         // `/.agents/skills/*` on purpose, and a scan that honoured that rule
         // would hide the skills it must load.
-        const scanRoot = resolveRoot(root);
+        const api = useSandbox ? pathApiFor(root) : path;
+        let scanRoot: string;
         let matches: string[] = [];
-        try {
-          matches = await glob(level.pattern, {
-            cwd: scanRoot,
-            absolute: true,
-            nodir: true,
-            follow: false,
-            dot: true,
-            ignore: NEVER_SCANNED,
-            realpath: true,
-          });
-        } catch (error) {
-          console.warn("[skill.scan] Failed to glob skill files:", root, error);
-          continue;
+        if (useSandbox) {
+          const scanned = await scanProjectSkillRootViaSandbox(
+            options.sandbox!,
+            root
+          );
+          ({ scanRoot } = scanned);
+          ({ matches } = scanned);
+        } else {
+          scanRoot = resolveRoot(root);
+          try {
+            matches = await glob(level.pattern, {
+              cwd: scanRoot,
+              absolute: true,
+              nodir: true,
+              follow: false,
+              dot: true,
+              ignore: NEVER_SCANNED,
+              realpath: true,
+            });
+          } catch (error) {
+            console.warn(
+              "[skill.scan] Failed to glob skill files:",
+              root,
+              error
+            );
+            continue;
+          }
         }
 
         for (const location of matches) {
           // glob reports the real path, and the root above may be a link, so
           // the depth is measured from the root it actually read.
-          const inside = path.relative(scanRoot, location);
+          const inside = api.relative(scanRoot, location);
           if (
             inside.startsWith("..") ||
-            inside.split(path.sep).length > MAX_SKILL_DEPTH
+            inside.split(api.sep).length > MAX_SKILL_DEPTH
           ) {
             continue;
           }
@@ -567,7 +641,9 @@ export class SkillManager {
 
           let source: string;
           try {
-            source = await readFile(location, "utf-8");
+            source = useSandbox
+              ? await options.sandbox!.readFile(location)
+              : await readFile(location, "utf-8");
           } catch (error) {
             console.warn(
               "[skill.scan] Failed to read skill file:",
@@ -577,7 +653,7 @@ export class SkillManager {
             continue;
           }
 
-          const directory = path.basename(path.dirname(location));
+          const directory = api.basename(api.dirname(location));
           const document = parseSkillDocument(source, directory);
           if (!document) {
             console.warn("[skill.scan] Failed to parse skill file:", location);

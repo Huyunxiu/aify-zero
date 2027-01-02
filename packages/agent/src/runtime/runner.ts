@@ -540,6 +540,9 @@ export class AgentRunner {
       metadata: input.metadata ?? {},
       ...(input.botId === undefined ? {} : { botId: input.botId }),
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+      ...(input.computerId === undefined
+        ? {}
+        : { computerId: input.computerId }),
       ...(input.approvalPolicy === undefined
         ? {}
         : { approvalPolicy: input.approvalPolicy }),
@@ -1366,9 +1369,12 @@ export class AgentRunner {
       // branch read follows it there.
       activeHeadId: point.id,
       forkedFromSessionId: source.id,
-      // Keep the forked session under the source session's Bot and project so filtered lists stay consistent.
+      // Keep the forked session under the source session's Bot, project, and Computer so filtered lists and execution stay consistent.
       botId: source.botId,
       projectId: source.projectId,
+      ...(source.computerId === undefined
+        ? {}
+        : { computerId: source.computerId }),
       // A fork continues the same posture: what the source session lets pass must not ask again in the branch.
       approvalPolicy: source.approvalPolicy,
       ...(source.allowRules && source.allowRules.length > 0
@@ -1453,10 +1459,11 @@ export class AgentRunner {
             activeHeadId: point.id,
             forkedFromSessionId: host.id,
           }),
-      // A Side Session works with the host's Bot, project, and posture, so the
+      // A Side Session works with the host's Bot, project, Computer, and posture, so the
       // host's limits and directories apply without a second picker.
       botId: host.botId,
       projectId: host.projectId,
+      ...(host.computerId === undefined ? {} : { computerId: host.computerId }),
       approvalPolicy: host.approvalPolicy,
       ...(host.allowRules && host.allowRules.length > 0
         ? { allowRules: host.allowRules }

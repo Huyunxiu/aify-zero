@@ -34,6 +34,7 @@ import {
 } from "@workspace/shared/plugin";
 
 import { createAuthService } from "./auth";
+import { createComputerHub } from "./computer/hub";
 import { createDataPaths } from "./config";
 import { ApiError } from "./errors";
 import { createJobNoticeAdapter } from "./job-notices";
@@ -41,6 +42,8 @@ import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
+import { createBrainAccessService } from "./network/brain-access.service";
+import type { BrainAccessServiceDeps } from "./network/brain-access.service";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createBuiltInPluginStateRepository } from "./plugin/builtin-plugin-state.repository";
 import {
@@ -94,6 +97,10 @@ import {
   resolveBotForRun,
   resolveDelegatableBots,
 } from "./routers/bot/bot.service";
+import type { LocalComputerProbeFn } from "./routers/computer/computer.probe";
+import { createComputerRepository } from "./routers/computer/computer.repository";
+import { createComputerService } from "./routers/computer/computer.service";
+import type { RemoteComputerClient } from "./routers/computer/computer.service";
 import { createDictRepository } from "./routers/dict/dict.repository";
 import { createProjectRepository } from "./routers/project/project.repository";
 import { createProjectService } from "./routers/project/project.service";
@@ -101,7 +108,9 @@ import { createSettingsService } from "./routers/settings/settings.service";
 import { createWorkspaceService } from "./routers/workspace/workspace.service";
 import { wireHookExtension } from "./runtime-canvas-host";
 import type { ServerRuntimeServices } from "./runtime-canvas-host";
+import { createSandboxHandleStore } from "./sandbox/handle-store";
 import { createSandboxRegistry } from "./sandbox/registry";
+import type { SandboxRegistryOptions } from "./sandbox/registry";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import {
@@ -121,6 +130,7 @@ import { createEventLogCompressor } from "./storage/event-log-compressor";
 import type { SessionEventLogBackend } from "./storage/event-log/types";
 import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";
+import { spawnShellPty } from "./terminal/pty";
 import {
   createBotsChangedChannel,
   createDeliverablesChangedChannel,
@@ -178,6 +188,22 @@ export interface CreateServerRuntimeOptions {
   readonly builtInPlugins?: (registry: BuiltInPluginRegistry) => void;
   /** Injectable completion callback for host-mediated `ui/ai-complete` (used by tests). */
   readonly completeCanvasAi?: PluginCanvasAiCompleteFn;
+  /** Optional local Computer capability probe override (used by tests). */
+  readonly probeLocalComputer?: LocalComputerProbeFn;
+  /** Optional sandbox adapter factory overrides (used by tests). */
+  readonly sandboxAdapterFactories?: SandboxRegistryOptions["adapterFactories"];
+  /** Optional Remote Computer execution client resolver (WS/SSH transports or test fakes). */
+  readonly resolveRemoteComputer?: (
+    computerId: string
+  ) => RemoteComputerClient | undefined;
+  /** Optional overrides for `BrainAccessService` network discovery (used by deterministic tests). */
+  readonly brainAccessOverrides?: Pick<
+    BrainAccessServiceDeps,
+    | "discoverInterfaces"
+    | "detectTailscaleServe"
+    | "probePort"
+    | "isRelayConnected"
+  >;
 }
 
 /**
@@ -359,7 +385,53 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       });
     }
   });
-  const sandboxes = createSandboxRegistry({ env });
+  const sandboxHandleStore = createSandboxHandleStore(options.db);
+  const computerRepo = createComputerRepository(options.db);
+  const computerSandboxEvict: { evict?: (computerId: string) => void } = {};
+  const brainEndpointsPush: {
+    broadcast?: (
+      payload: Parameters<
+        NonNullable<BrainAccessServiceDeps["onEndpointsChanged"]>
+      >[0]
+    ) => Promise<void>;
+  } = {};
+  const brainAccess = createBrainAccessService({
+    identityPath: paths.getBrainIdentityPath(),
+    networkAccessPath: paths.getNetworkAccessPath(),
+    env,
+    ...options.brainAccessOverrides,
+    onEndpointsChanged: async (payload) => {
+      await brainEndpointsPush.broadcast?.(payload);
+    },
+  });
+  const computerHub = createComputerHub({
+    computers: computerRepo,
+    onComputerDisconnected: (computerId) => {
+      computerSandboxEvict.evict?.(computerId);
+    },
+    getBrainEndpointsPayload: () => brainAccess.getWorkerEndpointsPayload(),
+  });
+  brainEndpointsPush.broadcast = (payload) =>
+    computerHub.broadcastEndpoints(payload);
+  const resolveActiveRemoteComputer = (
+    computerId: string
+  ): RemoteComputerClient | undefined =>
+    options.resolveRemoteComputer?.(computerId) ??
+    computerHub.getClient(computerId);
+
+  const sandboxes = createSandboxRegistry({
+    env,
+    handleStore: sandboxHandleStore,
+    spawnPty: spawnShellPty,
+    ...(options.sandboxAdapterFactories === undefined
+      ? {}
+      : { adapterFactories: options.sandboxAdapterFactories }),
+    resolveRemoteAdapter: (computerId, tier, image) =>
+      resolveActiveRemoteComputer(computerId)?.resolveAdapter(tier, image),
+  });
+  computerSandboxEvict.evict = (computerId) => {
+    sandboxes.evictByComputer(computerId);
+  };
   /**
    * The Bot management port, bound after the Bot service exists.
    *
@@ -374,8 +446,36 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
    * The tools read it when a run assembles, which is after the binding.
    */
   const automationTools: { port?: AutomationToolsPort } = {};
+  /** Late-bound session busy check used by Computer delete active-session guards. */
+  const computerSessionCheck: { isBusy?: (sessionId: string) => boolean } = {};
 
   const botRepo = createBotRepository(options.db, allowRuleRepo);
+  const computerService = createComputerService({
+    computers: computerRepo,
+    ...(options.probeLocalComputer === undefined
+      ? {}
+      : { probeLocal: options.probeLocalComputer }),
+    resolveRemoteComputer: resolveActiveRemoteComputer,
+    onDisconnectComputer: (computerId, code, reason) => {
+      computerHub.disconnect(computerId, code, reason);
+      sandboxes.evictByComputer(computerId);
+    },
+    findBusySessionForComputer: async (computerId) => {
+      const sessions =
+        await computerRepo.listNonDeletedSessionsForComputer(computerId);
+      for (const session of sessions) {
+        if (
+          computerSessionCheck.isBusy?.(session.id) === true ||
+          session.activeStreamId !== null ||
+          session.status === "running" ||
+          session.status === "wait_review"
+        ) {
+          return session.id;
+        }
+      }
+      return null;
+    },
+  });
   const projectRepo = createProjectRepository(options.db, allowRuleRepo);
   const dictRepo = createDictRepository(options.db);
   const projectService = createProjectService(projectRepo);
@@ -952,6 +1052,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const resolveSessionWorkspace = createWorkspaceService({
     store,
     resolveDirectories: resolveSessionDirectories,
+    resolveComputerForRun: (computerId) =>
+      computerService.resolveComputerForRun(computerId),
+    sandboxes,
     paths,
   });
   const loadAllowRules = async (input: {
@@ -1012,6 +1115,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   });
   const { resolveSessionHost, resolveSubagentHost } = createHostAssembly({
     bots: botRepo,
+    resolveComputerForRun: (computerId) =>
+      computerService.resolveComputerForRun(computerId),
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
@@ -1044,6 +1149,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           ? {}
           : { automationId: session.automationId }),
         approvalPolicy: session.approvalPolicy,
+        computerId: session.computerId,
       };
     },
     automationRunGuardOf: async (automationId) => {
@@ -1210,6 +1316,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     findConfiguredModel: (ref) => settingsService.findConfiguredModel(ref),
     resolveBotForRun: (botId) => resolveBotForRun(botRepo, botId),
     findProjectById: (id) => projectRepo.findById(id),
+    resolveComputerForRun: (computerId) =>
+      computerService.resolveComputerForRun(computerId),
     addProjectAllowRule: (projectId, rule) =>
       projectRepo.addAllowRule(projectId, rule),
     addBotAllowRule: async (botId, rule) => {
@@ -1223,10 +1331,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       pluginRenderAuthority.deleteSession(sessionId);
     },
   });
+  computerSessionCheck.isBusy = (sessionId) =>
+    sessionHost.isSessionBusy(sessionId);
 
   const botService = createBotService({
     bots: botRepo,
-    projects: projectRepo,
+    computers: computerRepo,
     settings: settingsService,
     store,
     sessionHost,
@@ -1264,6 +1374,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   automationTools.port = createAutomationToolsPort({
     store: automationStore,
     projects: projectRepo,
+    computers: computerRepo,
     settings: settingsService,
     deleteAutomation: automationService.deleteAutomation,
   });
@@ -1280,6 +1391,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     stopped = false;
     stopping = undefined;
     const run = (async () => {
+      await brainAccess.init();
+      await computerRepo.resetOnlineWsComputersToOffline();
+      await computerService.ensureLocalComputer();
       await botService.ensureDefaultBot();
 
       // The index is derived: a failed rebuild must not keep the server down.
@@ -1369,6 +1483,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         await Promise.allSettled([starting]);
       }
       await Promise.all([
+        brainAccess.stop(),
         timerScheduler.stop(),
         automationScheduler.stop(),
         eventLogCompressor.stop(),
@@ -1381,6 +1496,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       try {
         await sessionHost.shutdown();
       } finally {
+        computerHub.closeAll();
         await mcpHost.close();
       }
       starting = undefined;
@@ -1551,7 +1667,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     registryService,
     pluginInstallManager,
     auth,
+    brainAccess,
     botRepo,
+    computerRepo,
+    computerHub,
+    computerService,
+    sandboxHandleStore,
     projectRepo,
     botService,
     memoryAdapter,

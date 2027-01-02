@@ -236,5 +236,92 @@ export function describeSandboxContract(node: {
       expect(failure).toBeInstanceOf(SandboxOperationUnsupportedError);
       expect(failure).toMatchObject({ operation: "exec" });
     });
+
+    test("should resolve canonical realpath for existing paths and reject missing ones", async ({
+      skip,
+    }) => {
+      const resolveReal = sandbox.realpath?.bind(sandbox);
+      if (resolveReal === undefined) {
+        skip("realpath is not implemented by this sandbox");
+      } else {
+        const target = sandbox.resolvePath("real-target.txt");
+        await sandbox.writeFile(target, "real");
+        const canonical = await resolveReal(target);
+        expect(isAbsolute(canonical)).toBe(true);
+        await expect(
+          resolveReal(sandbox.resolvePath("missing-real-target.txt"))
+        ).rejects.toThrow();
+      }
+    });
+
+    test("should stream raw bytes matching readFileBuffer", async ({
+      skip,
+    }) => {
+      const readByteStream = sandbox.readByteStream?.bind(sandbox);
+      if (readByteStream === undefined) {
+        skip("readByteStream is not implemented by this sandbox");
+      } else {
+        const target = sandbox.resolvePath("stream-bytes.bin");
+        const payload = new Uint8Array([0, 1, 2, 254, 255]);
+        await sandbox.writeFile(target, payload);
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of readByteStream(target)) {
+          chunks.push(chunk);
+        }
+        const collected = Buffer.concat(chunks);
+        expect([...collected]).toStrictEqual([...payload]);
+      }
+    });
+
+    test("should support native glob search when implemented", async ({
+      skip,
+    }) => {
+      const globSearch = sandbox.glob?.bind(sandbox);
+      if (globSearch === undefined) {
+        skip("glob is not implemented by this sandbox");
+      } else {
+        await sandbox.writeFile(
+          sandbox.resolvePath("search/alpha.ts"),
+          "export const a = 1;\n"
+        );
+        await sandbox.writeFile(
+          sandbox.resolvePath("search/beta.md"),
+          "# beta\n"
+        );
+
+        const result = await globSearch({
+          pattern: "*.ts",
+          path: sandbox.resolvePath("search"),
+        });
+        expect(result.aborted).toBe(false);
+        expect(result.error).toBeUndefined();
+        expect(result.paths.some((p) => p.endsWith("alpha.ts"))).toBe(true);
+        expect(result.paths.some((p) => p.endsWith("beta.md"))).toBe(false);
+      }
+    });
+
+    test("should support native grep search when implemented", async ({
+      skip,
+    }) => {
+      const grepSearch = sandbox.grep?.bind(sandbox);
+      if (grepSearch === undefined) {
+        skip("grep is not implemented by this sandbox");
+      } else {
+        await sandbox.writeFile(
+          sandbox.resolvePath("grep-dir/sample.txt"),
+          "first line\nNeedle Value\nthird line\n"
+        );
+
+        const result = await grepSearch({
+          pattern: "needle value",
+          path: sandbox.resolvePath("grep-dir"),
+          ignoreCase: true,
+          literal: true,
+        });
+        expect(result.aborted).toBe(false);
+        expect(result.error).toBeUndefined();
+        expect(result.output).toContain("Needle Value");
+      }
+    });
   });
 }

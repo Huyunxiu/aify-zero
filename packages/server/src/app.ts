@@ -13,6 +13,11 @@ import { getErrorCause } from "@workspace/shared/errors";
 import type { Logger } from "@workspace/shared/logger";
 import { logger } from "@workspace/shared/logger";
 import type { EnvTable } from "@workspace/shared/web-origin";
+import {
+  BRAIN_HEALTH_CHALLENGE_PARAM,
+  isSafeBrainHealthChallenge,
+  WORKER_PROTOCOL_VERSION,
+} from "@workspace/worker";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { languageDetector } from "hono/language";
@@ -24,10 +29,12 @@ import {
 } from "./asset/asset.route";
 import { registerAttachmentRoutes } from "./attachment/attachment.route";
 import type { AuthService } from "./auth";
+import { registerWorkerDistRoutes } from "./computer/worker-dist.route";
 import { createContext } from "./context";
 import { registerDeliverableRoutes } from "./deliverable/deliverable.route";
 import type { HonoEnv } from "./hono-env";
 import { renderMcpAuthorizationPage } from "./mcp/oauth-callback";
+import { signBrainHealthChallenge } from "./network/brain-identity";
 import { registerPluginSandboxRoutes } from "./plugin/canvas/sandbox-proxy.route";
 import { createAppRouter } from "./routers/index";
 import { serveWorkspaceFile } from "./routers/workspace/workspace.file-route";
@@ -43,6 +50,8 @@ export interface CreateAppOptions {
   readonly webRoot?: string | null;
   /** Environment table override; tests pass explicit values. */
   readonly env?: EnvTable;
+  /** Optional explicit compiled `worker.mjs` path override (used by tests). */
+  readonly workerBundlePath?: string;
 }
 
 /**
@@ -76,6 +85,7 @@ export const createApp = ({
   runtime,
   webRoot,
   env = process.env,
+  workerBundlePath,
 }: CreateAppOptions): Hono<HonoEnv> => {
   const app = new Hono<HonoEnv>();
   const appRouter = createAppRouter(runtime);
@@ -158,6 +168,12 @@ export const createApp = ({
     bots: runtime.botRepo,
     paths: runtime.paths,
   });
+  // Pure-Worker pairing, bundle download, and one-line installer scripts.
+  registerWorkerDistRoutes(app, {
+    runtime,
+    env,
+    ...(workerBundlePath === undefined ? {} : { workerBundlePath }),
+  });
   // Stored attachments: one address per immutable object, so no version redirect.
   registerAttachmentRoutes(app, { paths: runtime.paths });
   // Versioned Deliverable snapshots: immutable download & Range byte outlet.
@@ -169,6 +185,7 @@ export const createApp = ({
     {
       deliverableStore: runtime.deliverableStore,
       builtInPlugins: runtime.builtInPlugins,
+      resolveSessionWorkspace: runtime.resolveSessionWorkspace,
     }
   );
 
@@ -230,13 +247,34 @@ export const createApp = ({
   /**
    * Readiness probe.
    *
-   * It answers without a credential: the desktop shell probes an origin before it
-   * attaches, and it cannot know the token of a server it did not start. The body
-   * names no session and reveals nothing a `GET /` would not.
+   * It answers without a credential: the desktop shell and remote Workers probe
+   * an origin before attaching, and verify `brainId` to prevent port spoofing.
+   * The body names no session and reveals no private key material.
    */
-  app.get("/health", (c) =>
-    c.json({ ok: true, pid: process.pid, uptime: process.uptime() })
-  );
+  app.get("/health", async (c) => {
+    const challenge = c.req.query(BRAIN_HEALTH_CHALLENGE_PARAM)?.trim();
+    if (
+      challenge !== undefined &&
+      challenge.length > 0 &&
+      !isSafeBrainHealthChallenge(challenge)
+    ) {
+      return c.json({ error: "invalid_challenge" }, 400);
+    }
+    const identity = await runtime.brainAccess.getIdentity();
+    return c.json({
+      ok: true,
+      brainId: identity.brainId,
+      protocolVersion: WORKER_PROTOCOL_VERSION,
+      pid: process.pid,
+      uptime: process.uptime(),
+      ...(challenge !== undefined && challenge.length > 0
+        ? {
+            challenge,
+            signature: signBrainHealthChallenge(identity, challenge),
+          }
+        : {}),
+    });
+  });
 
   const resolvedWebRoot =
     webRoot === null ? undefined : (webRoot ?? resolveWebRoot(env));

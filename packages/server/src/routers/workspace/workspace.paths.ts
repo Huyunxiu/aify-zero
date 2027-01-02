@@ -1,37 +1,46 @@
 /**
- * 工作区文件的路径闸门。
+ * Workspace path containment gate backed solely by the session's Sandbox seam.
  *
- * 所有对外接口都从这里进入：把请求路径归一化，`lstat` 请求本身，解析符号
- * 链接，再按真实路径判断是否落在允许的根里。只比较字符串前缀会被链接绕过，
- * 所以比较的两边都是 `realpath` 的结果。
+ * Normalizes paths using the workspace's own OS syntax (POSIX or Windows),
+ * resolves symlink targets via `sandbox.realpath` + `sandbox.stat`, and
+ * enforces containment against the canonical workspace roots without ever
+ * calling host `node:fs` directly.
  */
-import type { Stats } from "node:fs";
-import { lstat, realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { posix, win32 } from "node:path";
+
+import { pathApiFor, SandboxPathDeniedError } from "@workspace/sandbox";
+import type { FileStat, Sandbox } from "@workspace/sandbox";
 
 import { ApiError } from "../../errors";
 
-/** 一次请求可访问的根：主目录在前，其余根只能按绝对路径命中。 */
-export interface WorkspaceRoots {
-  /** 相对路径的基准目录。 */
-  readonly primaryDir: string;
-  /** 允许访问的根；`primaryDir` 一定在内。 */
-  readonly roots: readonly string[];
+/** Return the trailing directory/file name of a POSIX or Windows path. */
+export function basenameOf(value: string): string {
+  const api = pathApiFor(value);
+  return api.basename(value) || value;
 }
 
-/** 闸门之后的路径：请求怎么写的、真实落在哪、以及那一刻的元数据。 */
+/** Allowed roots for one workspace request paired with the session's Sandbox. */
+export interface WorkspaceRoots {
+  /** Base directory for relative paths. */
+  readonly primaryDir: string;
+  /** Permitted roots; `primaryDir` is always included. */
+  readonly roots: readonly string[];
+  /** Execution seam owning the filesystem for this workspace. */
+  readonly sandbox: Sandbox;
+}
+
+/** Resolved workspace path after symlink expansion and root containment check. */
 export interface ResolvedTarget {
-  /** 归一化后的请求路径，保留符号链接。 */
+  /** Normalized requested path before symlink expansion. */
   readonly absolute: string;
-  /** 解析符号链接后的真实路径；读写都用它。 */
+  /** Canonical path after symlink resolution. */
   readonly realPath: string;
-  /** `lstat` 的结果，用来判断请求本身是不是链接。 */
-  readonly info: Stats;
-  /** 请求路径本身是符号链接。 */
+  /** Target metadata from `sandbox.stat`. */
+  readonly info: FileStat;
+  /** Whether the requested path itself is a symbolic link. */
   readonly isSymlink: boolean;
 }
 
-/** Node 的文件错误只认 `code`，不认类名。 */
 function isErrorCode(error: unknown, code: string): boolean {
   return (
     typeof error === "object" &&
@@ -41,85 +50,112 @@ function isErrorCode(error: unknown, code: string): boolean {
   );
 }
 
-/** 把请求路径归一化：相对路径以主目录为基准。 */
+/** Normalize a workspace input path using the workspace's native path syntax. */
 export function normalizeInputPath(
-  workspace: WorkspaceRoots,
+  workspace: Pick<WorkspaceRoots, "primaryDir">,
   inputPath: string
 ): string {
-  return isAbsolute(inputPath)
-    ? resolve(inputPath)
-    : resolve(workspace.primaryDir, inputPath);
+  const api = pathApiFor(workspace.primaryDir);
+  return api.isAbsolute(inputPath)
+    ? api.resolve(inputPath)
+    : api.resolve(workspace.primaryDir, inputPath);
 }
 
-/** 解析一个根的真实路径；根可能还没建出来（会话目录），失败时退回归一化路径。 */
-async function realRootOf(root: string): Promise<string> {
-  return await realpath(root).catch(() => resolve(root));
+async function realRootOf(sandbox: Sandbox, root: string): Promise<string> {
+  const api = pathApiFor(root);
+  if (sandbox.realpath === undefined) {
+    return api.resolve(root);
+  }
+  return await sandbox.realpath(root).catch(() => api.resolve(root));
 }
 
-/** 真实路径是否落在某一个根里；`..` 开头的相对路径就是逃逸。 */
 function contains(realRoot: string, target: string): boolean {
-  const rel = relative(realRoot, target);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  const api = pathApiFor(realRoot);
+  if (api === win32) {
+    const normalizedRoot = realRoot.toLowerCase();
+    const normalizedTarget = target.toLowerCase();
+    const rel = win32.relative(normalizedRoot, normalizedTarget);
+    return rel === "" || (!rel.startsWith("..") && !win32.isAbsolute(rel));
+  }
+  const rel = posix.relative(realRoot, target);
+  return rel === "" || (!rel.startsWith("..") && !posix.isAbsolute(rel));
 }
 
 /**
- * 解析请求路径并检查越界。
- *
- * 先 `lstat` 请求本身，再解析链接，最后按真实路径比较。请求的路径本身可以
- * 不存在，但目标必须存在；悬空链接按不存在处理。
+ * Resolve a requested workspace path through `workspace.sandbox` and enforce
+ * root containment after symlink resolution.
  */
 export async function resolveTarget(
   workspace: WorkspaceRoots,
   inputPath: string
 ): Promise<ResolvedTarget> {
   const absolute = normalizeInputPath(workspace, inputPath);
-  const info = await lstat(absolute).catch((error: unknown) => {
-    if (isErrorCode(error, "ENOENT")) {
-      throw new ApiError("WORKSPACE_NOT_FOUND", { data: { path: inputPath } });
-    }
-    throw error;
-  });
-  const realPath = await realpath(absolute).catch((error: unknown) => {
-    if (isErrorCode(error, "ENOENT")) {
-      throw new ApiError("WORKSPACE_NOT_FOUND", { data: { path: inputPath } });
-    }
-    throw error;
-  });
+  const { sandbox } = workspace;
 
-  const realRoots = await Promise.all(workspace.roots.map(realRootOf));
+  let info: FileStat;
+  try {
+    info = await sandbox.stat(absolute);
+  } catch (error: unknown) {
+    if (error instanceof SandboxPathDeniedError) {
+      throw new ApiError("WORKSPACE_OUTSIDE", { data: { path: inputPath } });
+    }
+    if (isErrorCode(error, "ENOENT")) {
+      throw new ApiError("WORKSPACE_NOT_FOUND", { data: { path: inputPath } });
+    }
+    throw error;
+  }
+
+  let realPath: string;
+  if (sandbox.realpath === undefined) {
+    realPath = absolute;
+  } else {
+    try {
+      realPath = await sandbox.realpath(absolute);
+    } catch (error: unknown) {
+      if (error instanceof SandboxPathDeniedError) {
+        throw new ApiError("WORKSPACE_OUTSIDE", { data: { path: inputPath } });
+      }
+      if (isErrorCode(error, "ENOENT")) {
+        throw new ApiError("WORKSPACE_NOT_FOUND", {
+          data: { path: inputPath },
+        });
+      }
+      throw error;
+    }
+  }
+
+  const realRoots = await Promise.all(
+    workspace.roots.map((root) => realRootOf(sandbox, root))
+  );
   if (!realRoots.some((root) => contains(root, realPath))) {
     throw new ApiError("WORKSPACE_OUTSIDE", { data: { path: inputPath } });
   }
 
-  return { absolute, realPath, info, isSymlink: info.isSymbolicLink() };
+  return {
+    absolute,
+    realPath,
+    info,
+    isSymlink: info.isSymbolicLink === true,
+  };
 }
 
-/** 闸门之后的普通文件：元数据取自链接目标，不是链接自身。 */
+/** Resolved regular file with target metadata. */
 export interface ResolvedFile extends ResolvedTarget {
-  /** 目标文件的元数据；`info` 仍是请求路径本身的 `lstat` 结果。 */
-  readonly fileInfo: Stats;
+  /** Metadata of the regular file target. */
+  readonly fileInfo: FileStat;
 }
 
 /**
- * 解析一个普通文件。
- *
- * 末尾可以是普通文件，也可以是指向普通文件的链接。链接的目标必须已经在允许
- * 的根里（`resolveTarget` 已按真实路径检查），所以指回根内的链接可以读，
- * 指到根外的链接仍按越界拒绝。
- *
- * 仓库里的文件常常是链接（`CLAUDE.md` 指向 `AGENTS.md` 就是常见写法），
- * 读取内容时应该看到目标文件，而不是因为请求路径是链接就拒绝。
- *
- * `fileInfo` 取自链接目标；读取大小和版本都以它为准，因为链接自身的大小是
- * 链接文本的长度，目标内容变化时不会变。
+ * Resolve a regular file (or a symlink inside the workspace pointing to a
+ * regular file inside the workspace).
  */
 export async function resolveRegularFile(
   workspace: WorkspaceRoots,
   inputPath: string
 ): Promise<ResolvedFile> {
   const target = await resolveTarget(workspace, inputPath);
-  const fileInfo = target.isSymlink ? await stat(target.realPath) : target.info;
-  if (!fileInfo.isFile()) {
+  const fileInfo = target.info;
+  if (!fileInfo.isFile) {
     throw new ApiError("WORKSPACE_NOT_REGULAR_FILE", {
       data: { path: inputPath, kind: fileKindOf(fileInfo) },
     });
@@ -127,36 +163,33 @@ export async function resolveRegularFile(
   return { ...target, fileInfo };
 }
 
-/** `not-regular-file` 的载荷：被拒绝时目标实际是什么。 */
-export function fileKindOf(info: Stats): "directory" | "other" {
-  return info.isDirectory() ? "directory" : "other";
+/** Payload for `WORKSPACE_NOT_REGULAR_FILE`. */
+export function fileKindOf(info: FileStat): "directory" | "other" {
+  return info.isDirectory ? "directory" : "other";
 }
 
-/** `not-directory` 的载荷：被拒绝时它是什么。 */
+/** Payload for `WORKSPACE_NOT_DIRECTORY`. */
 export function directoryKindOf(
   target: ResolvedTarget
 ): "file" | "symlink" | "other" {
   if (target.isSymlink) {
     return "symlink";
   }
-  return target.info.isFile() ? "file" : "other";
+  return target.info.isFile ? "file" : "other";
 }
 
-/**
- * 一个目标的版本号：mtime 与大小。
- *
- * 只用于比较，不解析。文件被改写时 mtime 变化，被截断或追加时大小变化，
- * 两者合起来足够判断「内容是否还是同一份」。
- */
-export function versionOf(info: Stats): string {
-  return `${Math.floor(info.mtimeMs)}:${info.size}`;
+/** Opaque version stamp derived from target mtime and byte size. */
+export function versionOf(info: FileStat): string {
+  const mtimeMs = info.mtime === undefined ? 0 : info.mtime.getTime();
+  return `${Math.floor(mtimeMs)}:${info.size ?? 0}`;
 }
 
-/** 绝对路径相对主目录的写法；根是空串，分隔符统一为 `/`。 */
+/** Path relative to `primaryDir` with forward slashes; empty string at root. */
 export async function workspacePathOf(
   workspace: WorkspaceRoots,
   realPath: string
 ): Promise<string> {
-  const root = await realRootOf(workspace.primaryDir);
-  return relative(root, realPath).split(sep).join("/");
+  const root = await realRootOf(workspace.sandbox, workspace.primaryDir);
+  const api = pathApiFor(root);
+  return api.relative(root, realPath).split(api.sep).join("/");
 }

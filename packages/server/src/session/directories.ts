@@ -6,6 +6,7 @@ import {
 } from "@workspace/agent";
 import type { SkillSource } from "@workspace/agent";
 import type { SkillManager } from "@workspace/agent/skill";
+import type { Sandbox } from "@workspace/sandbox";
 
 import type { DataPaths } from "../config";
 import type { BotRepository } from "../routers/bot/bot.repository";
@@ -109,6 +110,8 @@ export interface SessionSkillOptions {
   readonly disabledGlobalSkills?: readonly string[];
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly homeDir?: string;
+  /** Override whether to scan Project skill directories (defaults to `dirs.hasProject`). */
+  readonly scanProject?: boolean;
 }
 
 /**
@@ -121,7 +124,7 @@ function botSkillScope(
 ) {
   return {
     botSkillsDir: dirs.botSkillsDir,
-    scanProject: dirs.hasProject,
+    scanProject: options.scanProject ?? dirs.hasProject,
     globalMode: dirs.bot.skills.globalMode,
     globalNames: dirs.bot.skills.globalNames,
     ...(options.disabledGlobalSkills === undefined
@@ -152,6 +155,7 @@ export async function loadSessionSkillManager(
   dirs: SessionDirectoryResolution,
   options?: SessionSkillOptions & {
     readonly extraSources?: readonly SkillSource[];
+    readonly sandbox?: Sandbox;
   }
 ): Promise<SkillManager> {
   const sources = [
@@ -160,16 +164,18 @@ export async function loadSessionSkillManager(
   ];
   return await loadSkillManager(sources, {
     projectDir: dirs.primaryDir,
+    ...(options?.sandbox === undefined ? {} : { sandbox: options.sandbox }),
   });
 }
 
 /** Create the filesystem context source matching a Bot session's inheritance rules. */
 export function createBotContextSource(
-  dirs: SessionDirectoryResolution
+  dirs: SessionDirectoryResolution,
+  options: { readonly scanProject?: boolean } = {}
 ): FileSystemContextSource {
   return new FileSystemContextSource({
     globalDirs: dirs.bot.includeGlobalContext ? undefined : [],
     botHomeDir: dirs.botHomeDir,
-    scanProject: dirs.hasProject,
+    scanProject: options.scanProject ?? dirs.hasProject,
   });
 }

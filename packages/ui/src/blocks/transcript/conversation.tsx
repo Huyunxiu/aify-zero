@@ -82,7 +82,14 @@ export type ConversationConfiguration = {
   readonly onConfigureModel: () => void;
   readonly onModelChange: (model: ModelRef) => void;
   readonly onModelEffortChange: (effort: ModelEffort) => void;
+  readonly onComputerChange?: (computerId: string) => void;
   readonly onProjectChange: (projectId: string | undefined) => void;
+  /** The target Computer id for this session. */
+  readonly computerId?: string;
+  /** Locked once the session exists or a Project is attached. */
+  readonly computerLocked?: boolean;
+  /** Available Computers for a project-less new session. */
+  readonly computers?: readonly { id: string; name: string }[];
   /** The project a new turn writes to. */
   readonly projectId?: string;
   /** A session keeps the project it was created in. */
@@ -129,6 +136,8 @@ export type ConversationProps = {
    * `null` detaches it.
    */
   projectId?: string | null;
+  /** Target Computer id for a project-less new session. */
+  computerId?: string;
   /** Whether an opaque layer stands between the reader and this record. */
   covered: boolean;
   mode: ConversationMode;
@@ -201,6 +210,7 @@ export function Conversation({
   onRowSaved,
   onSettled,
   projectId,
+  computerId,
   readMarkRefresh,
   questionnairePlacement = "composer",
   sessionId,
@@ -577,6 +587,7 @@ export function Conversation({
           modelEffort,
           botId,
           projectId,
+          ...(computerId === undefined ? {} : { computerId }),
           approvalPolicy: configuration.approvalPolicy,
         },
       });
@@ -862,6 +873,7 @@ export function Conversation({
                           onOpenTrace();
                         },
                       })}
+                  onComputerChange={configuration.onComputerChange}
                   onProjectChange={configuration.onProjectChange}
                   onQueueCancel={handleQueueCancel}
                   onQueueClear={handleQueueClear}
@@ -872,6 +884,9 @@ export function Conversation({
                   onStopReplyOnly={() => void stop({ keepSubagents: true })}
                   pendingMessages={pendingMessages}
                   pendingQuestionnaire={pendingQuestionnaire}
+                  computerId={configuration.computerId}
+                  computerLocked={configuration.computerLocked}
+                  computers={configuration.computers}
                   projectId={configuration.projectId}
                   projectLocked={configuration.projectLocked}
                   projects={configuration.projects}

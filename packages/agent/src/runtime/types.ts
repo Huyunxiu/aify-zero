@@ -66,6 +66,7 @@ export type CreateSessionInput = {
   title?: string;
   botId?: string;
   projectId?: string;
+  computerId?: string;
   metadata?: unknown;
   /**
    * The initial Approval Policy of the session. It applies only when the row is new.
@@ -124,6 +125,7 @@ export type ResolveHostInput = {
   effort?: ModelEffort;
   botId?: string;
   projectId?: string;
+  computerId?: string;
   /** Explicit Memory scopes for a Dreaming batch; absent on ordinary Runs. */
   memoryScopes?: readonly MemoryScopeRef[];
   /**

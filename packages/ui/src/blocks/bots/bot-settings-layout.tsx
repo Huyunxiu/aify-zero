@@ -1,12 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { RouterHistory } from "@tanstack/react-router";
 import {
   Outlet,
   useMatchRoute,
   useNavigate,
   useParams,
-  useRouter,
-  useRouterState,
 } from "@tanstack/react-router";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { BotAvatar } from "@workspace/ui/blocks/bots/bot-avatar";
@@ -15,6 +12,7 @@ import { BotSettingsProvider } from "@workspace/ui/blocks/bots/bot-settings-cont
 import type { BotUpdateInput } from "@workspace/ui/blocks/bots/types";
 import { Island, IslandGroup } from "@workspace/ui/blocks/island";
 import { RouteOverlayDialog } from "@workspace/ui/blocks/route-overlay-dialog";
+import { useRouteOverlayClose } from "@workspace/ui/blocks/route-overlay-history";
 import { DesktopTitleBar } from "@workspace/ui/blocks/title-bar";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -34,7 +32,6 @@ import { toast } from "@workspace/ui/components/toast";
 import { BookOpenIcon, ChevronLeft } from "@workspace/ui/icons";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/transport/orpc";
-import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -48,31 +45,9 @@ export const BotSettingsLayout = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // `useRouter` is untyped until the app registers its router; the annotation
-  // turns its history back into something a reader can call.
-  const { history }: { history: RouterHistory } = useRouter();
   const matchRoute = useMatchRoute();
 
-  // The history entry that opened this Bot. Sections are pushed on top of it, so
-  // closing has to step over all of them: one step back per section would land
-  // the reader on the previous section instead of the app.
-  const index = useRouterState({
-    select: (state) => state.location.state.__TSR_index,
-  });
-  const entryIndex = React.useRef(index);
-
-  const close = (): void => {
-    const steps = index - entryIndex.current + 1;
-
-    if (history.canGoBack() && steps > 0) {
-      history.go(-steps);
-
-      return;
-    }
-
-    // A visit that starts at a section has nothing behind it.
-    void navigate({ replace: true, to: "/sessions" });
-  };
+  const { close } = useRouteOverlayClose("__aifyBotSettingsEntryIndex");
 
   const botQuery = useQuery({
     queryKey: ["bot", botId],

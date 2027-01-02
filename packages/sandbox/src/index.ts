@@ -18,8 +18,17 @@ export type {
   Sandbox,
   SandboxAdapter,
   SandboxDescription,
+  SandboxGlobOptions,
+  SandboxGlobResult,
+  SandboxGrepOptions,
+  SandboxGrepResult,
   SandboxHandle,
+  SandboxPty,
+  SandboxPtyOptions,
+  SandboxPtySpawner,
+  SandboxPtySubscription,
   ShellKind,
+  ValidateDirResult,
 } from "./types";
 export {
   SandboxOperationUnsupportedError,
@@ -46,6 +55,27 @@ export {
   createHostSandbox,
   createHostSandboxAdapter,
 } from "./host/adapter";
+export type { HostSandboxOptions } from "./host/adapter";
+export {
+  RIPGREP_PATH_ENV,
+  getRipgrepAvailable,
+  getRipgrepPath,
+  resolveRipgrepPath,
+} from "./host/ripgrep";
+export type { ResolveRipgrepOptions } from "./host/ripgrep";
+export { defaultShellProgram, detectLocalShells } from "./host/shell-program";
+export { probeHostCapabilities } from "./host/probe-capabilities";
+export type {
+  HostCapabilitiesResult,
+  HostIsolationTier,
+  HostOs,
+} from "./host/probe-capabilities";
+export {
+  isWindowsAbsolutePath,
+  normalizeOsAbsoluteDir,
+  pathApiFor,
+  validateLocalDir,
+} from "./host/validate-dir";
 export {
   ISOLATED_ADAPTER,
   createIsolatedSandboxAdapter,

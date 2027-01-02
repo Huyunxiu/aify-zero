@@ -13,6 +13,7 @@ import {
   open,
   readdir,
   readFile,
+  realpath,
   rm,
   stat,
   writeFile,
@@ -36,14 +37,32 @@ import type {
   Sandbox,
   SandboxAdapter,
   SandboxDescription,
+  SandboxGlobOptions,
+  SandboxGlobResult,
+  SandboxGrepOptions,
+  SandboxGrepResult,
   SandboxHandle,
+  SandboxPty,
+  SandboxPtyOptions,
+  SandboxPtySpawner,
   ShellKind,
 } from "../types";
 import { defaultBashShell, defaultPowerShell } from "./resolve";
+import { getRipgrepAvailable, getRipgrepPath } from "./ripgrep";
 import { defaultShellProgram, shellProgramArgv } from "./shell-program";
 
 /** 适配器名字，同时写进 `describe().backend`。 */
 export const HOST_BACKEND = "host";
+
+/** Options for configuring the in-process Local Computer host sandbox adapter. */
+export interface HostSandboxOptions {
+  /** Optional host PTY spawner injected by the server runtime. */
+  readonly spawnPty?: SandboxPtySpawner;
+  /** Optional ripgrep availability check override (used by tests). */
+  readonly ripgrepAvailable?: () => Promise<boolean>;
+  /** Optional ripgrep executable path override (used by tests). */
+  readonly ripgrepPath?: () => string;
+}
 
 /**
  * 探测本机能跑的 shell 方言。
@@ -67,14 +86,16 @@ function detectShells(): ShellKind[] {
 }
 
 /** 建一个本机沙箱适配器。适配器本身无状态，会话资源由宿主管理。 */
-export function createHostSandboxAdapter(): SandboxAdapter {
+export function createHostSandboxAdapter(
+  options: HostSandboxOptions = {}
+): SandboxAdapter {
   return {
     name: HOST_BACKEND,
     // 用 Promise 包住构造：缺少项目目录时抛的错要变成 rejection，而不是同步
     // 抛出，调用方才能统一用 await 处理。
     acquire: (input: AcquireSandboxInput): Promise<SandboxHandle> =>
       new Promise<SandboxHandle>((resolve) => {
-        resolve({ sandbox: new HostSandbox(input) });
+        resolve({ sandbox: new HostSandbox(input, options) });
       }),
   };
 }
@@ -84,8 +105,11 @@ export function createHostSandboxAdapter(): SandboxAdapter {
  *
  * 测试和不需要复用的调用方用它；需要按会话缓存实例的宿主用 `acquire`。
  */
-export function createHostSandbox(input: AcquireSandboxInput): Sandbox {
-  return new HostSandbox(input);
+export function createHostSandbox(
+  input: AcquireSandboxInput,
+  options: HostSandboxOptions = {}
+): Sandbox {
+  return new HostSandbox(input, options);
 }
 
 /** 一台本机上的沙箱。`id` 对它没有意义：同一台机器只有一个文件系统。 */
@@ -95,8 +119,14 @@ class HostSandbox implements Sandbox {
   readonly #home: string;
   readonly #isolatedHomeDir: string | undefined;
   readonly #baseEnv: NodeJS.ProcessEnv;
+  readonly #ripgrepAvailable: () => Promise<boolean>;
+  readonly #ripgrepPath: () => string;
+  readonly openPty?: (options: SandboxPtyOptions) => Promise<SandboxPty>;
 
-  constructor(input: AcquireSandboxInput) {
+  constructor(
+    input: AcquireSandboxInput,
+    hostOptions: HostSandboxOptions = {}
+  ) {
     const [cwd] = input.projectDirs;
     if (cwd === undefined) {
       throw new Error("A sandbox needs at least one project directory.");
@@ -121,6 +151,28 @@ class HostSandbox implements Sandbox {
       ...input.env,
       ...(input.homeDir === undefined ? {} : { HOME: input.homeDir }),
     };
+    this.#ripgrepAvailable =
+      hostOptions.ripgrepAvailable ?? getRipgrepAvailable;
+    this.#ripgrepPath = hostOptions.ripgrepPath ?? getRipgrepPath;
+    if (hostOptions.spawnPty !== undefined) {
+      const spawner = hostOptions.spawnPty;
+      this.openPty = async (
+        ptyOptions: SandboxPtyOptions
+      ): Promise<SandboxPty> => {
+        const ptyCwd =
+          ptyOptions.cwd === undefined
+            ? this.#cwd
+            : this.resolvePath(ptyOptions.cwd);
+        return await spawner({
+          ...ptyOptions,
+          cwd: ptyCwd,
+          env:
+            ptyOptions.env === undefined
+              ? this.#baseEnv
+              : { ...this.#baseEnv, ...ptyOptions.env },
+        });
+      };
+    }
   }
 
   #resolveEnv(options: ExecCommonOptions): NodeJS.ProcessEnv {
@@ -289,6 +341,28 @@ class HostSandbox implements Sandbox {
     return resolveSandboxPath(path, { cwd: this.#cwd, home: this.#home });
   }
 
+  async realpath(path: string): Promise<string> {
+    return await realpath(this.resolvePath(path));
+  }
+
+  async *readByteStream(
+    path: string,
+    options?: { readonly signal?: AbortSignal }
+  ): AsyncIterable<Uint8Array> {
+    const absolute = this.resolvePath(path);
+    const stream = createReadStream(
+      absolute,
+      options?.signal === undefined ? undefined : { signal: options.signal }
+    );
+    try {
+      for await (const chunk of stream) {
+        yield chunk as Buffer;
+      }
+    } finally {
+      stream.destroy();
+    }
+  }
+
   /**
    * 按行流式读文本，避免大文件整份进内存。
    *
@@ -326,5 +400,139 @@ class HostSandbox implements Sandbox {
     } finally {
       await handle.close();
     }
+  }
+
+  async glob(options: SandboxGlobOptions): Promise<SandboxGlobResult> {
+    if (!(await this.#ripgrepAvailable())) {
+      return {
+        paths: [],
+        aborted: false,
+        exitCode: null,
+        error:
+          "Glob needs ripgrep, which cannot run here. Nothing was searched.",
+      };
+    }
+
+    const searchPath = this.resolvePath(options.path ?? ".");
+    let stdout = "";
+    let stderr = "";
+    const run = await this.execFile(
+      this.#ripgrepPath(),
+      [
+        "--files",
+        "--hidden",
+        "--glob",
+        "!.git/*",
+        "--glob",
+        options.pattern,
+        "--",
+        searchPath,
+      ],
+      {
+        cwd: this.#cwd,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        onData: (channel, chunk) => {
+          if (channel === "stdout") {
+            stdout += chunk.toString();
+          } else {
+            stderr += chunk.toString();
+          }
+        },
+      }
+    );
+
+    if (run.aborted) {
+      return { paths: [], aborted: true, exitCode: run.exitCode };
+    }
+    if (run.exitCode !== null && run.exitCode > 1) {
+      const detail = stderr.trim();
+      return {
+        paths: [],
+        aborted: false,
+        exitCode: run.exitCode,
+        error: `Glob failed (exit ${run.exitCode}): ${detail.length > 0 ? detail : "unknown error"}`,
+      };
+    }
+
+    const paths = stdout
+      .split(/\r?\n/)
+      .filter((line) => line.length > 0)
+      .map((line) => line.replaceAll("\\", "/"));
+
+    return {
+      paths,
+      aborted: false,
+      exitCode: run.exitCode,
+    };
+  }
+
+  async grep(options: SandboxGrepOptions): Promise<SandboxGrepResult> {
+    if (!(await this.#ripgrepAvailable())) {
+      return {
+        output: "",
+        aborted: false,
+        exitCode: null,
+        error:
+          "Grep needs ripgrep, which cannot run here. Nothing was searched.",
+      };
+    }
+
+    const searchPath = this.resolvePath(options.path ?? ".");
+    const args: string[] = [
+      "--line-number",
+      "--color=never",
+      "--hidden",
+      "--glob",
+      "!.git/*",
+    ];
+    if (options.ignoreCase === true) {
+      args.push("--ignore-case");
+    }
+    if (options.literal === true) {
+      args.push("--fixed-strings");
+    }
+    if (options.glob !== undefined) {
+      args.push("--glob", options.glob);
+    }
+    if (options.context !== undefined && options.context > 0) {
+      args.push("--context", String(options.context));
+    }
+    if (options.limit !== undefined && options.limit > 0) {
+      args.push("--max-count", String(options.limit));
+    }
+    args.push("--", options.pattern, searchPath);
+
+    let stdout = "";
+    let stderr = "";
+    const run = await this.execFile(this.#ripgrepPath(), args, {
+      cwd: this.#cwd,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      onData: (channel, chunk) => {
+        if (channel === "stdout") {
+          stdout += chunk.toString();
+        } else {
+          stderr += chunk.toString();
+        }
+      },
+    });
+
+    if (run.aborted) {
+      return { output: "", aborted: true, exitCode: run.exitCode };
+    }
+    if (run.exitCode !== null && run.exitCode > 1) {
+      const detail = stderr.trim();
+      return {
+        output: "",
+        aborted: false,
+        exitCode: run.exitCode,
+        error: `Grep failed (exit ${run.exitCode}): ${detail.length > 0 ? detail : "unknown error"}`,
+      };
+    }
+
+    return {
+      output: stdout,
+      aborted: false,
+      exitCode: run.exitCode,
+    };
   }
 }

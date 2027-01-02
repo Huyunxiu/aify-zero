@@ -118,6 +118,44 @@ export const ErrorMap = {
     message: "The built-in Bot cannot be deleted.",
     data: z.object({ botId: z.string() }),
   },
+  COMPUTER_NOT_FOUND: {
+    status: 404,
+    message: "The requested Computer was not found.",
+    data: z.object({ computerId: z.string() }),
+  },
+  CANNOT_DELETE_LOCAL_COMPUTER: {
+    status: 400,
+    message: "The built-in Local Computer cannot be deleted.",
+    data: z.object({ computerId: z.string() }),
+  },
+  COMPUTER_UNAVAILABLE: {
+    status: 409,
+    message: "The target Computer is not online.",
+    data: z.object({ computerId: z.string(), status: z.string() }),
+  },
+  COMPUTER_BUSY: {
+    status: 409,
+    message:
+      "This Computer has an active or awaiting-approval session. Finish or stop it before deleting.",
+    data: z.object({ computerId: z.string(), sessionId: z.string() }),
+  },
+  PAIRING_CODE_INVALID: {
+    status: 401,
+    message: "The Pairing Code is invalid, expired, or has already been used.",
+  },
+  WORKER_BUNDLE_UNAVAILABLE: {
+    status: 503,
+    message: "The Worker bundle is not available on this server.",
+  },
+  ISOLATION_TIER_UNSUPPORTED: {
+    status: 400,
+    message: "The requested Isolation Tier is not supported on this Computer.",
+    data: z.object({
+      computerId: z.string(),
+      tier: z.string(),
+      supported: z.array(z.string()),
+    }),
+  },
   PROJECT_NOT_FOUND: {
     status: 404,
     message: "The requested project was not found.",
@@ -127,6 +165,15 @@ export const ErrorMap = {
     status: 409,
     message: "A project already uses this directory.",
     data: z.object({ primaryDir: z.string() }),
+  },
+  PROJECT_DIR_INVALID: {
+    status: 400,
+    message: "The project directory is not valid on the target Computer.",
+    data: z.object({
+      computerId: z.string(),
+      path: z.string(),
+      reason: z.string(),
+    }),
   },
   MCP_SERVER_DUPLICATE: {
     status: 409,

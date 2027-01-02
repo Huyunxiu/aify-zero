@@ -83,9 +83,34 @@ vp exec playwright install chromium
 A Linux machine that cannot install the browser needs the manual steps in
 [`docs/testing/e2e.md`](../testing/e2e.md).
 
+## Container Isolation Tier
+
+The Local Computer reports `container` in `supportedIsolationTiers` only when the macOS
+Apple container probe succeeds. The CLI can be installed while its service is stopped, and
+a container run then fails with:
+
+```text
+Ensure container system service has been started with `container system start`.
+```
+
+Check and start the service before a container Isolation Tier acceptance:
+
+```bash
+container system status
+container system start --disable-kernel-install
+```
+
+Stop the service after the pass:
+
+```bash
+container system stop
+```
+
+`vp run doctor` does not check the container service.
+
 ## What doctor does not check
 
 It reads package directories, starts one short PTY probe, and checks whether a global `vp`
 launcher can resolve TypeScript through its `NODE_PATH`. It does not run a model, start a
-server, or look at configuration. A fresh CI install has every package, so CI does not
+server, check the container service, or look at configuration. A fresh CI install has every package, so CI does not
 run it; a local machine that disagrees with CI is where it helps.

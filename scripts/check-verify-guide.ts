@@ -8,7 +8,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { addedLines } from "./comment-language.js";
-import { findUnmappedE2eCases } from "./e2e-guide-coverage.js";
+import {
+  findUncoveredPanelViews,
+  findUnmappedE2eCases,
+  parsePickableViews,
+} from "./e2e-guide-coverage.js";
 import { findStaleGuideClaims } from "./verify-guide-claims.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -49,15 +53,43 @@ const problems = findStaleGuideClaims({
   changedPaths,
   documents,
 });
+const e2eGuide = readFileSync(
+  path.join(ROOT, "docs", "testing", "e2e.md"),
+  "utf-8"
+);
+const featureMap = readFileSync(
+  path.join(ROOT, "docs", "verify-aify-zero", "features", "README.md"),
+  "utf-8"
+);
 const unmappedE2e = findUnmappedE2eCases({
   changedPaths: changedE2ePaths,
-  e2eGuide: readFileSync(path.join(ROOT, "docs", "testing", "e2e.md"), "utf-8"),
-  featureMap: readFileSync(
-    path.join(ROOT, "docs", "verify-aify-zero", "features", "README.md"),
-    "utf-8"
-  ),
+  e2eGuide,
+  featureMap,
 });
-if (problems.length === 0 && unmappedE2e.length === 0) {
+const pickableViews = parsePickableViews(
+  readFileSync(
+    path.join(
+      ROOT,
+      "packages",
+      "ui",
+      "src",
+      "blocks",
+      "session-panel",
+      "views.tsx"
+    ),
+    "utf-8"
+  )
+);
+const uncoveredPanelViews =
+  pickableViews.length === 0
+    ? []
+    : findUncoveredPanelViews({ pickableViews, e2eGuide, featureMap });
+if (
+  problems.length === 0 &&
+  unmappedE2e.length === 0 &&
+  uncoveredPanelViews.length === 0 &&
+  pickableViews.length > 0
+) {
   process.exit(0);
 }
 
@@ -70,5 +102,25 @@ for (const problem of unmappedE2e) {
   console.error(
     `${problem.file}: add this case to docs/testing/e2e.md Cases by surface and docs/verify-aify-zero/features/README.md.`
   );
+}
+if (pickableViews.length === 0) {
+  console.error(
+    "packages/ui/src/blocks/session-panel/views.tsx: cannot read PICKABLE_VIEWS. Update scripts/e2e-guide-coverage.ts."
+  );
+}
+for (const problem of uncoveredPanelViews) {
+  if (problem.kind === "unmapped-view") {
+    console.error(
+      `${problem.view}: add a browser e2e case to VIEW_E2E_CASES in scripts/e2e-guide-coverage.ts and map it in docs/testing/e2e.md Cases by surface and docs/verify-aify-zero/features/README.md, or add the reason to VIEW_E2E_EXCEPTIONS.`
+    );
+  } else {
+    const target =
+      problem.kind === "missing-surface"
+        ? "docs/testing/e2e.md Cases by surface"
+        : "docs/verify-aify-zero/features/README.md";
+    console.error(
+      `${problem.file}: add this case to ${target} for the ${problem.view} panel view.`
+    );
+  }
 }
 process.exit(1);

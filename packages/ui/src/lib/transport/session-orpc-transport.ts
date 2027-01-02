@@ -169,6 +169,9 @@ export function createOrpcSessionTransport(
             ...(payload.projectId === undefined
               ? {}
               : { projectId: payload.projectId }),
+            ...(payload.computerId === undefined
+              ? {}
+              : { computerId: payload.computerId }),
             ...(payload.approvalPolicy === undefined
               ? {}
               : { approvalPolicy: payload.approvalPolicy }),

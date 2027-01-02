@@ -27,7 +27,14 @@ import type {
   Sandbox,
   SandboxAdapter,
   SandboxDescription,
+  SandboxGlobOptions,
+  SandboxGlobResult,
+  SandboxGrepOptions,
+  SandboxGrepResult,
   SandboxHandle,
+  SandboxPty,
+  SandboxPtyOptions,
+  SandboxPtySpawner,
 } from "../types";
 import {
   buildBwrapInvocation,
@@ -44,6 +51,8 @@ export const ISOLATED_ADAPTER = "isolated";
 export interface IsolatedSandboxOptions {
   /** 额外可写根，追加到项目目录与会话目录之后。 */
   readonly extraWritableRoots?: readonly string[];
+  /** Optional host PTY spawner injected by the server runtime. */
+  readonly spawnPty?: SandboxPtySpawner;
 }
 
 export interface IsolationProbeResult {
@@ -153,7 +162,10 @@ export function createIsolatedSandboxAdapter(
   return {
     name: ISOLATED_ADAPTER,
     acquire: async (input: AcquireSandboxInput): Promise<SandboxHandle> => {
-      const host = createHostSandbox(input);
+      const host = createHostSandbox(
+        input,
+        options.spawnPty === undefined ? {} : { spawnPty: options.spawnPty }
+      );
       const roots = buildWritePolicy({
         projectDirs: input.projectDirs,
         sessionDir: input.sessionDir,
@@ -188,6 +200,7 @@ class IsolatedSandbox implements Sandbox {
   readonly #home: string;
   readonly #isolatedHomeDir: string | undefined;
   readonly #baseEnv: NodeJS.ProcessEnv;
+  readonly openPty?: (options: SandboxPtyOptions) => Promise<SandboxPty>;
 
   constructor(
     host: Sandbox,
@@ -204,6 +217,11 @@ class IsolatedSandbox implements Sandbox {
       ...input.env,
       ...(input.homeDir === undefined ? {} : { HOME: input.homeDir }),
     };
+    if (host.openPty !== undefined) {
+      const hostOpenPty = host.openPty.bind(host);
+      // Operator interactive terminals run on the Computer host shell rather than under OS isolation.
+      this.openPty = (ptyOptions: SandboxPtyOptions) => hostOpenPty(ptyOptions);
+    }
   }
 
   #resolveEnv(options: ExecCommonOptions): NodeJS.ProcessEnv {
@@ -308,6 +326,24 @@ class IsolatedSandbox implements Sandbox {
     });
   }
 
+  async realpath(path: string): Promise<string> {
+    if (this.#host.realpath === undefined) {
+      return this.resolvePath(path);
+    }
+    return await this.#host.realpath(path);
+  }
+
+  async *readByteStream(
+    path: string,
+    options?: { readonly signal?: AbortSignal }
+  ): AsyncIterable<Uint8Array> {
+    if (this.#host.readByteStream === undefined) {
+      yield await this.#host.readFileBuffer(path);
+      return;
+    }
+    yield* this.#host.readByteStream(path, options);
+  }
+
   async *readTextStream(path: string): AsyncIterable<string> {
     if (this.#host.readTextStream === undefined) {
       throw new Error("This sandbox cannot stream text.");
@@ -320,6 +356,20 @@ class IsolatedSandbox implements Sandbox {
       throw new Error("This sandbox cannot read a file head.");
     }
     return await this.#host.readHead(path, bytes);
+  }
+
+  async glob(options: SandboxGlobOptions): Promise<SandboxGlobResult> {
+    if (this.#host.glob === undefined) {
+      throw new Error("This sandbox cannot run glob search.");
+    }
+    return await this.#host.glob(options);
+  }
+
+  async grep(options: SandboxGrepOptions): Promise<SandboxGrepResult> {
+    if (this.#host.grep === undefined) {
+      throw new Error("This sandbox cannot run grep search.");
+    }
+    return await this.#host.grep(options);
   }
 
   /**

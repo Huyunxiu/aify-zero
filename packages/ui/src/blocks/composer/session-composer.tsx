@@ -15,6 +15,7 @@ import {
   CornerRightDownIcon,
   Rows3Icon,
   ShieldCheckIcon,
+  SquareTerminalIcon,
 } from "@workspace/ui/icons";
 import type { ChatStatus } from "ai";
 import type { ReactNode } from "react";
@@ -42,6 +43,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTransparentTrigger,
+} from "../../components/select";
 import {
   Tooltip,
   TooltipContent,
@@ -119,6 +126,7 @@ export type SessionComposerProps = {
   onContinueInterrupted?: () => void;
   onModelChange: (model: ModelRef) => void;
   onModelEffortChange: (effort: ModelEffort) => void;
+  onComputerChange?: (computerId: string) => void;
   onProjectChange: (projectId: string | undefined) => void;
   /** Removes one queued item. */
   onQueueCancel: (itemId: string) => void;
@@ -147,6 +155,12 @@ export type SessionComposerProps = {
   pendingMessages: InboxItem[];
   /** The questionnaire whose form takes the Composer's place. */
   pendingQuestionnaire?: QuestionnairePart;
+  /** The target Computer id for this session. */
+  computerId?: string;
+  /** Locked once the session exists or a Project is attached. */
+  computerLocked?: boolean;
+  /** Available Computers for a project-less new session. */
+  computers?: readonly { id: string; name: string }[];
   /** The project the session runs in. */
   projectId?: string;
   /** A session keeps the project it was created in. */
@@ -338,6 +352,7 @@ export function SessionComposer({
   onModelChange,
   onModelEffortChange,
   onOpenTrace,
+  onComputerChange,
   onProjectChange,
   onQueueCancel,
   onQueueClear,
@@ -348,6 +363,9 @@ export function SessionComposer({
   onStopReplyOnly,
   pendingMessages,
   pendingQuestionnaire,
+  computerId,
+  computerLocked = false,
+  computers,
   projectId,
   projectLocked,
   projects,
@@ -508,13 +526,58 @@ export function SessionComposer({
             toolsEnd={toolsEnd}
           />
           {showConfiguration ? (
-            <div className="flex">
+            <div className="flex items-center gap-1">
               <ProjectSelect
                 locked={projectLocked}
                 onProjectChange={onProjectChange}
                 projectId={projectId}
                 projects={projects}
               />
+              {computers && computers.length > 1 && onComputerChange ? (
+                <Select
+                  disabled={computerLocked}
+                  items={computers.map((item) => ({
+                    label: item.name,
+                    value: item.id,
+                  }))}
+                  onValueChange={(value) => {
+                    if (!computerLocked && typeof value === "string") {
+                      onComputerChange(value);
+                    }
+                  }}
+                  value={computerId ?? computers[0]?.id}
+                >
+                  <SelectTransparentTrigger
+                    render={
+                      <ComposerButton
+                        aria-label={t("projects.dialog.computer")}
+                        className={cn(
+                          "max-w-44",
+                          computerLocked && "opacity-60"
+                        )}
+                        title={
+                          computerLocked
+                            ? t("sessions.computerLocked")
+                            : undefined
+                        }
+                      />
+                    }
+                  >
+                    <SquareTerminalIcon aria-hidden="true" className="size-4" />
+                    <span className="min-w-0 truncate">
+                      {computers.find((item) => item.id === computerId)?.name ??
+                        computers[0]?.name}
+                    </span>
+                  </SelectTransparentTrigger>
+                  <SelectContent align="start" alignItemWithTrigger={false}>
+                    {computers.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
             </div>
           ) : null}
         </>

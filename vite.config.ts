@@ -44,6 +44,8 @@ export default defineConfig({
       "packages/agent/tests/mcp/fixtures/**",
       // The end-to-end MCP server is a script: it has no types to read.
       "e2e/fixtures/**",
+      // Standalone CLI shim launching the compiled Worker bundle.
+      "packages/worker/bin/**",
       // The verify-guide MCP server is a script too.
       "docs/verify-aify-zero/fixtures/**",
       "packages/ui/src/components/**.tsx",

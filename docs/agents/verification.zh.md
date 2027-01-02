@@ -17,7 +17,7 @@
 | `vp check`                    | 有                            | 有                                                     |
 | 类型检查                      | 有                            | 有                                                     |
 | 测试                          | 只跑 `vp test --changed main` | 跑全量 `vp test`                                       |
-| 构建                          | 无                            | 有 `vp run -r build`                                   |
+| 构建                          | 只构建 Worker 包              | 先构建 Worker 包，再跑 `vp run -r build`               |
 | E2E                           | 无                            | 无                                                     |
 | 最终门禁                      | 不是                          | 是（本地检查）                                         |
 
@@ -40,15 +40,17 @@ vp run verify:changed
 - `vp run check:glossary --base main`
 - `vp check`
 - `vp run -r typecheck`
+- `vp run @workspace/worker#build`
 - `vp test --changed main`
 
-它覆盖迁移漂移、文档副本、注释语言、文档路径、验证指南中的过时说法、story、术语表、格式与 lint、类型检查，以及
+命令清单定义在 `scripts/run-gates.ts`。它覆盖迁移漂移、文档副本、注释语言、文档路径、
+验证指南中的过时说法、story、术语表、格式与 lint、类型检查、Worker 包构建，以及
 相对 `main` 改动涉及的测试。它不跑 `vp run -r build`、全量 `vp test` 或 e2e。它不是最终门禁。
 
 ### `vp run ready`
 
-`vp run ready` 跑同一组检查，但测试换成全量 `vp test`，并加上 `vp run -r build`。它不跑
-e2e。
+`vp run ready` 跑同一组检查，在运行全量 `vp test` 前构建 Worker 包，并加上 `vp run -r build`。它不跑
+e2e。CI 使用 `--base <sha>` 运行该任务，让改动文件检查读取拉取请求的基提交。
 
 只在代码冻结后、标 PR Ready 前跑一次 `vp run ready`；或者用同一 HEAD 上的绿灯 CI。不要在
 每次修复后跑。
@@ -63,6 +65,17 @@ e2e。
 `docs/verify-aify-zero/features/README.md` 的特性地图。缺少任意一处时，
 `check:verify-guide` 会失败。
 
+某个界面视图调用的服务器路由、工具或 Sandbox 动作，也是该界面表面的一部分。改动涉及这条
+路径时，在 Audit 前跑通该视图的 e2e 用例。
+
+`check:verify-guide` 还要求 `packages/ui/src/blocks/session-panel/views.tsx` 中每个可选的会话
+面板视图都指向一个在两个验收入口都已登记的浏览器 e2e 用例，或在
+`scripts/e2e-guide-coverage.ts` 中写明显式原因。新可选视图既没有用例也没有原因时，检查会失败。
+
+验收标准点名某种验证产物时（例如「Files/Changes/Terminal 的 UI E2E」），Spec 审查与 Audit
+必须引用仓库中的具体文件及其 `N passed` 行。文件不存在时，记为 Must-Fix，或在门禁通过前把
+缺失的产物作为 Follow-Up 写进 issue。
+
 最终输出里的 `N passed` 行是 Audit 证据的一部分。`verify:changed` 或 `vp run ready`
 通过不能代替它：这两条命令不会启动浏览器或 API 进程。用例还没跑时，Audit 的界面覆盖表把
 该行标为 `UNEXECUTED`，不是 `PROVEN`。
@@ -74,6 +87,13 @@ error-context 输出贴进对话。E2E 用例失败时，先读断言和 `error-
 这些不够时，才打开 `trace.zip`、截图或完整日志。
 
 不要降低最终门禁。完整检查、相关 e2e 用例和 live acceptance 都不能省。
+
+### 证据必须让评审者能够打开
+
+不要把被忽略的 `.e2e/` 目录里的路径作为 PR 或 issue 中唯一的验收证据。评审者打不开该文件，
+清理 worktree 也会删除它。把报告、截图或日志附到 PR 或 issue，或把关键输出行贴进 PR / issue
+正文。提交到仓库的验证脚本可以在重新生成证据时按路径引用。Linear 使用文件上传工具上传报告
+与截图，并把返回的 Markdown 贴进评论；GitHub 贴关键输出行，需要图片时链接到 Linear 评论。
 
 ### `.e2e` 下的临时探针
 

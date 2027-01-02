@@ -1,13 +1,7 @@
-import type { RouterHistory } from "@tanstack/react-router";
-import {
-  Outlet,
-  useMatchRoute,
-  useNavigate,
-  useRouter,
-  useRouterState,
-} from "@tanstack/react-router";
+import { Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { Island, IslandGroup } from "@workspace/ui/blocks/island";
 import { RouteOverlayDialog } from "@workspace/ui/blocks/route-overlay-dialog";
+import { useRouteOverlayClose } from "@workspace/ui/blocks/route-overlay-history";
 import { SETTINGS_SECTIONS } from "@workspace/ui/blocks/settings/sections";
 import { DesktopTitleBar } from "@workspace/ui/blocks/title-bar";
 import {
@@ -24,7 +18,6 @@ import {
 } from "@workspace/ui/components/sidebar";
 import { ChevronLeft } from "@workspace/ui/icons";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
-import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -36,31 +29,8 @@ import { useTranslation } from "react-i18next";
 export const SettingsLayout = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  // `useRouter` is untyped until the app registers its router; the annotation
-  // turns its history back into something a reader can call.
-  const { history }: { history: RouterHistory } = useRouter();
   const matchRoute = useMatchRoute();
-
-  // The history entry that opened settings. Sections are pushed on top of it, so
-  // closing has to step over all of them: one step back per section would land
-  // the reader on the previous section instead of the app.
-  const index = useRouterState({
-    select: (state) => state.location.state.__TSR_index,
-  });
-  const entryIndex = React.useRef(index);
-
-  const close = (): void => {
-    const steps = index - entryIndex.current + 1;
-
-    if (history.canGoBack() && steps > 0) {
-      history.go(-steps);
-
-      return;
-    }
-
-    // A visit that starts at a section has nothing behind it.
-    void navigate({ replace: true, to: "/sessions" });
-  };
+  const { close } = useRouteOverlayClose("__aifySettingsEntryIndex");
 
   return (
     <RouteOverlayDialog

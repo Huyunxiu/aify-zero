@@ -62,6 +62,8 @@ export function createSessionRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/sessions" })
     .errors({
       BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
+      COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND,
+      COMPUTER_UNAVAILABLE: ErrorMap.COMPUTER_UNAVAILABLE,
       MODEL_NOT_FOUND: ErrorMap.MODEL_NOT_FOUND,
       PROVIDER_KEY_MISSING: ErrorMap.PROVIDER_KEY_MISSING,
       MODEL_UNSUPPORTED_INPUT: ErrorMap.MODEL_UNSUPPORTED_INPUT,
@@ -77,8 +79,10 @@ export function createSessionRouter(runtime: ServerRuntime) {
         model: ModelRef;
         modelEffort?: string;
         botId?: string;
-        /** `null` explicitly detaches any project; `undefined` inherits the Bot default. */
+        /** Attached Project id; omitted or `null` starts a project-less session. */
         projectId?: string | null;
+        /** Explicit target Computer id for a project-less session. */
+        computerId?: string;
         inboxId?: string;
         /** The Approval Policy for the first write. The layer ignores it when the row exists; use setApprovalPolicy then. */
         approvalPolicy?: string;
@@ -105,6 +109,9 @@ export function createSessionRouter(runtime: ServerRuntime) {
         ...(input.projectId === undefined
           ? {}
           : { projectId: input.projectId }),
+        ...(input.computerId === undefined
+          ? {}
+          : { computerId: input.computerId }),
         ...(input.inboxId === undefined ? {} : { inboxId: input.inboxId }),
         ...(approvalPolicy === undefined ? {} : { approvalPolicy }),
       });

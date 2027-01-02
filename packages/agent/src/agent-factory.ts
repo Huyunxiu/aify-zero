@@ -105,6 +105,8 @@ export interface SessionHostConfig {
   /** Private directory of the current session. */
   sessionDir: string;
   projectId?: string;
+  /** Target Computer id locked onto this session. */
+  computerId?: string;
   /** Owning Bot identifier. */
   botId?: string;
   /** Session kind (`main`, `subagent`, `side`, `automation`). */
@@ -312,6 +314,9 @@ export async function createSessionAgent(
     projectDirs: options.projectDirs,
     sessionDir: options.sessionDir,
     projectId: options.projectId,
+    ...(options.computerId === undefined
+      ? {}
+      : { computerId: options.computerId }),
     botId: options.botId,
     botWorkspaceDir: options.botWorkspaceDir,
     ...(options.botInstructions === undefined
@@ -390,6 +395,9 @@ export async function createSessionAgent(
         : { adapter: options.approvalAdapter }),
       sandbox: options.sandbox,
       projectDirs: options.projectDirs,
+      ...(options.computerId === undefined
+        ? {}
+        : { computerId: options.computerId }),
       allowRules: options.allowRules ?? [],
       persistentRuleScope,
       gateway: agent.gateway,

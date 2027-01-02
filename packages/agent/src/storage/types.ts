@@ -76,6 +76,8 @@ export type SessionRecord = {
    */
   delegateBotId: string | null;
   projectId: string | null;
+  /** Target Computer locked when this session was created. */
+  computerId?: string;
   /**
    * `main`, `side`, `automation`, or `subagent`.
    *
@@ -118,6 +120,7 @@ export type SessionWrite = {
   /** The target Bot of a Delegated Bot child; null for a built-in Subagent. */
   delegateBotId?: string | null;
   projectId?: string | null;
+  computerId?: string;
   kind?: SessionKind;
   activeHeadId?: string | null;
   forkedFromSessionId?: string | null;

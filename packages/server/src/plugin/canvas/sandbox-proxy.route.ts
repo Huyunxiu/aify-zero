@@ -2,15 +2,22 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { mediaTypeOfPath } from "@workspace/agent-client";
+import { pathApiFor } from "@workspace/sandbox";
 import type { Context, Hono } from "hono";
 
 import type { HonoEnv } from "../../hono-env";
+import { readFileBytes } from "../../routers/workspace/workspace.files";
+import { resolveRegularFile } from "../../routers/workspace/workspace.paths";
+import type { ResolveSessionWorkspace } from "../../routers/workspace/workspace.service";
 import type { SQLiteDeliverableStore } from "../../storage/deliverable-store";
 import type { BuiltInPluginRegistry } from "../builtin-plugins";
 import { resolveContainedPackagePath } from "../path-containment";
 import type { PluginRenderAuthority } from "./render-authority";
 import { buildPluginViewCsp } from "./render-ticket";
-import type { PluginRenderTicketStore } from "./render-ticket";
+import type {
+  PluginRenderTicketStore,
+  StaticDeliverableTicketBinding,
+} from "./render-ticket";
 
 /**
  * Render the minimal double-iframe Sandbox Proxy wrapper used when
@@ -63,6 +70,76 @@ export interface PluginSandboxRouteDeps {
     "resolveRevisionFile"
   >;
   readonly builtInPlugins?: BuiltInPluginRegistry;
+  readonly resolveSessionWorkspace?: ResolveSessionWorkspace;
+}
+
+/**
+ * Read one workspace-backed preview file exclusively through the session's
+ * Sandbox seam while enforcing containment inside `binding.rootPath`.
+ */
+async function readWorkspacePreviewAsset(
+  resolveSessionWorkspace: ResolveSessionWorkspace | undefined,
+  binding: Extract<StaticDeliverableTicketBinding, { kind: "workspace" }>,
+  relativeTarget: string
+): Promise<{
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly mediaType: string;
+} | null> {
+  if (resolveSessionWorkspace === undefined) {
+    return null;
+  }
+  const normalizedRel = path.posix.normalize(
+    relativeTarget.replace(/^\.\/+/u, "")
+  );
+  if (
+    normalizedRel === "" ||
+    normalizedRel === "." ||
+    normalizedRel === ".." ||
+    normalizedRel.startsWith("../") ||
+    path.posix.isAbsolute(normalizedRel) ||
+    normalizedRel.includes("\\")
+  ) {
+    return null;
+  }
+  const api = pathApiFor(binding.rootPath);
+  const rootCanonical = api.resolve(binding.rootPath);
+  const targetPath = api.resolve(rootCanonical, ...normalizedRel.split("/"));
+  const relCheck = api.relative(rootCanonical, targetPath);
+  if (
+    relCheck === ".." ||
+    relCheck.startsWith(`..${api.sep}`) ||
+    api.isAbsolute(relCheck)
+  ) {
+    return null;
+  }
+  try {
+    const workspace = await resolveSessionWorkspace(binding.sessionId);
+    const resolved = await resolveRegularFile(workspace, targetPath);
+    const realRoot =
+      workspace.sandbox.realpath === undefined
+        ? rootCanonical
+        : await workspace.sandbox
+            .realpath(rootCanonical)
+            .catch(() => rootCanonical);
+    const realRel = api.relative(
+      api === path.win32 ? realRoot.toLowerCase() : realRoot,
+      api === path.win32 ? resolved.realPath.toLowerCase() : resolved.realPath
+    );
+    if (
+      realRel === ".." ||
+      realRel.startsWith(`..${api.sep}`) ||
+      api.isAbsolute(realRel)
+    ) {
+      return null;
+    }
+    const file = await readFileBytes(workspace, targetPath);
+    return {
+      bytes: file.data,
+      mediaType: mediaTypeOfPath(resolved.realPath),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -142,18 +219,16 @@ export function registerPluginSandboxRoutes(
         }
       }
 
-      try {
-        const resolved = resolveContainedPackagePath(
-          binding.rootPath,
-          `./${targetRel}`,
-          { allowMissing: false }
-        );
-        const bytes = readFileSync(resolved);
-        headers.set("content-type", mediaTypeOfPath(resolved));
-        return new Response(bytes, { status: 200, headers });
-      } catch {
+      const asset = await readWorkspacePreviewAsset(
+        deps.resolveSessionWorkspace,
+        binding,
+        targetRel
+      );
+      if (asset === null) {
         return c.text("Asset not found", 404);
       }
+      headers.set("content-type", asset.mediaType);
+      return new Response(asset.bytes, { status: 200, headers });
     }
 
     // Only server-captured dynamic resources may execute in a sandboxed frame.
@@ -363,18 +438,16 @@ export function registerPluginSandboxRoutes(
         return c.text("Asset not found", 404);
       }
     }
-    try {
-      const resolved = resolveContainedPackagePath(
-        binding.rootPath,
-        `./${binding.entryPath.replace(/^\.\/+/, "")}`,
-        { allowMissing: false }
-      );
-      const bytes = readFileSync(resolved);
-      headers.set("content-type", mediaTypeOfPath(resolved));
-      return new Response(bytes, { status: 200, headers });
-    } catch {
+    const asset = await readWorkspacePreviewAsset(
+      deps.resolveSessionWorkspace,
+      binding,
+      binding.entryPath
+    );
+    if (asset === null) {
       return c.text("Asset not found", 404);
     }
+    headers.set("content-type", asset.mediaType);
+    return new Response(asset.bytes, { status: 200, headers });
   });
 
   app.get("/api/plugin-sandbox/render/:ticket/*", async (c) => {

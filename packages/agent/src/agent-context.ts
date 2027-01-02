@@ -65,6 +65,8 @@ export type AgentContextOptions = {
    * 没有项目归属的调用方可以省略。
    */
   projectId?: string;
+  /** Target Computer locked onto this session. */
+  computerId?: string;
   /** Owning Bot identifier for this session. */
   botId?: string;
   /** Persistent workspace directory of the owning Bot. */
@@ -156,6 +158,7 @@ export class AgentContext {
   sessionId: string;
   sessionDir: string;
   projectId?: string;
+  computerId?: string;
   botId?: string;
   botWorkspaceDir?: string;
   botInstructions?: string;
@@ -205,6 +208,7 @@ export class AgentContext {
     this.sessionId = options.sessionId;
     this.sessionDir = options.sessionDir;
     this.projectId = options.projectId;
+    this.computerId = options.computerId;
     this.botId = options.botId;
     this.botWorkspaceDir = options.botWorkspaceDir;
     this.botInstructions = options.botInstructions;

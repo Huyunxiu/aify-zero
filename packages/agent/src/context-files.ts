@@ -2,6 +2,8 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
+import { pathApiFor } from "@workspace/sandbox";
+import type { Sandbox } from "@workspace/sandbox";
 import { logger } from "@workspace/shared/logger";
 
 import { getGlobalResourceRoots } from "./resource-dirs.js";
@@ -249,6 +251,201 @@ export function loadProjectContextFiles(
     }
 
     const parentDir = dirname(currentDir);
+    if (parentDir === currentDir) {
+      break;
+    }
+    currentDir = parentDir;
+  }
+
+  contextFiles.push(...ancestorContextFiles);
+
+  return contextFiles;
+}
+
+async function canonicalizeSandboxPath(
+  sandbox: Sandbox,
+  targetPath: string
+): Promise<string> {
+  if (sandbox.realpath === undefined) {
+    return targetPath;
+  }
+  try {
+    return await sandbox.realpath(targetPath);
+  } catch {
+    return targetPath;
+  }
+}
+
+async function loadContextFileFromDirViaSandbox(
+  sandbox: Sandbox,
+  dir: string,
+  api: ReturnType<typeof pathApiFor>
+): Promise<ContextFile | null> {
+  for (const filename of CONTEXT_FILE_NAMES) {
+    const filePath = api.join(dir, filename);
+    try {
+      const info = await sandbox.stat(filePath);
+      if (!info.isFile) {
+        continue;
+      }
+      return {
+        path: filePath,
+        content: stripBom(await sandbox.readFile(filePath)),
+      };
+    } catch {
+      // Missing, unreadable, or outside container mount: continue to next candidate.
+    }
+  }
+  return null;
+}
+
+async function findGitPathsViaSandbox(
+  sandbox: Sandbox,
+  cwd: string,
+  api: ReturnType<typeof pathApiFor>
+): Promise<GitPaths | null> {
+  let dir = cwd;
+
+  while (true) {
+    const gitPath = api.join(dir, ".git");
+    try {
+      const info = await sandbox.stat(gitPath);
+      if (info.isFile) {
+        const rawGit = await sandbox.readFile(gitPath);
+        const content = rawGit.trim();
+        if (content.startsWith("gitdir: ")) {
+          const gitDir = api.resolve(dir, content.slice(8).trim());
+          if (!(await sandbox.exists(api.join(gitDir, "HEAD")))) {
+            return null;
+          }
+          const commonDirPath = api.join(gitDir, "commondir");
+          let commonGitDir = gitDir;
+          if (await sandbox.exists(commonDirPath)) {
+            const rawCommon = await sandbox.readFile(commonDirPath);
+            commonGitDir = api.resolve(gitDir, rawCommon.trim());
+          }
+          return { repoDir: dir, commonGitDir };
+        }
+      } else if (info.isDirectory) {
+        if (!(await sandbox.exists(api.join(gitPath, "HEAD")))) {
+          return null;
+        }
+        return { repoDir: dir, commonGitDir: gitPath };
+      }
+    } catch {
+      // Ignore missing or denied `.git` probes as we walk upward.
+    }
+
+    const parent = api.dirname(dir);
+    if (parent === dir) {
+      return null;
+    }
+    dir = parent;
+  }
+}
+
+async function findShadowedContextFileViaSandbox(
+  sandbox: Sandbox,
+  cwd: string,
+  api: ReturnType<typeof pathApiFor>
+): Promise<string | undefined> {
+  const gitPaths = await findGitPathsViaSandbox(sandbox, cwd, api);
+  if (!gitPaths) {
+    return undefined;
+  }
+
+  const commonGitDir = await canonicalizeSandboxPath(
+    sandbox,
+    gitPaths.commonGitDir
+  );
+  const worktreeRoot = await canonicalizeSandboxPath(sandbox, gitPaths.repoDir);
+  const mainRepoRoot = api.dirname(commonGitDir);
+
+  if (!worktreeRoot.startsWith(`${mainRepoRoot}${api.sep}`)) {
+    return undefined;
+  }
+  if (
+    (await canonicalizeSandboxPath(sandbox, api.join(mainRepoRoot, ".git"))) !==
+    commonGitDir
+  ) {
+    return undefined;
+  }
+
+  const worktreeContextFile = await loadContextFileFromDirViaSandbox(
+    sandbox,
+    worktreeRoot,
+    api
+  );
+  return worktreeContextFile
+    ? api.join(mainRepoRoot, api.basename(worktreeContextFile.path))
+    : undefined;
+}
+
+/**
+ * Load Brain-owned global and Bot context files from the Brain, while reading
+ * Project ancestor `AGENTS.md` / `CLAUDE.md` files exclusively through `sandbox`.
+ */
+export async function loadProjectContextFilesViaSandbox(
+  options: LoadProjectContextFilesOptions & { readonly sandbox: Sandbox }
+): Promise<ContextFile[]> {
+  const resolvedGlobalDirs = (options.globalDirs ?? getGlobalContextDirs()).map(
+    resolveInput
+  );
+
+  const contextFiles: ContextFile[] = [];
+  const seenPaths = new Set<string>();
+
+  for (const dir of resolvedGlobalDirs) {
+    const globalContext = loadContextFileFromDir(dir);
+    if (globalContext && !seenPaths.has(globalContext.path)) {
+      contextFiles.push(globalContext);
+      seenPaths.add(globalContext.path);
+    }
+  }
+
+  if (options.botHomeDir) {
+    const botContext = loadContextFileFromDir(resolveInput(options.botHomeDir));
+    if (botContext && !seenPaths.has(botContext.path)) {
+      contextFiles.push(botContext);
+      seenPaths.add(botContext.path);
+    }
+  }
+
+  if (options.scanProject === false) {
+    return contextFiles;
+  }
+
+  const { sandbox } = options;
+  const resolvedCwd = sandbox.resolvePath(options.cwd);
+  const api = pathApiFor(resolvedCwd);
+  const ancestorContextFiles: ContextFile[] = [];
+  const shadowedContextFile = await findShadowedContextFileViaSandbox(
+    sandbox,
+    resolvedCwd,
+    api
+  );
+  let currentDir = resolvedCwd;
+
+  while (true) {
+    const contextFile = await loadContextFileFromDirViaSandbox(
+      sandbox,
+      currentDir,
+      api
+    );
+    const isShadowed =
+      shadowedContextFile !== undefined &&
+      contextFile !== null &&
+      api.join(
+        await canonicalizeSandboxPath(sandbox, currentDir),
+        api.basename(contextFile.path)
+      ) === shadowedContextFile;
+
+    if (contextFile && !isShadowed && !seenPaths.has(contextFile.path)) {
+      ancestorContextFiles.unshift(contextFile);
+      seenPaths.add(contextFile.path);
+    }
+
+    const parentDir = api.dirname(currentDir);
     if (parentDir === currentDir) {
       break;
     }

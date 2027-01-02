@@ -63,6 +63,10 @@ export interface DataPaths {
   getSessionAssetsDir(sessionId: string): string;
   /** Root directory holding immutable Install Revision snapshots (`<dataDir>/plugins`). */
   getPluginsRootDir(): string;
+  /** Permanent cryptographic Brain Identity file (`<dataDir>/brain-identity.json`). */
+  getBrainIdentityPath(): string;
+  /** Persisted Brain network access configuration (`<dataDir>/network-access.json`). */
+  getNetworkAccessPath(): string;
   /** Parent directory holding all Install Revisions for one Install Record (`<dataDir>/plugins/<installId>`). */
   getPluginInstallDir(installId: string): string;
   /** Immutable read-only Install Revision directory (`<dataDir>/plugins/<installId>/<revision>`). */
@@ -115,6 +119,12 @@ export function createDataPaths(dataDir: string): DataPaths {
     join(getSessionDir(sessionId), "assets");
 
   const getPluginsRootDir = (): string => join(dataDir, "plugins");
+
+  const getBrainIdentityPath = (): string =>
+    join(dataDir, "brain-identity.json");
+
+  const getNetworkAccessPath = (): string =>
+    join(dataDir, "network-access.json");
 
   const getPluginInstallDir = (installId: string): string =>
     join(getPluginsRootDir(), assertSafePluginSegment(installId, "installId"));
@@ -178,6 +188,8 @@ export function createDataPaths(dataDir: string): DataPaths {
     getBotIsolatedHomeDir,
     getBotAssetsDir,
     getSessionAssetsDir,
+    getBrainIdentityPath,
+    getNetworkAccessPath,
     getPluginsRootDir,
     getPluginInstallDir,
     getPluginRevisionDir,

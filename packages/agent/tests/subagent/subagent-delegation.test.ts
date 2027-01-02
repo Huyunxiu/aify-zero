@@ -268,6 +268,9 @@ const writableStore = (): AgentStore => {
         botId: write.botId ?? "default",
         delegateBotId: write.delegateBotId ?? null,
         projectId: write.projectId ?? null,
+        ...(write.computerId === undefined
+          ? {}
+          : { computerId: write.computerId }),
         kind: write.kind ?? "main",
         activeHeadId: null,
         activeStreamId: null,
@@ -515,6 +518,101 @@ describe("Bot Delegation authority", () => {
       approvalPolicy: "readonly",
     });
     expect(builds[0]?.turns).toHaveLength(1);
+  });
+
+  test("persists a project-less Delegated Bot's defaultComputerId and inherits the parent's Computer when a Project is attached", async () => {
+    const store = writableStore();
+    const delegatable = [
+      {
+        id: "bot-linux",
+        name: "Linux Bot",
+        description: "Runs on Linux",
+        defaultComputerId: "comp-linux",
+      },
+    ];
+    const supervisor = new SubagentSupervisor({
+      store,
+      registry: new SessionEventRegistry<AgentToolSet>(),
+      resolveSubagentHost: () =>
+        Promise.resolve({
+          host: {
+            projectDirs: ["/tmp"],
+            sessionDir: "/tmp/child",
+            sandbox: testSandbox("/tmp", "/tmp/child"),
+            resolveModel: testResolveModel,
+            botId: "parent-bot",
+          },
+          model: { ref: testModel("specialist") },
+          approvalPolicy: "edit",
+          botName: "Linux Bot",
+          botAvatarPath: null,
+        }),
+      createDelegatedAgent: () => Promise.reject(new Error("assembled")),
+    });
+
+    const projectLessParent = {
+      sessionId: "parent-projectless",
+      context: {
+        model: testModel(),
+        botId: "parent-bot",
+        computerId: "local",
+        delegatableBots: delegatable,
+        instructionsSections: [],
+      },
+      tools: {},
+      toolExposure: new Map(),
+      toolRoute: new Map(),
+      resolveModel: testResolveModel,
+      approvalPolicy: "edit",
+      extensions: { capability: () => {} },
+    } as unknown as Agent;
+
+    await expect(
+      supervisor.forParent(projectLessParent).create({
+        botId: "bot-linux",
+        prompt: "Check kernel.",
+        description: "Linux check",
+        toolCallId: "call-linux",
+      })
+    ).rejects.toThrow("assembled");
+
+    const projectAttachedParent = {
+      sessionId: "parent-project",
+      context: {
+        model: testModel(),
+        botId: "parent-bot",
+        projectId: "proj-mac",
+        computerId: "comp-mac",
+        delegatableBots: delegatable,
+        instructionsSections: [],
+      },
+      tools: {},
+      toolExposure: new Map(),
+      toolRoute: new Map(),
+      resolveModel: testResolveModel,
+      approvalPolicy: "edit",
+      extensions: { capability: () => {} },
+    } as unknown as Agent;
+
+    await expect(
+      supervisor.forParent(projectAttachedParent).create({
+        botId: "bot-linux",
+        prompt: "Check repo.",
+        description: "Project check",
+        toolCallId: "call-project",
+      })
+    ).rejects.toThrow("assembled");
+
+    const children = await store.listChildSessions("parent-projectless");
+    expect(
+      children.map((row) => ({
+        parentSessionId: row.parentSessionId,
+        computerId: row.computerId,
+      }))
+    ).toStrictEqual([
+      { parentSessionId: "parent-projectless", computerId: "comp-linux" },
+      { parentSessionId: "parent-project", computerId: "comp-mac" },
+    ]);
   });
 
   test("a capability bound to the parent refuses the same Bot", async () => {

@@ -16,7 +16,7 @@ Use the fast check in the repair loop. Use the full gate after the code is froze
 | `vp check`                                    | Yes                                | Yes                                                                         |
 | Type checks                                   | Yes                                | Yes                                                                         |
 | Tests                                         | `vp test --changed main`           | `vp test`, all tests                                                        |
-| Build                                         | No                                 | `vp run -r build`                                                           |
+| Build                                         | Worker bundle only                 | Worker bundle, then `vp run -r build`                                       |
 | E2E                                           | No                                 | No                                                                          |
 | Final gate                                    | No                                 | Yes, for local checks                                                       |
 
@@ -39,17 +39,20 @@ It runs these checks in this order:
 - `vp run check:glossary --base main`
 - `vp check`
 - `vp run -r typecheck`
+- `vp run @workspace/worker#build`
 - `vp test --changed main`
 
-It covers migration drift, document copies, comment language, document paths, stale
-verification-guide claims, stories, the glossary, format and lint, type checks, and the
-tests that the change touches against `main`. It does not run `vp run -r build`, the full `vp test`, or
+The command list lives in `scripts/run-gates.ts`. It covers migration drift, document
+copies, comment language, document paths, stale verification-guide claims, stories, the
+glossary, format and lint, type checks, the Worker bundle build, and the tests that the
+change touches against `main`. It does not run `vp run -r build`, the full `vp test`, or
 e2e. It is not the final gate.
 
 ### `vp run ready`
 
-`vp run ready` runs the same checks with the full `vp test` and adds `vp run -r build`. It
-does not run e2e.
+`vp run ready` runs the same checks, builds the Worker bundle before the full `vp test`, and
+adds `vp run -r build`. It does not run e2e. CI runs this task with `--base <sha>` so the
+changed-file checks read the pull request base commit.
 
 Run `vp run ready` once, after code freeze and before you mark the PR Ready. Or use a green
 CI run at the same HEAD. Do not run it after each fix.
@@ -65,6 +68,20 @@ table in `docs/testing/e2e.md` and the feature map in
 `docs/verify-aify-zero/features/README.md`. `check:verify-guide` fails when either
 mapping is missing.
 
+A server route, tool, or Sandbox action that a UI view calls is part of that UI surface.
+When a change touches that path, run the view's e2e case before Audit.
+
+`check:verify-guide` also requires each pickable Session Panel view in
+`packages/ui/src/blocks/session-panel/views.tsx` to name a browser e2e case that is mapped
+in both acceptance entry points, or to carry an explicit reason in
+`scripts/e2e-guide-coverage.ts`. A new pickable view without a case or a reason fails the
+check.
+
+When an acceptance criterion names a verification artifact (for example, "UI E2E for
+Files/Changes/Terminal"), the Spec review and Audit must cite the repository file and its
+`N passed` line for that artifact. When no such file exists, record a Must-Fix finding or
+write the missing artifact into the issue as a Follow-Up before the gate passes.
+
 The final `N passed` line is part of the Audit evidence. A green `verify:changed` or
 `vp run ready` does not replace it: those commands do not start the browser or the API
 process. While the case has not run, the Audit surface table marks that row `UNEXECUTED`,
@@ -79,6 +96,16 @@ screenshots, or the whole log only when that small view is not enough.
 
 Do not lower the final gate. The full checks, the relevant e2e cases, and live acceptance
 are all required.
+
+### Evidence must be reachable for reviewers
+
+Do not cite a path under the ignored `.e2e/` tree as the only acceptance evidence in a PR
+or an issue. A reviewer cannot open that file, and worktree cleanup deletes it. Attach the
+report, screenshots, or logs to the PR or issue, or paste the decisive output lines into the
+PR or issue body. A committed verification script may be cited by path when it regenerates
+the evidence. For Linear, upload the report and screenshots with the file upload tool and
+post the returned markdown in a comment. For GitHub, paste the decisive output lines and
+link the Linear comment when images are needed.
 
 ### Scratch probes under `.e2e`
 

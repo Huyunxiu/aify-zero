@@ -342,3 +342,59 @@ standard `aify-plugin.json` **Plugin Manifest**. It runs over an in-process MCP 
 be uninstalled, and can be disabled globally on the Capabilities Page or per **Bot** so a
 third-party **Plugin** can replace it.
 _Avoid_: 内核扩展, 系统插件, system plugin, bundled extension
+
+**Computer (电脑)**:
+One registered execution machine (physical Mac, Windows, or Linux host, VPS, or future cloud
+environment) that runs sessions through a **Worker**. It owns its OS capabilities, default
+**Isolation Tier**, machine environment variables, and optional computer-local `stdio` MCP Servers.
+_Avoid_: Node, Machine, 节点, 机器, Host
+
+**Local Computer (本机电脑)**:
+The built-in **Computer** (`id = "local"`) running in-process on the same machine as the control
+plane server. It cannot be deleted and supplies the zero-configuration single-machine default.
+_Avoid_: 默认主机, 本机节点, Host 节点
+
+**Remote Computer (远端电脑)**:
+A **Computer** outside the control plane server process, connected through an outbound reverse
+WebSocket (**Computer Token**) or an on-demand SSH stdio tunnel.
+_Avoid_: 远程节点, 远端沙箱, 云沙箱
+
+**Pairing Code (配对码)**:
+A short-lived, single-use credential minted by the control plane server to pair a new **Remote
+Computer** and exchange it for one permanent **Computer Token**. It is distinct from a **Sign-in
+Ticket**, which signs in a user device.
+_Avoid_: 登录票据, 邀请码, pairing token
+
+**Computer Token (电脑令牌)**:
+A revocable long-lived credential identifying one **Remote Computer** on the worker WebSocket
+channel. The server stores only its hash; it is distinct from an **Access Token**, **Provider
+Key**, **Authorization Token**, and **Managed Secret**.
+_Avoid_: Access Token, API key, 设备令牌, worker secret
+
+**Brain Identity (大脑身份)**:
+The permanent cryptographic identity of one control plane server, persisted at
+`<dataRoot>/brain-identity.json` (`0o600`). It holds an Ed25519 signing keypair, an X25519
+key-exchange keypair, and the derived `brainId` (`aify_br_<base64url>`). Every **Worker** verifies
+`brainId` on `/health` and, when it knows `brainPublicKey`, verifies the Ed25519 signature over a
+fresh challenge nonce to reject replayed responses.
+_Avoid_: Server ID, Instance ID, 节点标识, 主机 ID
+
+**Reachable Endpoint (可达端点)**:
+One candidate network address for reaching the control plane (`lan`, `tailnet`, `public`, `relay`,
+or `loopback`) produced by `BrainAccessService`. Its `reachable` flag equals the intersection of the
+server's active listener scope and the candidate network path; when listening only on `127.0.0.1`,
+local LAN and Tailnet IP candidates are marked `reachable: false` (`loopback_only`).
+_Avoid_: Server URL, Host Address, 猜测地址, 监听地址
+
+**Access Mode (访问模式)**:
+The effective network exposure state of the control plane: `loopback_only` (default stealth on
+`127.0.0.1`, no mDNS), `lan` (bound on `0.0.0.0` with a persistent fixed port and optional
+`_aify-brain._tcp.local` mDNS broadcast), or `public` (an explicit public origin or active
+`tailscale serve` HTTPS origin is available).
+_Avoid_: Network Mode, Exposure Level, 监听模式, 局域网开关
+
+**Blind Relay (盲中继)**:
+An optional stateless ciphertext-forwarding relay configured in `<dataRoot>/network-access.json`
+(`relays[]`) and represented as a `relay` **Reachable Endpoint**. End-to-end encryption keeps tokens,
+RPC payloads, and workspace bytes opaque to the relay node.
+_Avoid_: Tunnel, Proxy Server, 明文代理, 云隧道

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 
-import { casesBySurface, findUnmappedE2eCases } from "./e2e-guide-coverage.js";
+import {
+  casesBySurface,
+  findUncoveredPanelViews,
+  findUnmappedE2eCases,
+  parsePickableViews,
+} from "./e2e-guide-coverage.js";
 
 const e2eGuide = [
   "# End-to-end tests",
@@ -79,5 +84,108 @@ describe(findUnmappedE2eCases, () => {
         featureMap: "",
       })
     ).toStrictEqual([]);
+  });
+});
+
+describe(parsePickableViews, () => {
+  test("reads the ordered names from the views table", () => {
+    const source = [
+      "export const PICKABLE_VIEWS = [",
+      '  "activity",',
+      '  "files",',
+      '  "terminal",',
+      "] as const satisfies readonly OpenablePanelView[];",
+    ].join("\n");
+
+    expect(parsePickableViews(source)).toStrictEqual([
+      "activity",
+      "files",
+      "terminal",
+    ]);
+  });
+
+  test("returns an empty list when the table shape changed", () => {
+    expect(parsePickableViews("export const OTHER = [];")).toStrictEqual([]);
+  });
+});
+
+describe(findUncoveredPanelViews, () => {
+  const mappedGuide = [
+    "## Cases by surface",
+    "| Files | `files.e2e.ts` |",
+    "## What the cases do",
+  ].join("\n");
+  const mappedFeatures = "| Files | `files.e2e.ts` |";
+
+  test("accepts a pickable view whose case is mapped in both entry points", () => {
+    expect(
+      findUncoveredPanelViews({
+        pickableViews: ["files"],
+        e2eGuide: mappedGuide,
+        featureMap: mappedFeatures,
+        viewCases: { files: ["e2e/files.e2e.ts"] },
+        exceptions: {},
+      })
+    ).toStrictEqual([]);
+  });
+
+  test("reports a pickable view with no case and no exception", () => {
+    expect(
+      findUncoveredPanelViews({
+        pickableViews: ["terminal"],
+        e2eGuide: mappedGuide,
+        featureMap: mappedFeatures,
+        viewCases: {},
+        exceptions: {},
+      })
+    ).toStrictEqual([{ kind: "unmapped-view", view: "terminal" }]);
+  });
+
+  test("accepts an explicit exception with a reason and rejects a blank one", () => {
+    expect(
+      findUncoveredPanelViews({
+        pickableViews: ["terminal"],
+        e2eGuide: mappedGuide,
+        featureMap: mappedFeatures,
+        viewCases: {},
+        exceptions: { terminal: "No browser case yet." },
+      })
+    ).toStrictEqual([]);
+
+    expect(
+      findUncoveredPanelViews({
+        pickableViews: ["terminal"],
+        e2eGuide: mappedGuide,
+        featureMap: mappedFeatures,
+        viewCases: {},
+        exceptions: { terminal: "   " },
+      })
+    ).toStrictEqual([{ kind: "unmapped-view", view: "terminal" }]);
+  });
+
+  test("reports a view case missing from each acceptance entry point", () => {
+    expect(
+      findUncoveredPanelViews({
+        pickableViews: ["files"],
+        e2eGuide: "## Cases by surface\n| Files | |",
+        featureMap: "| Files | `files.e2e.ts` |",
+        viewCases: { files: ["e2e/files.e2e.ts"] },
+        exceptions: {},
+      })
+    ).toStrictEqual([
+      { file: "e2e/files.e2e.ts", kind: "missing-surface", view: "files" },
+    ]);
+
+    expect(
+      findUncoveredPanelViews({
+        pickableViews: ["files"],
+        e2eGuide: mappedGuide,
+        featureMap: "| Files | |",
+        viewCases: { files: ["e2e/files.e2e.ts"] },
+        exceptions: {},
+      })
+    ).toStrictEqual([
+      { file: "e2e/files.e2e.ts", kind: "missing-feature", view: "files" },
+    ]);
   });
 });

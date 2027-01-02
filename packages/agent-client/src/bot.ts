@@ -6,6 +6,8 @@ import { z } from "zod";
 import type { AllowRule } from "./allow-rule";
 import { APPROVAL_POLICIES } from "./approval-policy";
 import type { ApprovalPolicy } from "./approval-policy";
+import { botIsolationTierSchema } from "./computer";
+import type { BotIsolationTier } from "./computer";
 import { mcpServerSchema } from "./mcp-config";
 import type { McpServerConfig } from "./mcp-config";
 import type { BotRunGuardOverride } from "./run-guard";
@@ -96,30 +98,30 @@ export const botToolGroupsInputSchema = botToolGroupsObject.extend({
   artifacts: z.boolean().optional(),
 });
 
-/** Sandbox adapter choices stored on a Bot. `"inherit"` follows the server process default. */
-export const BOT_SANDBOX_ADAPTERS = [
-  "inherit",
-  "host",
-  "isolated",
-  "apple-container",
-] as const;
-
-export type BotSandboxAdapterChoice = (typeof BOT_SANDBOX_ADAPTERS)[number];
-
+/**
+ * Two-axis execution config stored on a Bot (ADR-0098).
+ *
+ * `defaultComputerId` is used only for project-less runs; `null` falls back to
+ * the built-in Local Computer. `isolationTier` is OS-agnostic; `"inherit"`
+ * follows the target Computer's default Isolation Tier (or server env override).
+ */
 export type BotSandboxConfig = {
-  adapter: BotSandboxAdapterChoice;
+  defaultComputerId: string | null;
+  isolationTier: BotIsolationTier;
   image?: string;
   isolateHome: boolean;
 };
 
 export const DEFAULT_BOT_SANDBOX_CONFIG: BotSandboxConfig = {
-  adapter: "inherit",
+  defaultComputerId: null,
+  isolationTier: "inherit",
   isolateHome: false,
 };
 
 export const botSandboxConfigSchema = z
   .object({
-    adapter: z.enum(BOT_SANDBOX_ADAPTERS),
+    defaultComputerId: z.string().trim().min(1).nullable().default(null),
+    isolationTier: botIsolationTierSchema,
     image: z.string().trim().min(1).optional(),
     isolateHome: z.boolean(),
   })
@@ -279,7 +281,6 @@ export const botToolPatchSchema = z
     instructions: z.string().nullable().optional(),
     defaultModel: botModelRefSchema.nullable().optional(),
     defaultEffort: botEffortSchema.nullable().optional(),
-    defaultProjectId: z.string().min(1).nullable().optional(),
     defaultApprovalPolicy: z.enum(APPROVAL_POLICIES).optional(),
     includeGlobalContext: z.boolean().optional(),
     toolGroups: botToolGroupsPatchSchema.optional(),
@@ -310,7 +311,6 @@ export type BotConfig = {
   instructions: string | null;
   defaultModel: ModelRef | null;
   defaultEffort: ModelEffort | null;
-  defaultProjectId: string | null;
   defaultApprovalPolicy: ApprovalPolicy;
   allowRules: AllowRule[];
   toolGroups: BotToolGroups;
@@ -333,7 +333,7 @@ export type BotSummary = {
   description: string | null;
   defaultModel: ModelRef | null;
   defaultEffort: ModelEffort | null;
-  defaultProjectId: string | null;
+  defaultComputerId: string | null;
   defaultApprovalPolicy: ApprovalPolicy;
   createdAt: number;
   updatedAt: number;

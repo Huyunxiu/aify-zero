@@ -149,6 +149,117 @@ describe("read-file and links", () => {
 
     expect(result.output).toContain("1: ---");
   });
+
+  test("should list SKILL.md sibling resources via Sandbox without touching host disk (POSIX and Windows paths)", async () => {
+    const { createFakeSandbox } = await import("@workspace/sandbox");
+    const remoteRoot = "/remote-only-workspace/app";
+    const posixSkillPath = `${remoteRoot}/.agents/skills/deploy/SKILL.md`;
+    const fakeSandbox = createFakeSandbox({
+      cwd: remoteRoot,
+      roots: [remoteRoot],
+      files: {
+        [posixSkillPath]:
+          "---\nname: deploy\ndescription: Ship app\n---\nRun ship.sh.\n",
+        [`${remoteRoot}/.agents/skills/deploy/ship.sh`]: "echo ok\n",
+      },
+    });
+    const posixTool = createReadFileTool({
+      agentContext: {
+        sessionId: "session-remote",
+        projectDirs: [remoteRoot],
+        primaryProjectDir: remoteRoot,
+        sessionDir: remoteRoot,
+        sandbox: fakeSandbox,
+      } as unknown as AgentContext,
+    });
+    const executePosix = posixTool.execute as unknown as (
+      input: { path: string },
+      options: unknown
+    ) => Promise<{ output: string; code: string }>;
+    const posixResult = await executePosix(
+      { path: posixSkillPath },
+      { toolCallId: "call-remote-posix", messages: [] }
+    );
+
+    // Also prove Windows path semantics work on a POSIX Brain host.
+    const winRoot = "C:\\work\\remote-app";
+    const winSkillPath = `${winRoot}\\.agents\\skills\\win-deploy\\SKILL.md`;
+    const winSkillContent =
+      "---\ndescription: Ship Windows app\n---\nRun ship.ps1.\n";
+    const winSandbox = {
+      ...fakeSandbox,
+      resolvePath: (input: string) => input,
+      stat: () =>
+        Promise.resolve({
+          isFile: true,
+          isDirectory: false,
+          isSymbolicLink: false,
+          size: Buffer.byteLength(winSkillContent),
+          mtime: new Date(),
+        }),
+      readFile: () => Promise.resolve(winSkillContent),
+      readFileBuffer: () =>
+        Promise.resolve(new Uint8Array(Buffer.from(winSkillContent))),
+      readHead: () =>
+        Promise.resolve(new Uint8Array(Buffer.from(winSkillContent))),
+      readdir: () =>
+        Promise.resolve([
+          {
+            name: "SKILL.md",
+            isFile: true,
+            isDirectory: false,
+            isSymbolicLink: false,
+          },
+          {
+            name: "ship.ps1",
+            isFile: true,
+            isDirectory: false,
+            isSymbolicLink: false,
+          },
+        ]),
+    };
+    const winTool = createReadFileTool({
+      agentContext: {
+        sessionId: "session-remote-win",
+        projectDirs: [winRoot],
+        primaryProjectDir: winRoot,
+        sessionDir: winRoot,
+        sandbox: winSandbox,
+      } as unknown as AgentContext,
+    });
+    const executeWin = winTool.execute as unknown as (
+      input: { path: string },
+      options: unknown
+    ) => Promise<{ output: string; code: string }>;
+    const winResult = await executeWin(
+      { path: winSkillPath },
+      { toolCallId: "call-remote-win", messages: [] }
+    );
+
+    expect({
+      posixCode: posixResult.code,
+      posixHasBlock: posixResult.output.includes(
+        '<skill_content name="deploy">'
+      ),
+      posixHasSibling: posixResult.output.includes("ship.sh"),
+      winCode: winResult.code,
+      winHasBlock: winResult.output.includes(
+        '<skill_content name="win-deploy">'
+      ),
+      winHasSibling: winResult.output.includes("ship.ps1"),
+      winHasDir: winResult.output.includes(
+        `Skill directory: ${winRoot}\\.agents\\skills\\win-deploy`
+      ),
+    }).toStrictEqual({
+      posixCode: "ok",
+      posixHasBlock: true,
+      posixHasSibling: true,
+      winCode: "ok",
+      winHasBlock: true,
+      winHasSibling: true,
+      winHasDir: true,
+    });
+  });
 });
 
 /** 1x1 red PNG: a valid signature, IHDR, and IDAT that `file-type` recognises. */
