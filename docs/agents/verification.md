@@ -97,6 +97,16 @@ screenshots, or the whole log only when that small view is not enough.
 Do not lower the final gate. The full checks, the relevant e2e cases, and live acceptance
 are all required.
 
+### Evidence must be reachable for reviewers
+
+Do not cite a path under the ignored `.e2e/` tree as the only acceptance evidence in a PR
+or an issue. A reviewer cannot open that file, and worktree cleanup deletes it. Attach the
+report, screenshots, or logs to the PR or issue, or paste the decisive output lines into the
+PR or issue body. A committed verification script may be cited by path when it regenerates
+the evidence. For Linear, upload the report and screenshots with the file upload tool and
+post the returned markdown in a comment. For GitHub, paste the decisive output lines and
+link the Linear comment when images are needed.
+
 ### Scratch probes under `.e2e`
 
 Vitest ignores `.e2e/**` by default, so audit probes and evidence do not enter routine test
