@@ -8,7 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -18,7 +18,12 @@ import {
 } from "@workspace/agent-client";
 import { resolvePublicOrigin } from "@workspace/shared/web-origin";
 import type { EnvTable } from "@workspace/shared/web-origin";
-import { WORKER_PROTOCOL_VERSION } from "@workspace/worker";
+import {
+  WORKER_BUNDLE_PATH,
+  WORKER_BUNDLE_SHA256_PATH,
+  WORKER_PAIR_PATH,
+  WORKER_PROTOCOL_VERSION,
+} from "@workspace/worker";
 import type { Hono } from "hono";
 import z from "zod";
 
@@ -29,9 +34,9 @@ import type { ServerRuntime } from "../runtime";
 /** Environment variable pointing to an explicit compiled `worker.mjs` bundle. */
 export const WORKER_BUNDLE_PATH_ENV = "AIFY_WORKER_BUNDLE_PATH";
 
-export const WORKER_PAIR_ROUTE = "/api/worker/pair";
-export const WORKER_BUNDLE_ROUTE = "/api/worker/bundle";
-export const WORKER_BUNDLE_SHA256_ROUTE = "/api/worker/bundle.sha256";
+export const WORKER_PAIR_ROUTE = WORKER_PAIR_PATH;
+export const WORKER_BUNDLE_ROUTE = WORKER_BUNDLE_PATH;
+export const WORKER_BUNDLE_SHA256_ROUTE = WORKER_BUNDLE_SHA256_PATH;
 export const WORKER_INSTALL_SH_ROUTE = "/api/worker/install.sh";
 export const WORKER_INSTALL_PS1_ROUTE = "/api/worker/install.ps1";
 
@@ -133,6 +138,16 @@ export function resolveWorkerBundlePath(
   return undefined;
 }
 
+interface CachedWorkerBundle {
+  readonly path: string;
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly content: Buffer;
+  readonly sha256: string;
+}
+
+const bundleCache = new Map<string, CachedWorkerBundle>();
+
 async function readBundleWithDigest(
   env: EnvTable,
   explicitPath?: string
@@ -144,8 +159,24 @@ async function readBundleWithDigest(
   if (bundlePath === undefined) {
     return null;
   }
+  const info = await stat(bundlePath);
+  const cached = bundleCache.get(bundlePath);
+  if (
+    cached !== undefined &&
+    cached.mtimeMs === info.mtimeMs &&
+    cached.size === info.size
+  ) {
+    return { content: cached.content, sha256: cached.sha256 };
+  }
   const content = await readFile(bundlePath);
   const sha256 = createHash("sha256").update(content).digest("hex");
+  bundleCache.set(bundlePath, {
+    path: bundlePath,
+    mtimeMs: info.mtimeMs,
+    size: info.size,
+    content,
+    sha256,
+  });
   return { content, sha256 };
 }
 

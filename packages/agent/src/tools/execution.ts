@@ -718,17 +718,16 @@ async function runToolCall(
                 sessionId?: unknown;
                 jobId?: unknown;
                 disconnected?: unknown;
+                disconnectReason?: unknown;
               };
-              output?: unknown;
-              error?: unknown;
             }
           ).metadata
         : undefined;
     const disconnectedDetail =
       meta?.disconnected === true
-        ? typeof (output as { output?: unknown }).output === "string" &&
-          (output as { output: string }).output.trim().length > 0
-          ? (output as { output: string }).output.trim()
+        ? typeof meta.disconnectReason === "string" &&
+          meta.disconnectReason.trim().length > 0
+          ? meta.disconnectReason.trim()
           : "Remote Computer disconnected past the grace window."
         : undefined;
     const childAttrs: Record<string, string> = {};

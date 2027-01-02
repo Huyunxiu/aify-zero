@@ -139,6 +139,7 @@ function deliverExecData(
   if (exec.settled || (channel !== "stdout" && channel !== "stderr")) {
     return;
   }
+  exec.startedOnWorker = true;
   if (offset === undefined) {
     exec.receivedBytes += payload.byteLength;
     if (payload.byteLength > 0) {
@@ -313,6 +314,8 @@ export interface WorkerClientOptions {
    * Defaults to `0` (fail immediately on transport close).
    */
   readonly disconnectGraceMs?: number;
+  /** Optional callback fired when a disconnected client has no remaining waiting execs or pending kills. */
+  readonly onDrained?: () => void;
 }
 
 export interface WorkerClient {
@@ -328,6 +331,11 @@ export interface WorkerClient {
     tier: WorkerIsolationTier,
     image: string | undefined
   ): SandboxAdapter;
+  /**
+   * Detach and close the current transport without failing resumable execs,
+   * transitioning them into grace-window reconnect state before a new transport attaches.
+   */
+  detachTransport(reason?: string): void;
   /** Rebind this client to a newly verified transport and resume waiting execs. */
   attachTransport(nextTransport: WorkerTransport): void;
   /** Immediately settle any waiting disconnected execs (for revocation or version mismatch). */
@@ -355,6 +363,16 @@ export function createWorkerClient(
   let offFrame: () => void = noop;
   let offClose: () => void = noop;
 
+  const notifyIfDrained = (): void => {
+    if (
+      !transportConnected &&
+      activeExecs.size === 0 &&
+      pendingKills.size === 0
+    ) {
+      options.onDrained?.();
+    }
+  };
+
   const cleanupExec = (exec: ActiveClientExec): void => {
     if (exec.graceTimer !== undefined) {
       clearTimeout(exec.graceTimer);
@@ -362,6 +380,7 @@ export function createWorkerClient(
     }
     exec.signal?.removeEventListener("abort", exec.onAbort);
     activeExecs.delete(exec.execId);
+    notifyIfDrained();
   };
 
   const settleExecSuccess = (
@@ -404,6 +423,7 @@ export function createWorkerClient(
       }
     }
     pendingKills.clear();
+    notifyIfDrained();
   };
 
   const armExecGraceTimer = (exec: ActiveClientExec, reason: string): void => {
@@ -437,7 +457,8 @@ export function createWorkerClient(
 
   const handleTransportDisconnect = (
     reason?: string,
-    permanent = false
+    permanent = false,
+    notifyCloseListeners = true
   ): void => {
     if (permanent) {
       permanentlyClosed = true;
@@ -465,6 +486,17 @@ export function createWorkerClient(
     } else {
       const execSnapshot = [...activeExecs.values()];
       for (const exec of execSnapshot) {
+        if (exec.signal?.aborted) {
+          pendingKills.add(exec.execId);
+          settleExecSuccess(exec, {
+            exitCode: null,
+            signal: null,
+            timedOut: false,
+            aborted: true,
+            durationMs: Math.round(performance.now() - exec.startedAt),
+          });
+          continue;
+        }
         if (!exec.startedOnWorker) {
           settleExecFailure(exec, error);
           continue;
@@ -472,9 +504,10 @@ export function createWorkerClient(
         exec.waitingForReconnect = true;
         armExecGraceTimer(exec, closeReason);
       }
+      notifyIfDrained();
     }
 
-    if (!alreadyDisconnected || permanent) {
+    if (notifyCloseListeners && (!alreadyDisconnected || permanent)) {
       const listenerSnapshot = [...closeListeners];
       for (const listener of listenerSnapshot) {
         listener(closeReason);
@@ -567,7 +600,8 @@ export function createWorkerClient(
   const call = (
     method: string,
     params?: unknown,
-    payload?: Uint8Array
+    payload?: Uint8Array,
+    onSent?: () => void
   ): Promise<{ readonly result: unknown; readonly payload: Uint8Array }> => {
     if (!transportConnected || permanentlyClosed) {
       return Promise.reject(new Error(closeReason));
@@ -579,6 +613,7 @@ export function createWorkerClient(
         currentTransport.send(
           encodeWorkerFrame(FRAME_RPC_REQ, { id, method, params }, payload)
         );
+        onSent?.();
       } catch (error) {
         pending.delete(id);
         reject(error instanceof Error ? error : new Error(String(error)));
@@ -690,20 +725,36 @@ export function createWorkerClient(
     const callWithHandle = async (
       method: string,
       params: Record<string, unknown>,
-      payload?: Uint8Array
+      payload?: Uint8Array,
+      callOptions?: {
+        readonly onSent?: () => void;
+        readonly isCanceled?: () => boolean;
+      }
     ): Promise<{ readonly result: unknown; readonly payload: Uint8Array }> => {
       try {
         return await call(
           method,
           { ...params, handleId: activeHandleId },
-          payload
+          payload,
+          callOptions?.onSent
         );
       } catch (error) {
-        if (!isUnknownSandboxHandleError(error)) {
+        if (
+          !isUnknownSandboxHandleError(error) ||
+          callOptions?.isCanceled?.()
+        ) {
           throw error;
         }
         const refreshed = await reacquireHandle();
-        return await call(method, { ...params, handleId: refreshed }, payload);
+        if (callOptions?.isCanceled?.()) {
+          throw error;
+        }
+        return await call(
+          method,
+          { ...params, handleId: refreshed },
+          payload,
+          callOptions?.onSent
+        );
       }
     };
 
@@ -781,13 +832,19 @@ export function createWorkerClient(
             execId,
             hasStdin: stdinBytes !== undefined,
           },
-          stdinBytes
+          stdinBytes,
+          {
+            onSent: () => {
+              exec.startedOnWorker = true;
+            },
+            isCanceled: () => exec.settled || exec.waitingForReconnect,
+          }
         )
           .then(() => {
             exec.startedOnWorker = true;
           })
           .catch((error: unknown) => {
-            if (exec.settled) {
+            if (exec.settled || exec.waitingForReconnect) {
               return;
             }
             settleExecFailure(
@@ -1266,7 +1323,7 @@ export function createWorkerClient(
     },
 
     hasWaitingExecs(): boolean {
-      return activeExecs.size > 0;
+      return activeExecs.size > 0 || pendingKills.size > 0;
     },
 
     async hello(): Promise<WorkerHelloResult> {
@@ -1350,7 +1407,36 @@ export function createWorkerClient(
       };
     },
 
+    detachTransport(reason = "Worker transport detached for reconnect."): void {
+      offFrame();
+      offClose();
+      offFrame = noop;
+      offClose = noop;
+      try {
+        currentTransport.close(1000, reason);
+      } catch {
+        // Ignore close errors on an already-dead socket.
+      }
+      handleTransportDisconnect(reason, false, false);
+    },
+
     attachTransport(nextTransport: WorkerTransport): void {
+      if (transportConnected && currentTransport !== nextTransport) {
+        offFrame();
+        offClose();
+        offFrame = noop;
+        offClose = noop;
+        try {
+          currentTransport.close(1000, "replaced by newer worker transport");
+        } catch {
+          // Ignore close errors on an already-dead socket.
+        }
+        handleTransportDisconnect(
+          "replaced by newer worker transport",
+          false,
+          false
+        );
+      }
       permanentlyClosed = false;
       bindTransport(nextTransport);
       resumeWaitingExecs();

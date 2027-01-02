@@ -194,14 +194,14 @@ export function connectWorker(
     }
   };
 
+  const onCallerAbort = (): void => {
+    abortFromCaller("worker stopping");
+  };
+
   if (options.signal?.aborted) {
     internalAbort.abort();
   } else {
-    options.signal?.addEventListener(
-      "abort",
-      () => abortFromCaller("worker stopping"),
-      { once: true }
-    );
+    options.signal?.addEventListener("abort", onCallerAbort, { once: true });
   }
 
   const runOnce = async (): Promise<{
@@ -290,6 +290,7 @@ export function connectWorker(
         retryMs = Math.min(maxRetryMs, retryMs * 2);
       }
     } finally {
+      options.signal?.removeEventListener("abort", onCallerAbort);
       if (ownsRuntime) {
         await runtime.shutdown();
       }
@@ -304,6 +305,7 @@ export function connectWorker(
       await done;
     },
     async drainAndStop(timeoutMs = 0): Promise<boolean> {
+      runtime.beginDrain();
       const drained = await runtime.waitForIdle(timeoutMs);
       abortFromCaller("updating worker bundle");
       await done;

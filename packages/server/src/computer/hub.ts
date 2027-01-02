@@ -192,8 +192,14 @@ export function createComputerHub(options: ComputerHubOptions) {
         !previous.client.isPermanentlyClosed &&
         previous.client.hasWaitingExecs()
       ) {
-        // Keep waiting execs alive to rebind if this reconnect passes handshake.
-        drainingClients.set(computerId, previous.client);
+        // Close the half-open old transport and arm reconnect grace timers so
+        // `attachTransport` on the replacement socket resumes every active exec.
+        previous.client.detachTransport("replaced by newer worker connection");
+        if (previous.client.hasWaitingExecs()) {
+          drainingClients.set(computerId, previous.client);
+        } else {
+          previous.client.close(1000, "replaced by newer worker connection");
+        }
       } else {
         previous.client.close(1000, "replaced by newer worker connection");
       }
@@ -293,7 +299,15 @@ export function createComputerHub(options: ComputerHubOptions) {
         drainingClients.delete(computerId);
         existingDraining.close(1000, "replaced by fresh worker connection");
       }
-      client = createWorkerClient(transport, { disconnectGraceMs });
+      const created = createWorkerClient(transport, {
+        disconnectGraceMs,
+        onDrained: () => {
+          if (drainingClients.get(computerId) === created) {
+            drainingClients.delete(computerId);
+          }
+        },
+      });
+      client = created;
     }
 
     const remote: RemoteComputerClient = {
@@ -353,11 +367,37 @@ export function createComputerHub(options: ComputerHubOptions) {
       client.isClosed ||
       generations.get(computerId) !== generation
     ) {
+      clearEntryHeartbeat(entry);
+      entry.offClose();
       if (active.get(computerId) === entry) {
         active.delete(computerId);
         notifyDisconnected(entry);
       }
-      stopEntry(entry, 1000, "worker connection closed during registration");
+      const reusedByActive = active.get(computerId)?.client === entry.client;
+      const parkedAsDraining = drainingClients.get(computerId) === entry.client;
+      if (!reusedByActive && !parkedAsDraining) {
+        if (
+          !entry.client.isPermanentlyClosed &&
+          entry.client.hasWaitingExecs()
+        ) {
+          entry.client.detachTransport(
+            "worker connection closed during registration"
+          );
+          if (entry.client.hasWaitingExecs()) {
+            drainingClients.set(computerId, entry.client);
+          } else {
+            entry.client.close(
+              1000,
+              "worker connection closed during registration"
+            );
+          }
+        } else {
+          entry.client.close(
+            1000,
+            "worker connection closed during registration"
+          );
+        }
+      }
       return {
         ok: false,
         reason: "Worker connection closed during registration.",

@@ -39,6 +39,8 @@ export type ShellForegroundMetadata = {
   aborted: boolean;
   /** True when the remote Worker stayed disconnected past the grace window. */
   disconnected?: boolean;
+  /** Concise disconnect cause reported to the agent interrupt metadata. */
+  disconnectReason?: string;
   timeoutMs: number;
   durationMs: number;
   truncated: boolean;
@@ -193,6 +195,7 @@ export const createShellTool = ({
               timeout: false,
               aborted: false,
               disconnected: true,
+              disconnectReason: error.message,
               timeoutMs: resolvedTimeoutMs,
               durationMs: 0,
               truncated: snapshot.truncated,
@@ -422,9 +425,6 @@ function shellStatusMarkers(metadata: ShellToolMetadata | undefined): string[] {
   }
   if (metadata.aborted) {
     markers.push("[aborted]");
-  }
-  if (metadata.disconnected === true) {
-    markers.push("[disconnected]");
   }
   if (metadata.signal !== null) {
     markers.push(`[killed by signal: ${metadata.signal}]`);

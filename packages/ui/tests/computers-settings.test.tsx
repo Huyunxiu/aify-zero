@@ -98,16 +98,25 @@ describe("ComputersSettings version_mismatch, manual update, and worker_disconne
       />
     );
 
+    const mismatchUpdateOpenTag =
+      /<button\b([^>]*)>(?:(?!<\/button>).)*Update now<\/button>/u.exec(
+        htmlMismatch
+      )?.[1] ?? "";
+    const updatableUpdateOpenTag =
+      /<button\b([^>]*)>(?:(?!<\/button>).)*Update now<\/button>/u.exec(
+        htmlUpdatable
+      )?.[1] ?? "";
+
     expect({
       showsMismatchBadge: htmlMismatch.includes("Version mismatch"),
       showsBothVersions: htmlMismatch.includes("Worker v2 / Brain v1"),
-      mismatchUpdateDisabled:
-        htmlMismatch.includes("Update now") &&
-        htmlMismatch.includes("disabled"),
+      mismatchUpdateDisabled: /\sdisabled=""/u.test(mismatchUpdateOpenTag),
+      updatableUpdateEnabled:
+        updatableUpdateOpenTag.length > 0 &&
+        !/\sdisabled=""/u.test(updatableUpdateOpenTag),
       showsUpdateAvailable: htmlUpdatable.includes("Update available"),
       showsOnlineVersions: htmlUpdatable.includes("Worker v1 / Brain v1"),
       showsBundlePrefix: htmlUpdatable.includes("abcdef12"),
-      showsUpdateNowButton: htmlUpdatable.includes("Update now"),
       disconnectedNotice: disconnectedTurnHtml.includes(
         "Remote Computer disconnected past the grace window; run paused."
       ),
@@ -115,10 +124,10 @@ describe("ComputersSettings version_mismatch, manual update, and worker_disconne
       showsMismatchBadge: true,
       showsBothVersions: true,
       mismatchUpdateDisabled: true,
+      updatableUpdateEnabled: true,
       showsUpdateAvailable: true,
       showsOnlineVersions: true,
       showsBundlePrefix: true,
-      showsUpdateNowButton: true,
       disconnectedNotice: true,
     });
   });

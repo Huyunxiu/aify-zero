@@ -13,6 +13,7 @@ import {
   computeFileSha256,
   connectWorker,
   createInProcessTransportPair,
+  createWorkerRuntime,
   encodeWorkerFrame,
   FRAME_RPC_RES,
   pairWorker,
@@ -517,6 +518,96 @@ describe("Brain + Worker resilience: exec.resume, grace pause, version_mismatch,
     await expect(
       client.computer.triggerUpdate({ computerId: paired.computerId })
     ).rejects.toMatchObject({ code: "COMPUTER_UNAVAILABLE" });
+
+    await expect(
+      runtime.computerService.resolveComputerForRun(paired.computerId)
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("incompatible Worker protocol version") &&
+        error.message.includes(
+          `Worker v${String(WORKER_PROTOCOL_VERSION + 2)} / Brain v${String(WORKER_PROTOCOL_VERSION)}`
+        )
+    );
+  });
+
+  test("resumes in-flight exec via ComputerHub when a replacement socket connects before the half-open old socket closes", async () => {
+    const brain = await startLiveBrain({ workerDisconnectGraceMs: 10_000 });
+    const { client, runtime } = brain.testServer;
+    const workDir = makeTempDir("aify-hub-halfopen-");
+    const sessionDir = makeTempDir("aify-hub-halfopen-sess-");
+
+    const minted = await client.computer.createPairingCode({
+      name: "Half-Open Mac",
+    });
+    const paired = await pairWorker({
+      brainUrl: brain.origin,
+      pairingCode: minted.code,
+      configDir: null,
+    });
+
+    const workerRuntime = createWorkerRuntime();
+    try {
+      const [brainT1, workerT1] = createInProcessTransportPair();
+      const conn1 = workerRuntime.attach(workerT1);
+      const firstAccepted = await runtime.computerHub.acceptWorkerConnection(
+        paired.computerId,
+        brainT1
+      );
+      expect(firstAccepted.ok).toBeTruthy();
+
+      const sandbox = await runtime.sandboxes.acquire({
+        sessionId: "sess-halfopen-hub",
+        computerId: paired.computerId,
+        projectDirs: [workDir],
+        sessionDir,
+      });
+
+      let stdout = "";
+      let sawPart1!: () => void;
+      const part1Ready = new Promise<void>((resolve) => {
+        sawPart1 = resolve;
+      });
+
+      const execPromise = sandbox.execFile(
+        process.execPath,
+        [
+          "-e",
+          "process.stdout.write('BEFORE_SUPERSEDE\\n'); setTimeout(() => { process.stdout.write('AFTER_SUPERSEDE\\n'); process.exit(0); }, 250);",
+        ],
+        {
+          cwd: workDir,
+          onData: (ch, chunk) => {
+            if (ch === "stdout") {
+              stdout += chunk.toString("utf-8");
+              if (stdout.includes("BEFORE_SUPERSEDE")) {
+                sawPart1();
+              }
+            }
+          },
+        }
+      );
+
+      await part1Ready;
+
+      // Worker connects on T2 while Brain's T1 has not observed a close yet.
+      const [brainT2, workerT2] = createInProcessTransportPair();
+      workerRuntime.attach(workerT2);
+      const secondAccepted = await runtime.computerHub.acceptWorkerConnection(
+        paired.computerId,
+        brainT2
+      );
+      expect(secondAccepted.ok).toBeTruthy();
+
+      const result = await execPromise;
+      expect({ exitCode: result.exitCode, stdout }).toStrictEqual({
+        exitCode: 0,
+        stdout: "BEFORE_SUPERSEDE\nAFTER_SUPERSEDE\n",
+      });
+      await conn1.close();
+    } finally {
+      await workerRuntime.shutdown();
+    }
   });
 
   test("triggers standalone watchdog self-update via computer.triggerUpdate, drains active exec, verifies SHA-256, and restarts", async () => {

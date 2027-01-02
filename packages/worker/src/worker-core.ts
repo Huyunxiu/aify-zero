@@ -120,6 +120,8 @@ export interface WorkerRuntime {
   readonly isShutdown: boolean;
   /** Attach one live transport; closing the transport detaches without killing in-flight execs. */
   attach(transport: WorkerTransport): WorkerCoreHandle;
+  /** Reject new `exec.start` calls while waiting for active commands to drain for an update. */
+  beginDrain(): void;
   /** Wait until all in-flight commands settle (returns `false` if `timeoutMs` expires). */
   waitForIdle(timeoutMs?: number): Promise<boolean>;
   /** Permanently abort all commands, kill PTYs, dispose sandboxes, and clear TTL timers. */
@@ -284,6 +286,7 @@ export function createWorkerRuntime(
   const activePtys = new Map<string, ActivePtyEntry>();
   const attachedTransports = new Set<WorkerTransport>();
   const idleWaiters = new Set<() => void>();
+  let drainingFlag = false;
   let shutdownFlag = false;
 
   const countActiveExecs = (): number => {
@@ -419,30 +422,57 @@ export function createWorkerRuntime(
     }
   };
 
+  const safeSendFrame = (
+    targetTransport: WorkerTransport,
+    frame: Uint8Array,
+    onFailure?: () => void
+  ): boolean => {
+    try {
+      targetTransport.send(frame);
+      return true;
+    } catch {
+      if (onFailure !== undefined) {
+        onFailure();
+      } else {
+        detachTransport(targetTransport);
+      }
+      return false;
+    }
+  };
+
   const attach = (transport: WorkerTransport): WorkerCoreHandle => {
     let detached = false;
     attachedTransports.add(transport);
 
     const isDetached = (): boolean => detached || shutdownFlag;
 
+    let detachOnly = (): void => {
+      if (detached) {
+        return;
+      }
+      detached = true;
+      detachTransport(transport);
+    };
+
+    const sendFrame = (frame: Uint8Array): boolean => {
+      if (isDetached()) {
+        return false;
+      }
+      return safeSendFrame(transport, frame, detachOnly);
+    };
+
     const sendResponse = (
       id: number,
       result?: unknown,
       payload?: Uint8Array
     ): void => {
-      if (isDetached()) {
-        return;
-      }
-      transport.send(
+      sendFrame(
         encodeWorkerFrame(FRAME_RPC_RES, { id, ok: true, result }, payload)
       );
     };
 
     const sendError = (id: number, error: unknown): void => {
-      if (isDetached()) {
-        return;
-      }
-      transport.send(
+      sendFrame(
         encodeWorkerFrame(FRAME_RPC_RES, {
           id,
           ok: false,
@@ -708,13 +738,17 @@ export function createWorkerRuntime(
                   if (isDetached() || controller.signal.aborted) {
                     break;
                   }
-                  transport.send(
-                    encodeWorkerFrame(
-                      FRAME_STREAM_DATA,
-                      { streamId, channel: "bytes", seq: seq++ },
-                      chunk
+                  if (
+                    !sendFrame(
+                      encodeWorkerFrame(
+                        FRAME_STREAM_DATA,
+                        { streamId, channel: "bytes", seq: seq++ },
+                        chunk
+                      )
                     )
-                  );
+                  ) {
+                    break;
+                  }
                 }
               } else {
                 const all = await handle.sandbox.readFileBuffer(targetPath);
@@ -723,7 +757,7 @@ export function createWorkerRuntime(
                   !controller.signal.aborted &&
                   all.byteLength > 0
                 ) {
-                  transport.send(
+                  sendFrame(
                     encodeWorkerFrame(
                       FRAME_STREAM_DATA,
                       { streamId, channel: "bytes", seq: seq++ },
@@ -733,7 +767,7 @@ export function createWorkerRuntime(
                 }
               }
               if (!isDetached()) {
-                transport.send(
+                sendFrame(
                   encodeWorkerFrame(FRAME_STREAM_END, {
                     streamId,
                     result: { ok: true },
@@ -742,7 +776,7 @@ export function createWorkerRuntime(
               }
             } catch (error) {
               if (!isDetached()) {
-                transport.send(
+                sendFrame(
                   encodeWorkerFrame(FRAME_STREAM_END, {
                     streamId,
                     error: serializeError(error),
@@ -835,6 +869,12 @@ export function createWorkerRuntime(
         }
 
         case "exec.start": {
+          if (drainingFlag) {
+            throw makeCodedError(
+              "Worker is draining active commands for an update.",
+              "WORKER_DRAINING"
+            );
+          }
           const { handle } = requireSandbox(readString(params.handleId));
           const execId = readString(params.execId, randomUUID());
           const kind = params.kind === "file" ? "file" : "shell";
@@ -885,7 +925,8 @@ export function createWorkerRuntime(
                 const sub = entry.subscriber;
                 if (sub !== undefined && offset >= sub.sentBytes) {
                   sub.sentBytes = nextOffset;
-                  sub.transport.send(
+                  safeSendFrame(
+                    sub.transport,
                     encodeWorkerFrame(
                       FRAME_STREAM_DATA,
                       {
@@ -928,7 +969,8 @@ export function createWorkerRuntime(
               const sub = entry.subscriber;
               entry.subscriber = undefined;
               if (!shutdownFlag && sub !== undefined) {
-                sub.transport.send(
+                safeSendFrame(
+                  sub.transport,
                   encodeWorkerFrame(FRAME_STREAM_END, {
                     streamId: execId,
                     ...(entry.result === undefined
@@ -994,24 +1036,28 @@ export function createWorkerRuntime(
             if (isDetached()) {
               return;
             }
-            transport.send(
-              encodeWorkerFrame(
-                FRAME_STREAM_DATA,
-                {
-                  streamId: execId,
-                  channel: chunk.channel,
-                  seq: sub.seq++,
-                  offset: chunk.offset,
-                },
-                chunk.data
+            if (
+              !sendFrame(
+                encodeWorkerFrame(
+                  FRAME_STREAM_DATA,
+                  {
+                    streamId: execId,
+                    channel: chunk.channel,
+                    seq: sub.seq++,
+                    offset: chunk.offset,
+                  },
+                  chunk.data
+                )
               )
-            );
+            ) {
+              return;
+            }
           }
 
           if (entry.state !== "running") {
             entry.subscriber = undefined;
             if (!isDetached()) {
-              transport.send(
+              sendFrame(
                 encodeWorkerFrame(FRAME_STREAM_END, {
                   streamId: execId,
                   ...(entry.result === undefined
@@ -1125,7 +1171,7 @@ export function createWorkerRuntime(
             if (isDetached()) {
               return;
             }
-            transport.send(
+            sendFrame(
               encodeWorkerFrame(
                 FRAME_STREAM_DATA,
                 { streamId: ptyId, channel: "pty", seq: seq++ },
@@ -1144,7 +1190,7 @@ export function createWorkerRuntime(
               dataSub.dispose();
             }
             if (!isDetached()) {
-              transport.send(
+              sendFrame(
                 encodeWorkerFrame(FRAME_STREAM_END, {
                   streamId: ptyId,
                   result: { exitCode },
@@ -1248,7 +1294,7 @@ export function createWorkerRuntime(
       );
     });
 
-    const detachOnly = (): void => {
+    detachOnly = (): void => {
       if (detached) {
         return;
       }
@@ -1360,6 +1406,9 @@ export function createWorkerRuntime(
       return shutdownFlag;
     },
     attach,
+    beginDrain() {
+      drainingFlag = true;
+    },
     waitForIdle,
     shutdown,
   };

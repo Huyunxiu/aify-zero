@@ -9,12 +9,15 @@ import { WebSocketServer } from "ws";
 import { createWorkerClient, handshakeWorkerTransport } from "../src/client";
 import { ExecOutputBuffer } from "../src/exec-buffer";
 import {
+  decodeWorkerFrame,
   encodeWorkerFrame,
+  FRAME_RPC_REQ,
   FRAME_RPC_RES,
   negotiateWorkerHandshake,
   WORKER_PROTOCOL_VERSION,
   WorkerProtocolVersionError,
 } from "../src/protocol";
+import type { WorkerTransport } from "../src/protocol";
 import {
   createInProcessTransportPair,
   createWebSocketTransport,
@@ -434,8 +437,33 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
     });
 
     const [brainT1, workerT1] = createInProcessTransportPair();
+    let capturedExecId = "";
+    const wrappedBrainT1: WorkerTransport = {
+      send(frame) {
+        try {
+          const decoded = decodeWorkerFrame(frame);
+          if (
+            decoded.type === FRAME_RPC_REQ &&
+            decoded.header.method === "exec.start"
+          ) {
+            const params = decoded.header.params as { execId?: string };
+            if (typeof params.execId === "string") {
+              capturedExecId = params.execId;
+            }
+          }
+        } catch {
+          // Ignore non-RPC frames.
+        }
+        brainT1.send(frame);
+      },
+      onFrame: (listener) => brainT1.onFrame(listener),
+      onClose: (listener) => brainT1.onClose(listener),
+      close: (code, reason) => brainT1.close(code, reason),
+    };
     runtime.attach(workerT1);
-    const client1 = createWorkerClient(brainT1, { disconnectGraceMs: 10_000 });
+    const client1 = createWorkerClient(wrappedBrainT1, {
+      disconnectGraceMs: 10_000,
+    });
     cleanups.push(() => {
       client1.close();
       return Promise.resolve();
@@ -477,7 +505,9 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
     await expect(waitForGone(childPid!, 3000)).resolves.toBeTruthy();
     await expect(runtime.waitForIdle(2000)).resolves.toBeTruthy();
 
-    // After completedExecTtlMs, exec.status must report found: false for an old exec.
+    // After orphan termination, the completed exec must be visible first and then
+    // evicted after completedExecTtlMs (proving real TTL eviction on the actual execId).
+    expect(capturedExecId.length).toBeGreaterThan(0);
     const [brainT2, workerT2] = createInProcessTransportPair();
     runtime.attach(workerT2);
     const client2 = createWorkerClient(brainT2);
@@ -486,12 +516,202 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
       return Promise.resolve();
     });
 
+    const beforeEvict = await client2.execStatus(capturedExecId);
     await new Promise((resolve) => {
-      setTimeout(resolve, 160);
+      setTimeout(resolve, 180);
     });
-    const status = await client2.execStatus("nonexistent-or-evicted");
-    expect(status.found).toBeFalsy();
-    expect(status.state).toBe("not_found");
+    const afterEvict = await client2.execStatus(capturedExecId);
+
+    expect({
+      beforeFound: beforeEvict.found,
+      beforeState: beforeEvict.state,
+      afterFound: afterEvict.found,
+      afterState: afterEvict.state,
+    }).toStrictEqual({
+      beforeFound: true,
+      beforeState: "exited",
+      afterFound: false,
+      afterState: "not_found",
+    });
+  });
+
+  test("preserves pendingKills across disconnect grace and terminates child process tree on reconnect", async () => {
+    const root = makeTempDir("aify-worker-pending-kill-");
+    const sessionDir = makeTempDir("aify-worker-pending-kill-sess-");
+
+    const runtime = createWorkerRuntime({ orphanExecTtlMs: 30_000 });
+    cleanups.push(() => runtime.shutdown());
+
+    const [brainT1, workerT1] = createInProcessTransportPair();
+    runtime.attach(workerT1);
+    const client = createWorkerClient(brainT1, { disconnectGraceMs: 10_000 });
+    cleanups.push(() => {
+      client.close();
+      return Promise.resolve();
+    });
+
+    const handle = await client
+      .resolveAdapter("direct", undefined)
+      .acquire({ id: "pending-kill-test", projectDirs: [root], sessionDir });
+
+    const ac = new AbortController();
+    let childPid: number | undefined;
+    let pidReady!: () => void;
+    const waitPid = new Promise<void>((resolve) => {
+      pidReady = resolve;
+    });
+
+    const execPromise = handle.sandbox.execFile(
+      process.execPath,
+      ["-e", "console.log(process.pid); setTimeout(() => {}, 30000);"],
+      {
+        cwd: root,
+        signal: ac.signal,
+        onData: (_ch, chunk) => {
+          const parsed = Number.parseInt(chunk.toString("utf-8").trim(), 10);
+          if (Number.isFinite(parsed) && parsed > 0 && childPid === undefined) {
+            childPid = parsed;
+            pidReady();
+          }
+        },
+      }
+    );
+
+    await waitPid;
+    expect(childPid).toBeDefined();
+
+    // Disconnect while command is running, then trigger Stop (abort) while offline.
+    workerT1.close(1006, "offline before stop");
+    ac.abort();
+
+    const settled = await execPromise;
+    expect(settled.aborted).toBeTruthy();
+    // Client must still report waiting work so ComputerHub reuses it to flush pendingKills.
+    expect(client.hasWaitingExecs()).toBeTruthy();
+
+    // Reconnect: client flushes exec.kill and the remote process exits immediately.
+    const [brainT2, workerT2] = createInProcessTransportPair();
+    runtime.attach(workerT2);
+    client.attachTransport(brainT2);
+
+    await expect(waitForGone(childPid!, 3000)).resolves.toBeTruthy();
+    await expect(runtime.waitForIdle(2000)).resolves.toBeTruthy();
+  });
+
+  test("reattaching a half-open transport transitions active execs and resumes via exec.resume", async () => {
+    const root = makeTempDir("aify-worker-halfopen-");
+    const sessionDir = makeTempDir("aify-worker-halfopen-sess-");
+
+    const runtime = createWorkerRuntime();
+    cleanups.push(() => runtime.shutdown());
+
+    const [brainT1, workerT1] = createInProcessTransportPair();
+    runtime.attach(workerT1);
+    const client = createWorkerClient(brainT1, { disconnectGraceMs: 10_000 });
+    cleanups.push(() => {
+      client.close();
+      return Promise.resolve();
+    });
+
+    const handle = await client
+      .resolveAdapter("direct", undefined)
+      .acquire({ id: "halfopen-test", projectDirs: [root], sessionDir });
+
+    let stdout = "";
+    let sawFirst!: () => void;
+    const waitFirst = new Promise<void>((resolve) => {
+      sawFirst = resolve;
+    });
+
+    const execPromise = handle.sandbox.execFile(
+      process.execPath,
+      [
+        "-e",
+        "process.stdout.write('HALF1\\n'); setTimeout(() => { process.stdout.write('HALF2\\n'); process.exit(0); }, 250);",
+      ],
+      {
+        cwd: root,
+        onData: (ch, chunk) => {
+          if (ch === "stdout") {
+            stdout += chunk.toString("utf-8");
+            if (stdout.includes("HALF1")) {
+              sawFirst();
+            }
+          }
+        },
+      }
+    );
+
+    await waitFirst;
+
+    // Simulate half-open reconnect: attach T2 WITHOUT closing brainT1 first.
+    const [brainT2, workerT2] = createInProcessTransportPair();
+    runtime.attach(workerT2);
+    client.attachTransport(brainT2);
+
+    const result = await execPromise;
+    expect({ exitCode: result.exitCode, stdout }).toStrictEqual({
+      exitCode: 0,
+      stdout: "HALF1\nHALF2\n",
+    });
+  });
+
+  test("handles synchronous transport.send errors without crashing or hanging waitForIdle", async () => {
+    const root = makeTempDir("aify-worker-send-err-");
+    const sessionDir = makeTempDir("aify-worker-send-err-sess-");
+
+    const runtime = createWorkerRuntime();
+    cleanups.push(() => runtime.shutdown());
+
+    const [brainT, rawWorkerT] = createInProcessTransportPair();
+    let failStreamSends = false;
+    const flakyWorkerT: WorkerTransport = {
+      send(frame) {
+        if (failStreamSends) {
+          throw new Error("simulated broken pipe on send");
+        }
+        rawWorkerT.send(frame);
+      },
+      onFrame: (listener) => rawWorkerT.onFrame(listener),
+      onClose: (listener) => rawWorkerT.onClose(listener),
+      close: (code, reason) => rawWorkerT.close(code, reason),
+    };
+    runtime.attach(flakyWorkerT);
+    const client = createWorkerClient(brainT, { disconnectGraceMs: 5000 });
+    cleanups.push(() => {
+      client.close();
+      return Promise.resolve();
+    });
+
+    const handle = await client
+      .resolveAdapter("direct", undefined)
+      .acquire({ id: "send-err-test", projectDirs: [root], sessionDir });
+
+    let sawFirst!: () => void;
+    const waitFirst = new Promise<void>((resolve) => {
+      sawFirst = resolve;
+    });
+
+    const execPromise = handle.sandbox.execFile(
+      process.execPath,
+      [
+        "-e",
+        "process.stdout.write('OK1\\n'); setTimeout(() => { process.stdout.write('OK2\\n'); process.exit(0); }, 100);",
+      ],
+      {
+        cwd: root,
+        onData: (_ch, chunk) => {
+          if (chunk.toString("utf-8").includes("OK1")) {
+            failStreamSends = true;
+            sawFirst();
+          }
+        },
+      }
+    );
+    execPromise.catch(() => undefined);
+
+    await waitFirst;
+    await expect(runtime.waitForIdle(3000)).resolves.toBeTruthy();
   });
 
   test("negotiates major protocol version and preserves WorkerProtocolVersionError on mismatched wire frames", async () => {

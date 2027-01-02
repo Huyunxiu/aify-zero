@@ -675,6 +675,16 @@ export class StepRunner {
       await journal.persistStep(askedTurnId, askedStepId);
 
       if (approvalInterrupted !== undefined) {
+        await context.controller?.write({
+          stepId,
+          turnId,
+          type: "step.finish",
+          createdAt: Date.now(),
+          usage: ZERO_USAGE,
+          finishReason: "stop",
+          status: "done",
+        });
+        await journal.persistStep(turnId, stepId);
         return {
           ok: true,
           result: {

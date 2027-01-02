@@ -267,14 +267,16 @@ async function runSupervisedOrDirect(options: {
       : ["--config-dir", options.configDir]),
     "--brain-url",
     options.brainUrl,
-    "--token",
-    options.token,
   ];
 
   const watchdog = startWorkerWatchdog({
     brainUrl: options.brainUrl,
     bundlePath,
     childArgs,
+    env: {
+      ...process.env,
+      AIFY_COMPUTER_TOKEN: options.token,
+    },
     pollIntervalMs,
   });
 

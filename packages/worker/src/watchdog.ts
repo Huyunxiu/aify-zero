@@ -294,6 +294,18 @@ export function startWorkerWatchdog(options: WatchdogOptions): WatchdogHandle {
     }
   };
 
+  const tryApplyPendingSwap = async (): Promise<boolean> => {
+    try {
+      await applyPendingSwap();
+      return true;
+    } catch (error) {
+      log(
+        `failed to swap worker bundle: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return false;
+    }
+  };
+
   const performUpdateCheck = async (): Promise<boolean> => {
     if (stopping) {
       return false;
@@ -328,10 +340,12 @@ export function startWorkerWatchdog(options: WatchdogOptions): WatchdogHandle {
           return false;
         }
 
+        await discardPendingSwap();
         pendingSwap = { tempPath, nextSha256: meta.sha256 };
         tempPath = undefined;
 
         const child = activeChild;
+        const childExited = activeChildExited;
         if (
           child !== undefined &&
           child.exitCode === null &&
@@ -341,28 +355,29 @@ export function startWorkerWatchdog(options: WatchdogOptions): WatchdogHandle {
             type: "drain_for_update",
             targetSha256: meta.sha256,
           };
+          let sentDrain = false;
           if (child.connected && typeof child.send === "function") {
-            child.send(message);
-          } else {
-            child.kill("SIGTERM");
+            try {
+              sentDrain = child.send(message);
+            } catch {
+              sentDrain = false;
+            }
+          }
+          if (!sentDrain) {
+            await stopChildProcess(child);
+            return true;
           }
           // Wait for child to finish draining active execs before returning.
-          if (activeChildExited !== undefined) {
+          if (childExited !== undefined) {
+            let drainTimedOut = false;
             let drainTimer: ReturnType<typeof setTimeout> | undefined;
             try {
               await Promise.race([
-                activeChildExited,
+                childExited,
                 new Promise<void>((resolve) => {
                   if (drainTimeoutMs > 0) {
                     drainTimer = setTimeout(() => {
-                      log(
-                        "drain timeout exceeded during self-update; stopping child"
-                      );
-                      try {
-                        child.kill("SIGTERM");
-                      } catch {
-                        // Ignore.
-                      }
+                      drainTimedOut = true;
                       resolve();
                     }, drainTimeoutMs);
                     drainTimer.unref();
@@ -374,9 +389,13 @@ export function startWorkerWatchdog(options: WatchdogOptions): WatchdogHandle {
                 clearTimeout(drainTimer);
               }
             }
+            if (drainTimedOut) {
+              log("drain timeout exceeded during self-update; stopping child");
+              await stopChildProcess(child);
+            }
           }
         } else {
-          await applyPendingSwap();
+          return await tryApplyPendingSwap();
         }
         return true;
       } catch (error) {
@@ -470,7 +489,7 @@ export function startWorkerWatchdog(options: WatchdogOptions): WatchdogHandle {
 
       while (!isStopping()) {
         if (pendingSwap !== null) {
-          await applyPendingSwap();
+          await tryApplyPendingSwap();
         }
         const { child, exited } = spawnChild();
         activeChild = child;
@@ -491,7 +510,7 @@ export function startWorkerWatchdog(options: WatchdogOptions): WatchdogHandle {
         }
 
         if (pendingSwap !== null) {
-          await applyPendingSwap();
+          await tryApplyPendingSwap();
           continue;
         }
 

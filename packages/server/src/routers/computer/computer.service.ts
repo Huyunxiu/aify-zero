@@ -337,6 +337,11 @@ export function createComputerService(deps: ComputerServiceDeps) {
     const computer = await requireComputer(computerId);
     if (computer.status !== "online") {
       throw new ApiError("COMPUTER_UNAVAILABLE", {
+        ...(computer.status === "version_mismatch"
+          ? {
+              message: `Computer "${computer.name}" has an incompatible Worker protocol version (Worker v${String(computer.protocolVersion ?? "?")} / Brain v${String(WORKER_PROTOCOL_VERSION)}). Update the Worker before starting a run.`,
+            }
+          : {}),
         data: { computerId: computer.id, status: computer.status },
       });
     }
@@ -548,11 +553,19 @@ export function createComputerService(deps: ComputerServiceDeps) {
       });
     }
     const serverBundleSha256 = await readServerBundleSha256();
+    if (serverBundleSha256 === null) {
+      return {
+        computerId: computer.id,
+        status: "unsupported",
+        activeExecCount: 0,
+        targetSha256: null,
+        reason: "Worker bundle is not built on this Brain server.",
+      };
+    }
     const liveInfo = deps.getWorkerRuntimeInfo?.(computer.id);
     if (
       liveInfo?.bundleSha256 !== null &&
       liveInfo?.bundleSha256 !== undefined &&
-      serverBundleSha256 !== null &&
       liveInfo.bundleSha256 === serverBundleSha256
     ) {
       return {

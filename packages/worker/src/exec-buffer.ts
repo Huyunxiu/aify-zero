@@ -75,7 +75,7 @@ export class ExecOutputBuffer {
 
     if (copy.byteLength >= this.#maxBytes) {
       const trimmedStart = copy.byteLength - this.#maxBytes;
-      const tail = copy.subarray(trimmedStart);
+      const tail = copy.slice(trimmedStart);
       this.#chunks.length = 0;
       this.#chunks.push({
         channel,
@@ -98,7 +98,7 @@ export class ExecOutputBuffer {
         this.#bufferedBytes -= head.data.byteLength;
         this.#oldestAvailableByte = head.offset + head.data.byteLength;
       } else {
-        head.data = head.data.subarray(excess);
+        head.data = head.data.slice(excess);
         head.offset += excess;
         this.#bufferedBytes -= excess;
         this.#oldestAvailableByte = head.offset;
