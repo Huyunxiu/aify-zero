@@ -75,3 +75,8 @@
   「视图投影」定义在 `packages/agent/GLOSSARY.md`，「追踪视图」定义在 `packages/ui/GLOSSARY.md`。
   会话事件日志仍是唯一真相；`packages/server` 维护派生的 SQLite 跨度、步骤事实与步骤标签索引，
   并通过同一套查询服务同时支撑界面「追踪视图」与助理只读追踪工具。
+- **packages/server ↔ packages/sandbox → packages/agent, packages/ui**：「电脑」「本机电脑」
+  「远端电脑」「配对码」与「电脑令牌」定义在 `packages/server/GLOSSARY.md`；「执行代理 (Worker)」
+  与「隔离等级」定义在 `packages/sandbox/GLOSSARY.md`。服务端控制面掌管会话、Bot、记忆与审批，
+  每台「电脑」运行一个「执行代理」，统一提供会话「沙箱」、工作区文件浏览、Git 改动查询、交互终端
+  PTY 以及电脑级/项目级 `stdio` MCP 执行能力。

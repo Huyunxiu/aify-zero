@@ -106,3 +106,10 @@ and the other contexts use the same word.
   is defined in `packages/ui/GLOSSARY.md`. The Session Event Log remains the only truth;
   `packages/server` maintains derived SQLite span, step-facet, and step-tag indexes and serves
   both the UI `Trace View` and read-only Assistant trace tools from one query service.
+- **packages/server ↔ packages/sandbox → packages/agent, packages/ui**: `Computer`,
+  `Local Computer`, `Remote Computer`, `Pairing Code`, and `Computer Token` are defined in
+  `packages/server/GLOSSARY.md`; `Worker` and `Isolation Tier` are defined in
+  `packages/sandbox/GLOSSARY.md`. The server control plane owns sessions, Bots, Memory, and
+  approvals, while each `Computer` runs one `Worker` that supplies the session `Sandbox`,
+  workspace file reads, Git review commands, interactive terminal PTY, and computer-local or
+  project-local `stdio` MCP execution.
