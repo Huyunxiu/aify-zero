@@ -34,12 +34,15 @@ export {
   type WorkerEndpointKind,
 } from "./endpoint-router";
 export {
+  BRAIN_HEALTH_CHALLENGE_PARAM,
+  buildBrainHealthChallengeMessage,
   decodeWorkerFrame,
   encodeWorkerFrame,
   FRAME_RPC_REQ,
   FRAME_RPC_RES,
   FRAME_STREAM_DATA,
   FRAME_STREAM_END,
+  isSafeBrainHealthChallenge,
   WORKER_PROTOCOL_VERSION,
   WORKER_WS_CLOSE_REVOKED,
   WORKER_WS_CLOSE_VERSION_MISMATCH,

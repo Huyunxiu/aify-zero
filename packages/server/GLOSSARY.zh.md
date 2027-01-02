@@ -324,7 +324,8 @@ _Avoid_：Access Token、API key、设备令牌、worker secret
 **大脑身份 (Brain Identity)**：
 一台控制面服务端的永久密码学身份，持久化在 `<dataRoot>/brain-identity.json`（`0o600`）。
 它包含 Ed25519 签名密钥对、X25519 密钥交换密钥对以及派生出的 `brainId`（`aify_br_<base64url>`）。
-所有 **Worker** 与客户端在 `/health` 探活时必须校验 `brainId`，防止端口冒充。
+所有 **Worker** 在 `/health` 探活时必须校验 `brainId`，并在已知 `brainPublicKey` 时校验针对
+新鲜挑战 nonce 的 Ed25519 签名，以拒绝重放响应。
 _Avoid_：Server ID、Instance ID、节点标识、主机 ID
 
 **可达端点 (Reachable Endpoint)**：

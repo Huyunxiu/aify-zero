@@ -158,6 +158,10 @@ export interface BrainHealthResponse {
   readonly protocolVersion: number;
   readonly pid: number;
   readonly uptime: number;
+  /** Echoed nonce when the request carries a `challenge` query parameter. */
+  readonly challenge?: string;
+  /** Base64url Ed25519 signature over the domain-separated health challenge message. */
+  readonly signature?: string;
 }
 
 /** Validate and normalize a bare HTTP(S) origin string (`scheme://host[:port]`). */

@@ -2,9 +2,16 @@
  * Multi-route EndpointRouter for Worker and client connections.
  *
  * Probes candidate Brain endpoints concurrently in priority order
- * (`lan > tailnet > public > relay`), verifies `/health.brainId` to block port
- * spoofing, and returns the fastest verified route.
+ * (`lan > tailnet > public > relay`), verifies `/health.brainId` and an
+ * Ed25519 signed challenge when the Brain public key is known, and returns the
+ * fastest verified route.
  */
+import { createPublicKey, randomBytes, verify } from "node:crypto";
+
+import {
+  BRAIN_HEALTH_CHALLENGE_PARAM,
+  buildBrainHealthChallengeMessage,
+} from "./protocol";
 
 export type WorkerEndpointKind =
   | "lan"
@@ -220,6 +227,7 @@ export type EndpointProbeResult =
       readonly candidate: WorkerEndpointCandidate;
       readonly reason:
         | "brain_id_mismatch"
+        | "invalid_signature"
         | "unhealthy"
         | "network_error"
         | "unsupported_transport";
@@ -229,6 +237,8 @@ export type EndpointProbeResult =
 
 export interface ProbeEndpointOptions {
   readonly expectedBrainId?: string;
+  /** Base64url SPKI DER Ed25519 key used to verify a signed `/health` challenge. */
+  readonly expectedBrainPublicKey?: string;
   readonly fetchImpl?: typeof fetch;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
@@ -238,7 +248,7 @@ export interface ProbeEndpointOptions {
   ) => Promise<EndpointProbeResult>;
 }
 
-/** Probe a single candidate endpoint's `/health` route and verify `brainId`. */
+/** Probe a single candidate endpoint's `/health` route and verify `brainId` and signed challenges. */
 export async function probeBrainEndpoint(
   candidate: WorkerEndpointCandidate,
   options: ProbeEndpointOptions = {}
@@ -258,6 +268,16 @@ export async function probeBrainEndpoint(
   const fetchFn = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const startedAt = Date.now();
+  const expectedBrainPublicKey = options.expectedBrainPublicKey?.trim();
+  const requiresSignedChallenge =
+    expectedBrainPublicKey !== undefined && expectedBrainPublicKey.length > 0;
+  const challenge = requiresSignedChallenge
+    ? randomBytes(16).toString("base64url")
+    : undefined;
+  const healthUrl = new URL("/health", candidate.url);
+  if (challenge !== undefined) {
+    healthUrl.searchParams.set(BRAIN_HEALTH_CHALLENGE_PARAM, challenge);
+  }
 
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const combinedSignal =
@@ -266,7 +286,7 @@ export async function probeBrainEndpoint(
       : AbortSignal.any([options.signal, timeoutSignal]);
 
   try {
-    const response = await fetchFn(new URL("/health", candidate.url), {
+    const response = await fetchFn(healthUrl, {
       method: "GET",
       redirect: "manual",
       signal: combinedSignal,
@@ -284,6 +304,8 @@ export async function probeBrainEndpoint(
       ok?: unknown;
       brainId?: unknown;
       protocolVersion?: unknown;
+      challenge?: unknown;
+      signature?: unknown;
     };
 
     if (body?.ok !== true) {
@@ -313,6 +335,61 @@ export async function probeBrainEndpoint(
         ...(actualBrainId === null ? {} : { actualBrainId }),
         detail: `Expected brainId "${expectedBrainId}", received "${actualBrainId ?? "missing"}".`,
       };
+    }
+
+    if (requiresSignedChallenge && expectedBrainPublicKey !== undefined) {
+      const responseChallenge =
+        typeof body.challenge === "string" ? body.challenge : "";
+      const signature =
+        typeof body.signature === "string" ? body.signature : "";
+      if (
+        challenge === undefined ||
+        responseChallenge !== challenge ||
+        signature.length === 0 ||
+        actualBrainId === null
+      ) {
+        return {
+          ok: false,
+          candidate,
+          reason: "invalid_signature",
+          detail:
+            "Health response did not include the expected signed challenge.",
+        };
+      }
+      try {
+        const publicKey = createPublicKey({
+          key: Buffer.from(expectedBrainPublicKey, "base64url"),
+          format: "der",
+          type: "spki",
+        });
+        const verified =
+          publicKey.asymmetricKeyType === "ed25519" &&
+          verify(
+            null,
+            Buffer.from(
+              buildBrainHealthChallengeMessage(actualBrainId, challenge),
+              "utf-8"
+            ),
+            publicKey,
+            Buffer.from(signature, "base64url")
+          );
+        if (!verified) {
+          return {
+            ok: false,
+            candidate,
+            reason: "invalid_signature",
+            detail:
+              "Health challenge signature does not match the Brain public key.",
+          };
+        }
+      } catch {
+        return {
+          ok: false,
+          candidate,
+          reason: "invalid_signature",
+          detail: "Health challenge signature verification failed.",
+        };
+      }
     }
 
     return {

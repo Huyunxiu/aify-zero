@@ -11,18 +11,20 @@ import {
   createPublicKey,
   generateKeyPairSync,
   randomBytes,
+  sign,
 } from "node:crypto";
 import {
   chmod,
+  link,
   mkdir,
   readFile,
-  rename,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 
 import { BRAIN_ID_PREFIX } from "@workspace/shared/brain-access";
+import { buildBrainHealthChallengeMessage } from "@workspace/worker";
 
 export interface KeyPairDerEncoded {
   /** Base64url-encoded SPKI DER public key. */
@@ -180,22 +182,64 @@ export async function loadOrCreateBrainIdentity(
   await writeFile(tempPath, payload, { encoding: "utf-8", mode: 0o600 });
   await chmod(tempPath, 0o600);
 
-  // Re-check before rename so a concurrent startup does not overwrite an already-created identity.
+  // Link the finished temp file into place. Hard-link creation fails with EEXIST
+  // atomically, so concurrent first starts cannot overwrite each other's identity.
   try {
-    const existingRaw = await readFile(filePath, "utf-8");
-    const existing = parsePersistedIdentity(existingRaw);
+    await link(tempPath, filePath);
     await unlink(tempPath).catch(() => undefined);
-    return existing;
+    await chmod(filePath, 0o600);
+    return generated;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EEXIST") {
       await unlink(tempPath).catch(() => undefined);
-      throw error;
+      const existingRaw = await readFile(filePath, "utf-8");
+      return parsePersistedIdentity(existingRaw);
     }
+    if (
+      code === "EPERM" ||
+      code === "ENOSYS" ||
+      code === "ENOTSUP" ||
+      code === "EXDEV"
+    ) {
+      // Some filesystems do not support hard links. Exclusive create still prevents overwrite.
+      try {
+        await writeFile(filePath, payload, {
+          encoding: "utf-8",
+          flag: "wx",
+          mode: 0o600,
+        });
+        await unlink(tempPath).catch(() => undefined);
+        await chmod(filePath, 0o600);
+        return generated;
+      } catch (writeError) {
+        await unlink(tempPath).catch(() => undefined);
+        if ((writeError as NodeJS.ErrnoException).code === "EEXIST") {
+          const existingRaw = await readFile(filePath, "utf-8");
+          return parsePersistedIdentity(existingRaw);
+        }
+        throw writeError;
+      }
+    }
+    await unlink(tempPath).catch(() => undefined);
+    throw error;
   }
+}
 
-  await rename(tempPath, filePath);
-  await chmod(filePath, 0o600);
-  return generated;
+/** Sign a Worker health challenge with the permanent Ed25519 Brain key. */
+export function signBrainHealthChallenge(
+  identity: BrainIdentity,
+  challenge: string
+): string {
+  const privateKey = createPrivateKey({
+    key: Buffer.from(identity.ed25519.privateKey, "base64url"),
+    format: "der",
+    type: "pkcs8",
+  });
+  const message = buildBrainHealthChallengeMessage(identity.brainId, challenge);
+  return sign(null, Buffer.from(message, "utf-8"), privateKey).toString(
+    "base64url"
+  );
 }
 
 /** Extract the public fields of a Brain Identity (never exposes private keys). */

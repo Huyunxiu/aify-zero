@@ -16,10 +16,14 @@ and installer scripts each guessed an address from `AIFY_PUBLIC_ORIGIN` or the r
 We introduce four cooperating primitives without vendor SDK lock-in:
 
 - **Permanent cryptographic Brain Identity (`<dataRoot>/brain-identity.json`, `0o600`)**: On first
-  startup, the server generates an Ed25519 signing keypair and an X25519 key-exchange keypair, and
-  derives a permanent `brainId` (`aify_br_<base64url>`). `GET /health` returns
-  `{ ok: true, brainId, protocolVersion }`. Every **Worker** and client checks `brainId` before
-  connecting so a different service on the same port cannot spoof the **Brain**.
+  startup, the server creates the identity atomically without overwriting an existing file. It
+  generates an Ed25519 signing keypair and an X25519 key-exchange keypair, and derives a permanent
+  `brainId` (`aify_br_<base64url>`). `GET /health` returns `{ ok: true, brainId, protocolVersion }`.
+  With `GET /health?challenge=<nonce>`, the **Brain** also returns the nonce and an Ed25519
+  signature over the domain-separated message. Every **Worker** verifies `brainId` and, when
+  `brainPublicKey` is configured, rejects unsigned or wrongly signed responses before it connects.
+  This blocks active replay of the public `brainId`; a legacy config without the public key falls
+  back to the `brainId` check and needs a re-pair for signed verification.
 - **Default-stealth Access Mode with locked LAN port and mDNS (`<dataRoot>/network-access.json`)**:
   The server starts in `loopback_only` mode (`127.0.0.1`, no mDNS broadcast). When the **Operator**
   enables LAN access, the server locks and persists a fixed TCP port (trying `18086` first and
@@ -37,9 +41,9 @@ We introduce four cooperating primitives without vendor SDK lock-in:
 - **Multi-route `WorkerConfig v2`, `EndpointRouter`, and reserved E2EE Blind Relay slot**: Each
   **Worker** persists `{ version: 2, brainId, brainPublicKey, endpoints[], computerId, token, name }`
   atomically. On startup and reconnect, `EndpointRouter` probes candidates in priority order
-  (`lan > tailnet > public > relay`), checks `/health.brainId`, switches automatically when the
-  active route fails, and persists refreshed `endpoints[]` pushed by the **Brain** during
-  `worker.hello` and network changes. End-to-end encrypted **Blind Relays** plug into the reserved
+  (`lan > tailnet > public > relay`), verifies `/health.brainId` and the signed challenge, switches
+  automatically when the active route fails, and persists refreshed `endpoints[]` pushed by the
+  **Brain** during `worker.hello` and network changes. End-to-end encrypted **Blind Relays** plug into the reserved
   `relays[]` and `relay` endpoint slots in the next milestone so relay nodes forward ciphertext only
   and never read tokens, prompts, or workspace bytes.
 

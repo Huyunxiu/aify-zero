@@ -13,7 +13,11 @@ import { getErrorCause } from "@workspace/shared/errors";
 import type { Logger } from "@workspace/shared/logger";
 import { logger } from "@workspace/shared/logger";
 import type { EnvTable } from "@workspace/shared/web-origin";
-import { WORKER_PROTOCOL_VERSION } from "@workspace/worker";
+import {
+  BRAIN_HEALTH_CHALLENGE_PARAM,
+  isSafeBrainHealthChallenge,
+  WORKER_PROTOCOL_VERSION,
+} from "@workspace/worker";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { languageDetector } from "hono/language";
@@ -30,6 +34,7 @@ import { createContext } from "./context";
 import { registerDeliverableRoutes } from "./deliverable/deliverable.route";
 import type { HonoEnv } from "./hono-env";
 import { renderMcpAuthorizationPage } from "./mcp/oauth-callback";
+import { signBrainHealthChallenge } from "./network/brain-identity";
 import { registerPluginSandboxRoutes } from "./plugin/canvas/sandbox-proxy.route";
 import { createAppRouter } from "./routers/index";
 import { serveWorkspaceFile } from "./routers/workspace/workspace.file-route";
@@ -247,6 +252,14 @@ export const createApp = ({
    * The body names no session and reveals no private key material.
    */
   app.get("/health", async (c) => {
+    const challenge = c.req.query(BRAIN_HEALTH_CHALLENGE_PARAM)?.trim();
+    if (
+      challenge !== undefined &&
+      challenge.length > 0 &&
+      !isSafeBrainHealthChallenge(challenge)
+    ) {
+      return c.json({ error: "invalid_challenge" }, 400);
+    }
     const identity = await runtime.brainAccess.getIdentity();
     return c.json({
       ok: true,
@@ -254,6 +267,12 @@ export const createApp = ({
       protocolVersion: WORKER_PROTOCOL_VERSION,
       pid: process.pid,
       uptime: process.uptime(),
+      ...(challenge !== undefined && challenge.length > 0
+        ? {
+            challenge,
+            signature: signBrainHealthChallenge(identity, challenge),
+          }
+        : {}),
     });
   });
 

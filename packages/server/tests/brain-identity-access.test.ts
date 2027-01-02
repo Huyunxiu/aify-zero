@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { createPublicKey, verify } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -20,6 +22,7 @@ import {
   DISABLE_MDNS_ENV,
 } from "@workspace/shared/brain-access";
 import {
+  buildBrainHealthChallengeMessage,
   connectWorker,
   pairWorker,
   readWorkerConfig,
@@ -40,7 +43,10 @@ import {
   startMdnsAdvertiser,
 } from "../src/network/mdns";
 import type { MdnsUdpSocket } from "../src/network/mdns";
-import { readNetworkAccessConfig } from "../src/network/network-access";
+import {
+  readNetworkAccessConfig,
+  writeNetworkAccessConfig,
+} from "../src/network/network-access";
 import { discoverLocalNetworkInterfaces } from "../src/network/network-interfaces";
 import { parseTailscaleServeStatus } from "../src/network/tailscale";
 import { startServer } from "../src/serve";
@@ -262,6 +268,147 @@ describe("Brain Identity, Reachable Endpoints, mDNS, and Multi-Route Worker Fail
       health1Prefix: true,
       health1Protocol: WORKER_PROTOCOL_VERSION,
       healthStableAcrossRestart: true,
+    });
+  });
+
+  test("creates one Brain Identity under concurrent first starts and leaves no temp files", async () => {
+    const dir = makeTempDir("aify-brain-concurrent-");
+    const identityPath = path.join(dir, "brain-identity.json");
+
+    const identities = await Promise.all(
+      Array.from({ length: 8 }, () => loadOrCreateBrainIdentity(identityPath))
+    );
+    const onDisk = JSON.parse(readFileSync(identityPath, "utf-8")) as {
+      brainId: string;
+    };
+    const leftovers = readdirSync(dir).filter(
+      (name) => name !== "brain-identity.json"
+    );
+    const fileMode =
+      process.platform === "win32"
+        ? 0o600
+        : statSync(identityPath).mode & 0o777;
+
+    expect({
+      uniqueIds: new Set(identities.map((entry) => entry.brainId)).size,
+      allMatchDisk: identities.every(
+        (entry) => entry.brainId === onDisk.brainId
+      ),
+      fileMode,
+      leftovers,
+    }).toStrictEqual({
+      uniqueIds: 1,
+      allMatchDisk: true,
+      fileMode: 0o600,
+      leftovers: [],
+    });
+  });
+
+  test("signs /health challenges with the Ed25519 Brain key and rejects malformed challenges", async () => {
+    const dir = makeTempDir("aify-signed-health-");
+    const dataDir = path.join(dir, "data");
+    const env = {
+      DATABASE_URL: `file:${path.join(dir, "brain.db")}`,
+      [DISABLE_MDNS_ENV]: "1",
+    };
+    const server = await startServer({
+      host: "127.0.0.1",
+      port: 0,
+      dataDir,
+      webRoot: null,
+      env,
+      enableMdns: false,
+    });
+    servers.push(server);
+
+    const identity = JSON.parse(
+      readFileSync(path.join(dataDir, "brain-identity.json"), "utf-8")
+    ) as {
+      readonly brainId: string;
+      readonly ed25519: { readonly publicKey: string };
+    };
+    const challenge = "challenge_1234567890";
+    const signedResponse = await fetch(
+      `${server.origin}/health?challenge=${challenge}`
+    );
+    const signedBody = (await signedResponse.json()) as {
+      ok: boolean;
+      brainId: string;
+      challenge?: string;
+      signature?: string;
+    };
+    const publicKey = createPublicKey({
+      key: Buffer.from(identity.ed25519.publicKey, "base64url"),
+      format: "der",
+      type: "spki",
+    });
+    const verified =
+      signedBody.challenge === challenge &&
+      signedBody.signature !== undefined &&
+      verify(
+        null,
+        Buffer.from(
+          buildBrainHealthChallengeMessage(identity.brainId, challenge),
+          "utf-8"
+        ),
+        publicKey,
+        Buffer.from(signedBody.signature, "base64url")
+      );
+    const plainResponse = await fetch(`${server.origin}/health`);
+    const plainBody = (await plainResponse.json()) as Record<string, unknown>;
+    const badResponse = await fetch(`${server.origin}/health?challenge=bad`);
+
+    expect({
+      signedStatus: signedResponse.status,
+      ok: signedBody.ok,
+      brainIdMatches: signedBody.brainId === identity.brainId,
+      verified,
+      plainHasSignature: "signature" in plainBody,
+      badStatus: badResponse.status,
+    }).toStrictEqual({
+      signedStatus: 200,
+      ok: true,
+      brainIdMatches: true,
+      verified: true,
+      plainHasSignature: false,
+      badStatus: 400,
+    });
+  });
+
+  test("writes network-access.json atomically under concurrent updates", async () => {
+    const dir = makeTempDir("aify-network-concurrent-");
+    const filePath = path.join(dir, "network-access.json");
+    const updates = Array.from({ length: 10 }, (_, index) => ({
+      version: 1 as const,
+      lanAccessEnabled: index % 2 === 0,
+      fixedPort: 18_086 + index,
+      mdnsEnabled: true,
+      customPublicOrigin: null,
+      relays: [],
+    }));
+
+    await Promise.all(
+      updates.map((config) => writeNetworkAccessConfig(filePath, config))
+    );
+    const loaded = await readNetworkAccessConfig(filePath);
+    const leftovers = readdirSync(dir).filter(
+      (name) => name !== "network-access.json"
+    );
+    const fileMode =
+      process.platform === "win32" ? 0o600 : statSync(filePath).mode & 0o777;
+
+    expect({
+      fileMode,
+      version: loaded.version,
+      fixedPortMatches: updates.some(
+        (entry) => entry.fixedPort === loaded.fixedPort
+      ),
+      leftovers,
+    }).toStrictEqual({
+      fileMode: 0o600,
+      version: 1,
+      fixedPortMatches: true,
+      leftovers: [],
     });
   });
 

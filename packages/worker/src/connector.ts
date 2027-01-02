@@ -361,6 +361,9 @@ export function connectWorker(
         const deprioritized =
           lastFailedUrl !== undefined ? new Set([lastFailedUrl]) : undefined;
         const selected = await router.selectRoute({
+          ...(brainPublicKey.length > 0
+            ? { expectedBrainPublicKey: brainPublicKey }
+            : {}),
           ...(options.fetchImpl === undefined
             ? {}
             : { fetchImpl: options.fetchImpl }),

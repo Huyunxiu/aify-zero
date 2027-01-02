@@ -72,6 +72,18 @@ vp run e2e e2e/remote-computer-worker.e2e.ts
 vp run e2e e2e/network-access-pairing.e2e.ts
 ```
 
+要验证内置 Web 的独立服务器、签名健康挑战、真实 mDNS 组播、重启持久化与三条安装命令，先构建再
+运行实机验证脚本：
+
+```bash
+vp run -r build
+vp exec tsx docs/verify-aify-zero/scripts/brain-access.ts
+```
+
+脚本会启动全新的服务端与 Chromium，将 `report.json`、日志与截图写入
+`.e2e/verify/brain-access/<stamp>/`，失败时以非零退出。可用 `--out <dir>` 指定输出目录。
+mDNS 检查需要 UDP 组播端口 `5353`。
+
 API 回读使用 `.e2e/verify/current.json` 中的机器令牌和 `Bearer` 鉴权：
 
 - `POST /api/rpc/computer/list` 返回 `computers`，本机电脑排在最前。
@@ -89,7 +101,8 @@ API 回读使用 `.e2e/verify/current.json` 中的机器令牌和 `Bearer` 鉴�
 [`docs/development/environment.zh.md`](../../development/environment.zh.md#container-隔离等级)
 启动 Apple container 服务。
 
-自动化检查：`e2e/remote-computer-worker.e2e.ts`、
+自动化检查：`docs/verify-aify-zero/scripts/brain-access.ts`、
+`e2e/remote-computer-worker.e2e.ts`、
 `e2e/network-access-pairing.e2e.ts`、
 `packages/worker/tests/worker-sandbox-contract.test.ts`、
 `packages/server/tests/computer-worker-ws.test.ts`、

@@ -82,6 +82,18 @@ Network Access and pairing endpoint switching use the `slow-answer` scene:
 vp run e2e e2e/network-access-pairing.e2e.ts
 ```
 
+For the built server, signed health challenge, real mDNS multicast, restart persistence, and
+three install commands, run the live verification script after a build:
+
+```bash
+vp run -r build
+vp exec tsx docs/verify-aify-zero/scripts/brain-access.ts
+```
+
+The script starts a fresh server and Chromium, writes `report.json`, logs, and screenshots
+under `.e2e/verify/brain-access/<stamp>/`, and exits non-zero on failure. Pass `--out <dir>`
+to choose the output directory. The mDNS check needs UDP multicast port `5353`.
+
 API read-back uses the machine token in `.e2e/verify/current.json` with `Bearer` auth:
 
 - `POST /api/rpc/computer/list` returns `computers` with Local Computer first.
@@ -101,7 +113,8 @@ API read-back uses the machine token in `.e2e/verify/current.json` with `Bearer`
 Before a container Isolation Tier check, start the Apple container service as described in
 [`docs/development/environment.md`](../../development/environment.md#container-isolation-tier).
 
-Automated checks: `e2e/remote-computer-worker.e2e.ts`,
+Automated checks: `docs/verify-aify-zero/scripts/brain-access.ts`,
+`e2e/remote-computer-worker.e2e.ts`,
 `e2e/network-access-pairing.e2e.ts`,
 `packages/worker/tests/worker-sandbox-contract.test.ts`,
 `packages/server/tests/computer-worker-ws.test.ts`,

@@ -1,5 +1,7 @@
+import { generateKeyPairSync, sign } from "node:crypto";
 import {
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -17,6 +19,8 @@ import {
   resolveWorkerConfigPath,
   writeWorkerConfig,
 } from "../src/config";
+import type { WorkerConfig } from "../src/config";
+import { connectWorker } from "../src/connector";
 import {
   EndpointRouter,
   probeBrainEndpoint,
@@ -24,6 +28,7 @@ import {
   WORKER_ENDPOINT_PRIORITY,
 } from "../src/endpoint-router";
 import type { WorkerEndpointCandidate } from "../src/endpoint-router";
+import { buildBrainHealthChallengeMessage } from "../src/protocol";
 
 interface FakeHealthServer {
   readonly url: string;
@@ -230,6 +235,157 @@ describe("WorkerConfig v2 and EndpointRouter (AIFY0-341)", () => {
       secondUrl: tailnetServer.url,
       thirdKind: "public",
       thirdUrl: publicServer.url,
+    });
+  });
+
+  test("verifies signed /health challenges, rejects unsigned or wrongly keyed responses, and wires the check into connectWorker", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const publicKeyDer = Buffer.from(
+      publicKey.export({ type: "spki", format: "der" })
+    ).toString("base64url");
+    const wrongPublicKeyDer = Buffer.from(
+      generateKeyPairSync("ed25519").publicKey.export({
+        type: "spki",
+        format: "der",
+      })
+    ).toString("base64url");
+    const brainId = "aify_br_signed_brain";
+    const state: { signed: boolean } = { signed: true };
+
+    const healthServer = await startHealthServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname !== "/health") {
+        res.writeHead(404).end();
+        return;
+      }
+      const challenge = url.searchParams.get("challenge") ?? "";
+      const body: Record<string, unknown> = {
+        ok: true,
+        brainId,
+        protocolVersion: 1,
+      };
+      if (state.signed && challenge.length > 0) {
+        body.challenge = challenge;
+        body.signature = sign(
+          null,
+          Buffer.from(
+            buildBrainHealthChallengeMessage(brainId, challenge),
+            "utf-8"
+          ),
+          privateKey
+        ).toString("base64url");
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    });
+    servers.push(healthServer);
+
+    const candidate: WorkerEndpointCandidate = {
+      kind: "lan",
+      url: healthServer.url,
+      priority: WORKER_ENDPOINT_PRIORITY.lan,
+    };
+    const valid = await probeBrainEndpoint(candidate, {
+      expectedBrainId: brainId,
+      expectedBrainPublicKey: publicKeyDer,
+    });
+    const wrongKey = await probeBrainEndpoint(candidate, {
+      expectedBrainId: brainId,
+      expectedBrainPublicKey: wrongPublicKeyDer,
+    });
+    const router = new EndpointRouter({ brainId, endpoints: [candidate] });
+    const routed = await router.selectRoute({
+      expectedBrainPublicKey: publicKeyDer,
+    });
+
+    state.signed = false;
+    const unsigned = await probeBrainEndpoint(candidate, {
+      expectedBrainId: brainId,
+      expectedBrainPublicKey: publicKeyDer,
+    });
+    const selectedRoutes: string[] = [];
+    const worker = connectWorker({
+      brainId,
+      brainPublicKey: publicKeyDer,
+      endpoints: [candidate],
+      token: "worker-token",
+      name: "Signed Worker",
+      configDir: null,
+      initialRetryMs: 20,
+      maxRetryMs: 20,
+      onRouteSelected: (route) => {
+        selectedRoutes.push(route.url);
+      },
+    });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 150);
+    });
+    await worker.stop();
+
+    expect({
+      valid: valid.ok,
+      wrongKey: wrongKey.ok ? null : wrongKey.reason,
+      routedUrl: routed?.candidate.url ?? null,
+      unsigned: unsigned.ok ? null : unsigned.reason,
+      selectedRoutes,
+    }).toStrictEqual({
+      valid: true,
+      wrongKey: "invalid_signature",
+      routedUrl: healthServer.url,
+      unsigned: "invalid_signature",
+      selectedRoutes: [],
+    });
+  });
+
+  test("keeps config.json parseable with 0o600 permissions and no temp files under concurrent writes", async () => {
+    const dir = makeTempDir();
+    const configPath = resolveWorkerConfigPath(dir);
+    const writes = Array.from({ length: 12 }, (_, index) =>
+      writeWorkerConfig(
+        {
+          version: 2,
+          brainId: "aify_br_concurrent_writes",
+          brainPublicKey: "ed25519-public-key",
+          endpoints: [
+            {
+              kind: "lan",
+              url: `http://192.168.1.${String(index + 10)}:18086`,
+              priority: WORKER_ENDPOINT_PRIORITY.lan,
+            },
+          ],
+          computerId: "comp-concurrent",
+          token: `aify_ct_concurrent_${String(index)}`,
+          name: `Worker ${String(index)}`,
+          brainUrl: `http://192.168.1.${String(index + 10)}:18086`,
+        },
+        dir
+      )
+    );
+
+    const writtenPaths = await Promise.all(writes);
+    const finalConfig = JSON.parse(
+      readFileSync(configPath, "utf-8")
+    ) as WorkerConfig;
+    const mode =
+      process.platform === "win32" ? 0o600 : statSync(configPath).mode & 0o777;
+    const leftovers = readdirSync(dir).filter((name) => name !== "config.json");
+
+    expect({
+      samePath: writtenPaths.every((filePath) => filePath === configPath),
+      mode,
+      version: finalConfig.version,
+      brainId: finalConfig.brainId,
+      validName: /^Worker \d+$/u.test(finalConfig.name),
+      endpointCount: finalConfig.endpoints.length,
+      leftovers,
+    }).toStrictEqual({
+      samePath: true,
+      mode: 0o600,
+      version: 2,
+      brainId: "aify_br_concurrent_writes",
+      validName: true,
+      endpointCount: 1,
+      leftovers: [],
     });
   });
 

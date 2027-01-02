@@ -374,8 +374,9 @@ _Avoid_: Access Token, API key, 设备令牌, worker secret
 **Brain Identity (大脑身份)**:
 The permanent cryptographic identity of one control plane server, persisted at
 `<dataRoot>/brain-identity.json` (`0o600`). It holds an Ed25519 signing keypair, an X25519
-key-exchange keypair, and the derived `brainId` (`aify_br_<base64url>`). Every **Worker** and
-client verifies `brainId` on `/health` to prevent port spoofing.
+key-exchange keypair, and the derived `brainId` (`aify_br_<base64url>`). Every **Worker** verifies
+`brainId` on `/health` and, when it knows `brainPublicKey`, verifies the Ed25519 signature over a
+fresh challenge nonce to reject replayed responses.
 _Avoid_: Server ID, Instance ID, 节点标识, 主机 ID
 
 **Reachable Endpoint (可达端点)**:

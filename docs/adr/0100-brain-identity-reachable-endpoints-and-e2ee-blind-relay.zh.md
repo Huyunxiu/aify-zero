@@ -10,10 +10,10 @@
 
 我们在零厂商 SDK 绑定的前提下引入四个协同底座：
 
-- **永久密码学大脑身份（`<dataRoot>/brain-identity.json`，`0o600`）**：首次启动原子生成 Ed25519 签名密钥对与 X25519 密钥交换密钥对，并由 Ed25519 公钥派生永久 `brainId`（`aify_br_<base64url>`）。`GET /health` 返回 `{ ok: true, brainId, protocolVersion }`；所有 **Worker** 与客户端在建连前必须核对 `brainId`，防止端口冒充。
+- **永久密码学大脑身份（`<dataRoot>/brain-identity.json`，`0o600`）**：首次启动以原子方式创建身份且不覆盖已有文件，生成 Ed25519 签名密钥对与 X25519 密钥交换密钥对，并由 Ed25519 公钥派生永久 `brainId`（`aify_br_<base64url>`）。`GET /health` 返回 `{ ok: true, brainId, protocolVersion }`。请求 `GET /health?challenge=<nonce>` 时，**大脑**还返回该 nonce 以及针对域分离消息的 Ed25519 签名；**Worker** 在配置了 `brainPublicKey` 时必须同时校验 `brainId` 与签名，拒绝无签名或签名错误的响应后才建立连接。这可阻止对公开 `brainId` 的主动重放；缺少公钥的旧配置回退到仅校验 `brainId`，重新配对后可获得签名校验。
 - **默认隐身访问模式、固定端口局域网访问与 mDNS（`<dataRoot>/network-access.json`）**：服务端默认处于 `loopback_only` 模式（仅监听 `127.0.0.1`、不广播 mDNS）。当**操作者**开启局域网访问后，服务端锁定并持久化固定端口（默认尝试 `18086`，冲突顺延）、切换监听 `0.0.0.0`，并通过 mDNS 广播 `_aify-brain._tcp.local`（TXT 记录含 `brainId`、`name`、`v=1`）。配置同步预留 `relays[]` 槽位供后续**盲中继**使用。
 - **统一权威源 `BrainAccessService` 与不撒谎的可达端点模型**：由单一服务端服务计算所有候选**可达端点**，可达性严格等于“实际监听范围 ∩ 候选网络路径”。仅监听回环地址时，局域网与本机端口 Tailnet 候选端点必须标记 `reachable: false`（`unavailableReason: "loopback_only"`）。网卡发现自动过滤 Docker、VM 与 link-local 虚拟网卡，零 SDK 只读识别 Tailscale CGNAT（`100.64.0.0/10`）及已运行的 `tailscale serve` HTTPS 代理，并保留 `AIFY_PUBLIC_ORIGIN` 最高覆盖权。**远端电脑**配对与**登录链接**均从这一权威源读取推荐地址。
-- **多路线 `WorkerConfig v2`、`EndpointRouter` 与预留 E2EE 盲中继槽位**：**Worker** 原子持久化 `{ version: 2, brainId, brainPublicKey, endpoints[], computerId, token, name }`。启动或断线重连时，`EndpointRouter` 按优先级（`lan > tailnet > public > relay`）探活并校验 `/health.brainId`，主路线失效时自动切换至次选可用路线，并持久化大脑通过 `worker.hello` 及网络变更推送下发的最新 `endpoints[]`。下一阶段的端到端加密**盲中继**将直接接入预留的 `relays[]` 与 `relay` 端点槽位，中继节点全程仅透传密文，不可见令牌、提示词或工作区字节。
+- **多路线 `WorkerConfig v2`、`EndpointRouter` 与预留 E2EE 盲中继槽位**：**Worker** 原子持久化 `{ version: 2, brainId, brainPublicKey, endpoints[], computerId, token, name }`。启动或断线重连时，`EndpointRouter` 按优先级（`lan > tailnet > public > relay`）探活，并校验 `/health.brainId` 与挑战签名，主路线失效时自动切换至次选可用路线，并持久化大脑通过 `worker.hello` 及网络变更推送下发的最新 `endpoints[]`。下一阶段的端到端加密**盲中继**将直接接入预留的 `relays[]` 与 `relay` 端点槽位，中继节点全程仅透传密文，不可见令牌、提示词或工作区字节。
 
 ## 备选方案
 
