@@ -13,6 +13,7 @@ import { getErrorCause } from "@workspace/shared/errors";
 import type { Logger } from "@workspace/shared/logger";
 import { logger } from "@workspace/shared/logger";
 import type { EnvTable } from "@workspace/shared/web-origin";
+import { WORKER_PROTOCOL_VERSION } from "@workspace/worker";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { languageDetector } from "hono/language";
@@ -241,13 +242,20 @@ export const createApp = ({
   /**
    * Readiness probe.
    *
-   * It answers without a credential: the desktop shell probes an origin before it
-   * attaches, and it cannot know the token of a server it did not start. The body
-   * names no session and reveals nothing a `GET /` would not.
+   * It answers without a credential: the desktop shell and remote Workers probe
+   * an origin before attaching, and verify `brainId` to prevent port spoofing.
+   * The body names no session and reveals no private key material.
    */
-  app.get("/health", (c) =>
-    c.json({ ok: true, pid: process.pid, uptime: process.uptime() })
-  );
+  app.get("/health", async (c) => {
+    const identity = await runtime.brainAccess.getIdentity();
+    return c.json({
+      ok: true,
+      brainId: identity.brainId,
+      protocolVersion: WORKER_PROTOCOL_VERSION,
+      pid: process.pid,
+      uptime: process.uptime(),
+    });
+  });
 
   const resolvedWebRoot =
     webRoot === null ? undefined : (webRoot ?? resolveWebRoot(env));

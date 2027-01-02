@@ -10,6 +10,8 @@
  */
 import type { ShellKind } from "@workspace/sandbox";
 
+import type { WorkerEndpointCandidate } from "./endpoint-router";
+
 /** Current wire protocol major version negotiated during `worker.hello`. */
 export const WORKER_PROTOCOL_VERSION = 1;
 
@@ -44,6 +46,13 @@ export interface WorkerHelloResult {
   readonly supportedIsolationTiers: readonly WorkerIsolationTier[];
   readonly capabilities: readonly string[];
   readonly workerVersion: string;
+}
+
+/** Brain identity and candidate endpoints delivered on `worker.hello` and `brain.endpointsUpdated`. */
+export interface WorkerBrainEndpointsPayload {
+  readonly brainId?: string;
+  readonly brainPublicKey?: string;
+  readonly endpoints?: readonly WorkerEndpointCandidate[];
 }
 
 /** Structured RPC error payload serialized across the Worker boundary. */

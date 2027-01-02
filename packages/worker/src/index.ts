@@ -19,6 +19,21 @@ export {
   type PairWorkerOptions,
 } from "./connector";
 export {
+  EndpointRouter,
+  inferWorkerEndpointKind,
+  normalizeCandidateUrl,
+  normalizeWorkerEndpoints,
+  probeBrainEndpoint,
+  selectBestEndpoint,
+  WORKER_ENDPOINT_PRIORITY,
+  type EndpointProbeResult,
+  type ProbeEndpointOptions,
+  type SelectBestEndpointOptions,
+  type SelectedEndpointRoute,
+  type WorkerEndpointCandidate,
+  type WorkerEndpointKind,
+} from "./endpoint-router";
+export {
   decodeWorkerFrame,
   encodeWorkerFrame,
   FRAME_RPC_REQ,
@@ -34,6 +49,7 @@ export {
   type StreamChannel,
   type StreamDataHeader,
   type StreamEndHeader,
+  type WorkerBrainEndpointsPayload,
   type WorkerFrameType,
   type WorkerHelloResult,
   type WorkerIsolationTier,

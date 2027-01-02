@@ -42,6 +42,8 @@ import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
+import { createBrainAccessService } from "./network/brain-access.service";
+import type { BrainAccessServiceDeps } from "./network/brain-access.service";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createBuiltInPluginStateRepository } from "./plugin/builtin-plugin-state.repository";
 import {
@@ -194,6 +196,14 @@ export interface CreateServerRuntimeOptions {
   readonly resolveRemoteComputer?: (
     computerId: string
   ) => RemoteComputerClient | undefined;
+  /** Optional overrides for `BrainAccessService` network discovery (used by deterministic tests). */
+  readonly brainAccessOverrides?: Pick<
+    BrainAccessServiceDeps,
+    | "discoverInterfaces"
+    | "detectTailscaleServe"
+    | "probePort"
+    | "isRelayConnected"
+  >;
 }
 
 /**
@@ -378,12 +388,31 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const sandboxHandleStore = createSandboxHandleStore(options.db);
   const computerRepo = createComputerRepository(options.db);
   const computerSandboxEvict: { evict?: (computerId: string) => void } = {};
+  const brainEndpointsPush: {
+    broadcast?: (
+      payload: Parameters<
+        NonNullable<BrainAccessServiceDeps["onEndpointsChanged"]>
+      >[0]
+    ) => Promise<void>;
+  } = {};
+  const brainAccess = createBrainAccessService({
+    identityPath: paths.getBrainIdentityPath(),
+    networkAccessPath: paths.getNetworkAccessPath(),
+    env,
+    ...options.brainAccessOverrides,
+    onEndpointsChanged: async (payload) => {
+      await brainEndpointsPush.broadcast?.(payload);
+    },
+  });
   const computerHub = createComputerHub({
     computers: computerRepo,
     onComputerDisconnected: (computerId) => {
       computerSandboxEvict.evict?.(computerId);
     },
+    getBrainEndpointsPayload: () => brainAccess.getWorkerEndpointsPayload(),
   });
+  brainEndpointsPush.broadcast = (payload) =>
+    computerHub.broadcastEndpoints(payload);
   const resolveActiveRemoteComputer = (
     computerId: string
   ): RemoteComputerClient | undefined =>
@@ -1362,6 +1391,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     stopped = false;
     stopping = undefined;
     const run = (async () => {
+      await brainAccess.init();
       await computerRepo.resetOnlineWsComputersToOffline();
       await computerService.ensureLocalComputer();
       await botService.ensureDefaultBot();
@@ -1453,6 +1483,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         await Promise.allSettled([starting]);
       }
       await Promise.all([
+        brainAccess.stop(),
         timerScheduler.stop(),
         automationScheduler.stop(),
         eventLogCompressor.stop(),
@@ -1636,6 +1667,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     registryService,
     pluginInstallManager,
     auth,
+    brainAccess,
     botRepo,
     computerRepo,
     computerHub,

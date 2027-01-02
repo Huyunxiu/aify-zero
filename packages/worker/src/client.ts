@@ -42,6 +42,7 @@ import {
 } from "./protocol";
 import type {
   StreamChannel,
+  WorkerBrainEndpointsPayload,
   WorkerHelloResult,
   WorkerIsolationTier,
   WorkerOs,
@@ -152,7 +153,10 @@ function resolveRemoteSandboxPath(
 
 export interface WorkerClient {
   readonly isClosed: boolean;
-  hello(): Promise<WorkerHelloResult>;
+  hello(params?: WorkerBrainEndpointsPayload): Promise<WorkerHelloResult>;
+  updateEndpoints(
+    payload: WorkerBrainEndpointsPayload
+  ): Promise<{ readonly ok: boolean }>;
   ping(): Promise<{ readonly ok: boolean; readonly now: number }>;
   validateDir(path: string): Promise<ValidateDirResult>;
   resolveAdapter(
@@ -803,9 +807,18 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       return closed;
     },
 
-    async hello(): Promise<WorkerHelloResult> {
-      const { result } = await call("worker.hello");
+    async hello(
+      params?: WorkerBrainEndpointsPayload
+    ): Promise<WorkerHelloResult> {
+      const { result } = await call("worker.hello", params);
       return result as WorkerHelloResult;
+    },
+
+    async updateEndpoints(
+      payload: WorkerBrainEndpointsPayload
+    ): Promise<{ readonly ok: boolean }> {
+      const { result } = await call("brain.endpointsUpdated", payload);
+      return result as { ok: boolean };
     },
 
     async ping(): Promise<{ readonly ok: boolean; readonly now: number }> {

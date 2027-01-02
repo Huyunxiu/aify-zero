@@ -30,6 +30,7 @@ import type {
   ShellKind,
 } from "@workspace/sandbox";
 
+import { parseWorkerEndpointCandidates } from "./endpoint-router";
 import {
   decodeWorkerFrame,
   encodeWorkerFrame,
@@ -40,6 +41,7 @@ import {
   WORKER_PROTOCOL_VERSION,
 } from "./protocol";
 import type {
+  WorkerBrainEndpointsPayload,
   WorkerHelloResult,
   WorkerIsolationTier,
   WorkerOs,
@@ -72,6 +74,10 @@ export interface WorkerCoreOptions {
   readonly protocolVersion?: number;
   /** Override Worker version string reported in `worker.hello`. */
   readonly workerVersion?: string;
+  /** Callback invoked whenever the Brain delivers refreshed endpoints via `worker.hello` or `brain.endpointsUpdated`. */
+  readonly onBrainEndpointsUpdated?: (
+    payload: WorkerBrainEndpointsPayload
+  ) => void | Promise<void>;
 }
 
 export interface WorkerCoreHandle {
@@ -108,6 +114,38 @@ function readStringArray(value: unknown): string[] {
     return [];
   }
   return value.filter((item): item is string => typeof item === "string");
+}
+
+function parseBrainEndpointsPayload(
+  params: Record<string, unknown>
+): WorkerBrainEndpointsPayload | null {
+  const brainId =
+    typeof params.brainId === "string" && params.brainId.trim().length > 0
+      ? params.brainId.trim()
+      : undefined;
+  const brainPublicKey =
+    typeof params.brainPublicKey === "string" &&
+    params.brainPublicKey.trim().length > 0
+      ? params.brainPublicKey.trim()
+      : undefined;
+
+  const endpoints = Array.isArray(params.endpoints)
+    ? parseWorkerEndpointCandidates(params.endpoints)
+    : undefined;
+
+  if (
+    brainId === undefined &&
+    brainPublicKey === undefined &&
+    endpoints === undefined
+  ) {
+    return null;
+  }
+
+  return {
+    ...(brainId === undefined ? {} : { brainId }),
+    ...(brainPublicKey === undefined ? {} : { brainPublicKey }),
+    ...(endpoints === undefined ? {} : { endpoints }),
+  };
 }
 
 /** Probe the current host's OS, shells, and supported Isolation Tiers. */
@@ -253,6 +291,10 @@ export function createWorkerCore(
   ): Promise<void> => {
     switch (method) {
       case "worker.hello": {
+        const brainPayload = parseBrainEndpointsPayload(params);
+        if (brainPayload !== null) {
+          await options.onBrainEndpointsUpdated?.(brainPayload);
+        }
         const hello =
           options.probeCapabilities === undefined
             ? await probeWorkerCapabilities({
@@ -265,6 +307,15 @@ export function createWorkerCore(
               })
             : await options.probeCapabilities();
         sendResponse(id, hello);
+        return;
+      }
+
+      case "brain.endpointsUpdated": {
+        const brainPayload = parseBrainEndpointsPayload(params);
+        if (brainPayload !== null) {
+          await options.onBrainEndpointsUpdated?.(brainPayload);
+        }
+        sendResponse(id, { ok: true });
         return;
       }
 

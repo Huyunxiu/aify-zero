@@ -13,6 +13,7 @@ import {
   WORKER_WS_CLOSE_VERSION_MISMATCH,
 } from "@workspace/worker";
 import type {
+  WorkerBrainEndpointsPayload,
   WorkerClient,
   WorkerHelloResult,
   WorkerTransport,
@@ -45,6 +46,8 @@ export interface ComputerHubOptions {
   readonly pingTimeoutMs?: number;
   /** Optional callback invoked when a Computer's connection closes or is replaced (for sandbox cache eviction). */
   readonly onComputerDisconnected?: (computerId: string) => void;
+  /** Optional provider returning Brain identity and candidate endpoints delivered during `worker.hello`. */
+  readonly getBrainEndpointsPayload?: () => Promise<WorkerBrainEndpointsPayload>;
 }
 
 function stopEntry(
@@ -197,8 +200,12 @@ export function createComputerHub(options: ComputerHubOptions) {
 
     let hello: WorkerHelloResult;
     try {
+      const helloPayload =
+        options.getBrainEndpointsPayload === undefined
+          ? undefined
+          : await options.getBrainEndpointsPayload().catch(() => undefined);
       hello = await withTimeout(
-        client.hello(),
+        client.hello(helloPayload),
         handshakeTimeoutMs,
         "Worker handshake timed out."
       );
@@ -370,6 +377,20 @@ export function createComputerHub(options: ComputerHubOptions) {
     });
   };
 
+  /** Push refreshed Brain endpoints to every currently connected Remote Computer Worker. */
+  const broadcastEndpoints = async (
+    payload: WorkerBrainEndpointsPayload
+  ): Promise<void> => {
+    const entries = [...active.values()];
+    await Promise.allSettled(
+      entries
+        .filter((entry) => !entry.client.isClosed && entry.hello !== undefined)
+        .map(async (entry) => {
+          await entry.client.updateEndpoints(payload);
+        })
+    );
+  };
+
   /** Close all live Remote Computer connections during server shutdown. */
   const closeAll = (): void => {
     const entries = [...active.values()];
@@ -383,6 +404,7 @@ export function createComputerHub(options: ComputerHubOptions) {
 
   return {
     acceptWorkerConnection,
+    broadcastEndpoints,
     getClient,
     disconnect,
     closeAll,

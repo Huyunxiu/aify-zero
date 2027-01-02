@@ -1,5 +1,3 @@
-import { resolvePublicOrigin } from "@workspace/shared/web-origin";
-
 import { ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
@@ -46,10 +44,14 @@ export function createComputerRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/computers/pairing-codes" })
     .input(createPairingCodeInputSchema)
     .handler(async ({ context, input }) => {
-      const brainOrigin = resolvePublicOrigin(runtime.env) ?? context.origin;
+      const snapshot = await runtime.brainAccess.getSnapshot();
+      const brainOrigin = snapshot.recommendedEndpoint?.url ?? context.origin;
       return await computerService.createPairingCode({
         ...(input.name === undefined ? {} : { name: input.name }),
         brainOrigin,
+        brainId: snapshot.brainId,
+        brainPublicKey: snapshot.ed25519PublicKey,
+        endpoints: snapshot.endpoints,
       });
     });
 

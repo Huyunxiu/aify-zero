@@ -12,6 +12,7 @@ import type { Hono } from "hono";
 
 import { createApp } from "../src/app";
 import type { HonoEnv } from "../src/hono-env";
+import type { BrainAccessServiceDeps } from "../src/network/brain-access.service";
 import type { BuiltInPluginRegistry } from "../src/plugin/builtin-plugins";
 import type { PluginCanvasAiCompleteFn } from "../src/plugin/canvas/ai-complete.service";
 import type {
@@ -77,6 +78,13 @@ export interface CreateTestServerOptions {
   readonly resolveRemoteComputer?: (
     computerId: string
   ) => RemoteComputerClient | undefined;
+  readonly brainAccessOverrides?: Pick<
+    BrainAccessServiceDeps,
+    | "discoverInterfaces"
+    | "detectTailscaleServe"
+    | "probePort"
+    | "isRelayConnected"
+  >;
 }
 
 /**
@@ -138,6 +146,9 @@ export async function createTestServer(
     ...(options.resolveRemoteComputer === undefined
       ? {}
       : { resolveRemoteComputer: options.resolveRemoteComputer }),
+    ...(options.brainAccessOverrides === undefined
+      ? {}
+      : { brainAccessOverrides: options.brainAccessOverrides }),
   });
   const { id: tokenId, token } =
     await runtime.auth.mintAccessToken("test-server");
