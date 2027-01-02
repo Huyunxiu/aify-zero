@@ -1,14 +1,25 @@
 # Computers
 
 A Computer is the execution environment where a Session or Automation runs. This file
-covers the T1 foundation: the built-in Local Computer, Bot/Project/Session/Automation target
-resolution, Isolation Tiers, and computer-scoped Bot Allow Rules. Remote Computer pairing
-and the Computers settings UI arrive in M2.
+covers the built-in Local Computer, standalone pure Workers connected over Reverse
+WebSocket (`/api/worker-ws`), Brain-hosted one-line install scripts, the Settings →
+Computers management page, Bot/Project/Session/Automation target resolution, Isolation
+Tiers, and computer-scoped Bot Allow Rules.
 
 ## Sub-features
 
 - Built-in Local Computer (`id = "local"`) is provisioned at startup, reports the host OS,
   architecture, shells, and supported Isolation Tiers, and cannot be deleted.
+- Settings → `Computers` (`/settings/computers`) lists every registered Computer with live
+  status (`online`, `offline`, `version_mismatch`), OS/arch, detected shells, supported
+  Isolation Tiers, last-seen time, pairing wizard (10-minute single-use Pairing Code with
+  copyable `install.sh`, `install.ps1`, and `aify worker join` commands), per-Computer
+  `env` editor, default Isolation Tier selector, Computer Token revocation, and deletion
+  with active-session guards (`COMPUTER_BUSY`).
+- Pure-Worker distribution routes (`/api/worker/pair`, `/api/worker/bundle`,
+  `/api/worker/bundle.sha256`, `/api/worker/install.sh`, `/api/worker/install.ps1`) serve
+  the single-file Node 22 Worker bundle and verify its SHA-256 digest without requiring an
+  Operator Access Token.
 - Bot settings have no `defaultProjectId` or `workspaceDirOverride`. `Tools & Runtime` has
   `Default Computer` and `Isolation Tier` (`Inherit Computer default`, `Direct`,
   `OS Isolation`, `Container`); `Container` shows `Container image`.
@@ -29,70 +40,60 @@ and the Computers settings UI arrive in M2.
 
 ## How to get to it (user POV)
 
-Open the Sign-in Link. Create or configure a Bot and open `Tools & Runtime`: `Default
-Computer` and `Isolation Tier` are visible; choosing `Container` shows `Container image`;
-a reload keeps both values. `General` has no `Default project` field.
+Open the Sign-in Link and go to `Settings` → `Computers`. Click `Pair Computer`, generate
+a 10-minute single-use Pairing Code, and run the copied `aify worker join` (or `install.sh`
+/ `install.ps1`) command on a target machine. Confirm the Remote Computer appears `Online`
+with its OS, shells, and Isolation Tiers, configure its default Isolation Tier or `env`,
+and test revoking its Computer Token or deleting it when idle.
 
 Create a Project: when two or more Computers exist, `Computer` sits above `Directory`.
-Create a Session in a Project: the Composer shows the Project and its locked Computer.
-Open `New Session` with no Project: the Composer lets the reader choose the Computer.
+Create a Session in a remote Project: run tools and inspect `Files`, `Changes`, and
+`Terminal` views against the remote workspace. Stop the Worker and verify that sending a
+new message fails closed with `COMPUTER_UNAVAILABLE`.
 
 Open `Automations` → `New automation`: with `No project`, a Computer picker sits next to
 the Project picker; selecting a Project hides the Computer picker.
 
 ## Driving it with the scene
 
-Use any model scene; `edit-then-answer` also proves that a Project-bound Session runs and
-edits its file:
+Use `remote-worker-journey` or `edit-then-answer`:
 
 ```bash
-vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
-# second terminal, after [verify] ready:
-vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
+vp run e2e e2e/remote-computer-worker.e2e.ts
 ```
-
-T1 has no pairing UI or API for a Remote Computer. An acceptance that needs two Computers
-seeds a Remote Computer row into the scene SQLite database at
-`.e2e/runs/<stamp>/db/app.db` (`computer` table) after the scene starts. State that premise
-in the report; M2 replaces it with pairing.
 
 API read-back uses the machine token in `.e2e/verify/current.json` with `Bearer` auth:
 
 - `POST /api/rpc/computer/list` returns `computers` with Local Computer first.
+- `POST /api/rpc/computer/createPairingCode` mints a 10-minute single-use Pairing Code and
+  returns `installShCommand`, `installPs1Command`, and `cliCommand`.
+- `POST /api/rpc/computer/revokeToken` clears the stored token hash and drops any live
+  `/api/worker-ws` connection immediately.
 - `POST /api/rpc/computer/get` and `POST /api/rpc/computer/delete` take `computerId`.
 - `POST /api/rpc/computer/delete` with `computerId: "local"` answers
-  `CANNOT_DELETE_LOCAL_COMPUTER`.
+  `CANNOT_DELETE_LOCAL_COMPUTER`, and deleting a Computer with an active session answers
+  `COMPUTER_BUSY`.
 - `POST /api/rpc/project/list` shows each Project's `computerId`;
   `POST /api/rpc/session/getSession` shows a locked Session's `computerId`;
   `POST /api/rpc/automation/get` shows an Automation's `computerId` (`null` when a Project
   owns it).
-- `POST /api/rpc/bot/update` with Bot Allow Rules stores `computerId` in the rule object and
-  in the `allow_rule.rule_key` SQLite prefix (`command:<computerId>:` or
-  `path:<computerId>:`).
 
 Before a container Isolation Tier check, start the Apple container service as described in
 [`docs/development/environment.md`](../../development/environment.md#container-isolation-tier).
 
-Right for a full pass: Local Computer reports the host OS and tiers, delete is refused,
-settings persist across reload, duplicate `(computerId, primaryDir)` is refused with
-`PROJECT_DIR_EXISTS`, an offline Computer run ends in error without editing files, and an
-unsupported tier fails closed without falling back to `direct`.
-
-Automated checks: `packages/server/tests/computer-domain.test.ts`,
+Automated checks: `e2e/remote-computer-worker.e2e.ts`,
+`packages/worker/tests/worker-sandbox-contract.test.ts`,
+`packages/server/tests/computer-worker-ws.test.ts`,
+`packages/server/tests/computer-domain.test.ts`,
 `packages/server/tests/session-sandbox.test.ts`, and
-`packages/agent/tests/approval/computer-allow-rule.test.ts`. The changed UI surfaces are
-covered by `e2e/bots-settings.e2e.ts`, `e2e/journey.e2e.ts`, and `e2e/automation.e2e.ts`;
-there is no dedicated Computer E2E case yet.
+`packages/agent/tests/approval/computer-allow-rule.test.ts`.
 
 ## Gotchas
 
-- T1 has no Remote Computer pairing UI. Seed Remote Computer rows only to exercise
-  multi-Computer selectors, and state the direct write in the acceptance report.
-- A Remote Computer row with `status = "offline"` fails closed on run with
-  `COMPUTER_UNAVAILABLE`. A row with `status = "online"` and no Worker transport still fails
-  closed when it lacks the requested Isolation Tier.
-- The Local Computer's supported tiers come from the host probe. `container` needs the
-  Apple container service running.
+- Build `@workspace/worker` (`vp run @workspace/worker#build`) before running the multi-process
+  E2E or downloading `/api/worker/bundle` in development.
+- A Remote Computer with `status = "offline"` or `"version_mismatch"` fails closed on run
+  with `COMPUTER_UNAVAILABLE` and never falls back to Local Computer.
 - Host and OS-native adapters write no `session_sandbox_handle` row; only adapters that
   return a physical id persist one.
 - The Composer Computer picker trigger is a `combobox`; its menu width follows the trigger,
