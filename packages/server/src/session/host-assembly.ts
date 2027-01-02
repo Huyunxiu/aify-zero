@@ -33,9 +33,12 @@ import type {
   SubagentHostResolution,
 } from "@workspace/agent";
 import {
+  DEFAULT_BOT_SANDBOX_CONFIG,
   dedupeAllowRules,
+  LOCAL_COMPUTER_ID,
   persistentAllowRuleScope,
   resolveRunGuardConfig,
+  resolveTargetComputerId,
 } from "@workspace/agent-client";
 import type {
   AllowRule,
@@ -62,6 +65,7 @@ import type { SessionPluginResolver } from "../plugin/session-plugins";
 import type { BotRepository } from "../routers/bot/bot.repository";
 import { resolveBotForRun } from "../routers/bot/bot.service";
 import type { NormalizedBot } from "../routers/bot/bot.service";
+import type { NormalizedComputer } from "../routers/computer/computer.service";
 import { providerKey } from "../routers/settings/provider-key";
 import type { UserSettings } from "../routers/settings/settings.schema";
 import type { SettingsService } from "../routers/settings/settings.service";
@@ -80,6 +84,10 @@ import { acceptedEffort } from "./host";
 
 export interface HostAssemblyDeps {
   readonly bots: BotRepository;
+  /** Resolve target Computer metadata, supported Isolation Tiers, and base env. */
+  readonly resolveComputerForRun?: (
+    computerId?: string
+  ) => Promise<NormalizedComputer>;
   readonly settings: Pick<
     SettingsService,
     "findConfiguredModel" | "getUserSettings"
@@ -144,6 +152,7 @@ export interface HostAssemblyDeps {
     parentSessionId?: string;
     automationId?: string;
     approvalPolicy?: ApprovalPolicy;
+    computerId?: string;
   }>;
   /** Optional late-bound lookup for per-Automation Run Guard overrides (ADR-0092). */
   readonly automationRunGuardOf?: (
@@ -190,6 +199,8 @@ interface HostProject {
 interface HostAssemblyInput {
   readonly sessionId: string;
   readonly bot: NormalizedBot;
+  readonly computerId: string;
+  readonly computer?: NormalizedComputer;
   readonly directories: SessionDirectoryResolution;
   readonly project: HostProject;
   readonly modelRef: ModelRef;
@@ -448,8 +459,19 @@ async function assembleHost(
     mcpServers: [...effectiveMcpServerIds].toSorted(),
     toolGroups: bot.toolGroups,
   });
+  const mergedEnv =
+    input.computer === undefined
+      ? bot.env
+      : { ...input.computer.env, ...bot.env };
   const sandbox = await deps.sandboxes.acquire({
     sessionId: input.sessionId,
+    computerId: input.computerId,
+    ...(input.computer === undefined
+      ? {}
+      : {
+          supportedIsolationTiers: input.computer.supportedIsolationTiers,
+          computerDefaultIsolationTier: input.computer.defaultIsolationTier,
+        }),
     projectDirs: directories.projectDirs,
     sessionDir,
     sandbox: input.sandboxConfig,
@@ -460,7 +482,7 @@ async function assembleHost(
     ...(pluginWritableDirs.length > 0
       ? { writableDirs: pluginWritableDirs }
       : {}),
-    env: bot.env,
+    env: mergedEnv,
     ...(directories.botIsolatedHomeDir === undefined
       ? {}
       : { homeDir: directories.botIsolatedHomeDir }),
@@ -578,6 +600,7 @@ async function assembleHost(
     resolveModel: createModelTargetResolver(settings),
     projectDirs: directories.projectDirs,
     sessionDir,
+    computerId: input.computerId,
     sessionKind: input.sessionKind,
     ...(input.project.keepKey ? { projectId } : {}),
     ...(input.hostBotId === undefined ? {} : { botId: input.hostBotId }),
@@ -690,9 +713,21 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
           };
     const botTools = deps.botTools();
     const automationTools = deps.automationTools();
+    const computerId =
+      sessionMeta?.computerId ??
+      input.computerId ??
+      resolveTargetComputerId({
+        botDefaultComputerId: bot.sandbox.defaultComputerId,
+      });
+    const computer =
+      deps.resolveComputerForRun === undefined
+        ? undefined
+        : await deps.resolveComputerForRun(computerId);
     const { host } = await assembleHost(deps, {
       sessionId: input.sessionId,
       bot,
+      computerId,
+      ...(computer === undefined ? {} : { computer }),
       directories,
       project: {
         id: directories.hasProject ? input.projectId : undefined,
@@ -727,12 +762,28 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
         : await resolveBotForRun(deps.bots, request.parentBotId);
 
     const parentProjectId = request.projectId;
-    const projectId = parentProjectId ?? target.defaultProjectId ?? undefined;
+    const projectId = parentProjectId;
     const directories = await deps.resolveDirectories({
       botId: target.id,
       ...(projectId === undefined ? {} : { projectId }),
     });
     const hasProject = directories.hasProject && projectId !== undefined;
+
+    const parentMeta =
+      request.parentSessionId === undefined
+        ? undefined
+        : await deps.sessionMetaOf(request.parentSessionId);
+    const parentComputerId = parentMeta?.computerId ?? LOCAL_COMPUTER_ID;
+    const targetComputerId = hasProject
+      ? parentComputerId
+      : (target.sandbox.defaultComputerId ?? parentComputerId);
+    const [parentComputer, targetComputer] =
+      deps.resolveComputerForRun === undefined
+        ? [undefined, undefined]
+        : await Promise.all([
+            deps.resolveComputerForRun(parentComputerId),
+            deps.resolveComputerForRun(targetComputerId),
+          ]);
 
     const owningBotId = request.parentBotId ?? target.id;
     const owningBotRules = dedupeAllowRules((parentBot ?? target).allowRules);
@@ -747,16 +798,23 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       : hasProject
         ? []
         : owningBotRules;
-    const owningBotRulesForTargetProject =
-      parentProjectId === undefined && hasProject ? owningBotRules : [];
-    const allowRules = dedupeAllowRules([
-      ...loadedAllowRules,
-      ...owningBotRulesForTargetProject,
-    ]);
+    const allowRules = dedupeAllowRules(loadedAllowRules);
     const sandboxConfig = clampSandbox(
-      parentBot?.sandbox ?? { adapter: "inherit", isolateHome: false },
+      parentBot?.sandbox ?? { ...DEFAULT_BOT_SANDBOX_CONFIG },
       target.sandbox,
-      deps.env
+      deps.env,
+      {
+        ...(parentComputer === undefined
+          ? {}
+          : { parentDefaultTier: parentComputer.defaultIsolationTier }),
+        ...(targetComputer === undefined
+          ? {}
+          : {
+              targetDefaultTier: targetComputer.defaultIsolationTier,
+              targetSupportedTiers: targetComputer.supportedIsolationTiers,
+            }),
+        targetComputerId,
+      }
     );
     const approvalPolicy = strictestApprovalPolicy(
       request.parentApprovalPolicy,
@@ -765,6 +823,8 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
     const { host, model } = await assembleHost(deps, {
       sessionId: request.childSessionId,
       bot: target,
+      computerId: targetComputerId,
+      ...(targetComputer === undefined ? {} : { computer: targetComputer }),
       directories,
       project: {
         id: hasProject ? projectId : undefined,

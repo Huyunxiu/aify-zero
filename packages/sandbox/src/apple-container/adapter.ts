@@ -115,6 +115,9 @@ export function createAppleContainerSandboxAdapter(
 
       return buildHandle(runtime, input, mounts, name);
     },
+    disposePhysical: async (physicalId: string): Promise<void> => {
+      await runtime.destroy(physicalId);
+    },
   };
 }
 

@@ -52,6 +52,8 @@ export const allowRuleSchema = z.discriminatedUnion("kind", [
     tool: z.enum(SHELL_TOOL_NAMES),
     command: commandTextSchema,
     cwd: z.string().min(1),
+    /** Computer identity bound on Bot-scoped rules so approvals never leak across Computers (ADR-0098). */
+    computerId: z.string().min(1).optional(),
   }),
   z.object({
     kind: z.literal("mcp"),
@@ -66,6 +68,8 @@ export const allowRuleSchema = z.discriminatedUnion("kind", [
     kind: z.literal("path"),
     tool: z.enum(["write-file", "edit-file", "delete-file"]),
     dir: z.string().min(1),
+    /** Computer identity bound on Bot-scoped rules so approvals never leak across Computers (ADR-0098). */
+    computerId: z.string().min(1).optional(),
   }),
   z.object({
     kind: z.literal("host"),
@@ -108,7 +112,9 @@ export type ApprovalRequestDescriptor = {
 export function allowRuleKey(rule: AllowRule): string {
   switch (rule.kind) {
     case "command": {
-      return `command:${rule.tool}:${rule.cwd}\u0000${rule.command}`;
+      const computerPrefix =
+        rule.computerId === undefined ? "" : `${rule.computerId}:`;
+      return `command:${computerPrefix}${rule.tool}:${rule.cwd}\u0000${rule.command}`;
     }
     case "mcp": {
       const identityPart = rule.serverIdentity ?? "";
@@ -116,7 +122,9 @@ export function allowRuleKey(rule: AllowRule): string {
       return `mcp:${identityPart}:${transportPart}:${rule.serverName}:${rule.toolName}`;
     }
     case "path": {
-      return `path:${rule.tool}:${rule.dir}`;
+      const computerPrefix =
+        rule.computerId === undefined ? "" : `${rule.computerId}:`;
+      return `path:${computerPrefix}${rule.tool}:${rule.dir}`;
     }
     case "host": {
       return `host:${rule.tool}:${rule.host.toLowerCase()}`;

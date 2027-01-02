@@ -1,31 +1,49 @@
-import { isAbsolute, resolve } from "node:path";
+import { posix, win32 } from "node:path";
 
-import { allowRuleSchema } from "@workspace/agent-client";
+import { allowRuleSchema, LOCAL_COMPUTER_ID } from "@workspace/agent-client";
 import { projectPluginsConfigSchema } from "@workspace/shared/plugin";
 import z from "zod";
 
+const WINDOWS_ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
+
+function isCrossOsAbsolutePath(value: string): boolean {
+  return posix.isAbsolute(value) || WINDOWS_ABSOLUTE_PATH.test(value);
+}
+
 /**
- * 每个目录都必须是绝对路径：`getProjectDirs` 把它们原样交给 agent，相对路径
- * 会随进程的工作目录漂移，同一个项目在两台机器上指向不同的地方。
- *
- * 落库前再归一化一次：`/a/b/` 和 `/a/b` 是同一个目录，而唯一索引只看字符串，
- * 不归一化就会让同一个目录挂上两个项目。
+ * Normalize an absolute Project directory according to its own path syntax
+ * (POSIX vs Windows), independent of the Brain host's OS (ADR-0098).
+ */
+export function normalizeProjectDir(value: string): string {
+  if (WINDOWS_ABSOLUTE_PATH.test(value)) {
+    const normalized = win32.normalize(value.replaceAll("/", "\\"));
+    if (/^[A-Za-z]:\\$/u.test(normalized)) {
+      return normalized;
+    }
+    return normalized.replace(/\\+$/u, "");
+  }
+  const normalized = posix.normalize(value);
+  return normalized === "/" ? "/" : normalized.replace(/\/+$/u, "");
+}
+
+/**
+ * Every Project directory must be absolute and normalized before persistence so
+ * `(computerId, primaryDir)` uniqueness matches logically equal paths.
  */
 const absoluteDir = z
   .string()
   .trim()
   .min(1, "Project directory is required")
-  .refine((value) => isAbsolute(value), {
+  .refine((value) => isCrossOsAbsolutePath(value), {
     message: "Project directory must be an absolute path",
   })
-  .transform((value) => resolve(value));
+  .transform((value) => normalizeProjectDir(value));
 
 const projectFields = {
   name: z.string().trim().min(1, "Project name is required"),
   primaryDir: absoluteDir,
   /**
-   * 主目录之外额外可访问的根，约定不包含 `primaryDir`（见 `project_table`）。
-   * 每个都是绝对路径、互不重复、且不等于主目录，写入前在这里保证。
+   * Additional roots outside `primaryDir` (see `project_table`).
    */
   additionalDirs: z.array(absoluteDir).default([]),
 };
@@ -48,13 +66,17 @@ const distinctDirsOptions = {
 };
 
 export const projectCreateSchema = z
-  .object(projectFields)
+  .object({
+    ...projectFields,
+    computerId: z.string().trim().min(1).default(LOCAL_COMPUTER_ID),
+  })
   .refine(dirsAreDistinct, distinctDirsOptions);
 
 export const projectUpdateSchema = z
   .object({
     projectId: z.string(),
     ...projectFields,
+    computerId: z.string().trim().min(1).optional(),
     allowRules: z.array(allowRuleSchema).optional(),
     plugins: projectPluginsConfigSchema.optional(),
   })

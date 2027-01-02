@@ -2,6 +2,7 @@ import {
   allowRuleKey,
   allowRuleSchema,
   dedupeAllowRules,
+  LOCAL_COMPUTER_ID,
 } from "@workspace/agent-client";
 import type { AllowRule, AllowRuleScope } from "@workspace/agent-client";
 import { allow_rule_table, session_table } from "@workspace/db";
@@ -25,6 +26,20 @@ export interface InvalidateMcpAllowRulesInput {
   };
 }
 
+function normalizeRuleForScope(
+  scope: AllowRuleScope,
+  rule: AllowRule
+): AllowRule {
+  if (
+    scope === "bot" &&
+    (rule.kind === "command" || rule.kind === "path") &&
+    rule.computerId === undefined
+  ) {
+    return { ...rule, computerId: LOCAL_COMPUTER_ID };
+  }
+  return rule;
+}
+
 function parseRow(row: AllowRuleRowModel): AllowRule | null {
   const parsed = allowRuleSchema.safeParse(row.ruleJson);
   if (!parsed.success) {
@@ -42,15 +57,23 @@ function parseRow(row: AllowRuleRowModel): AllowRule | null {
       ...(transportDigest === null ? {} : { transportDigest }),
     };
   }
+  if (rule.kind === "command" || rule.kind === "path") {
+    const computerId =
+      row.computerId ??
+      rule.computerId ??
+      (row.scope === "bot" ? LOCAL_COMPUTER_ID : undefined);
+    return computerId === undefined ? rule : { ...rule, computerId };
+  }
   return rule;
 }
 
 function toInsertRow(
   scope: AllowRuleScope,
   scopeId: string,
-  rule: AllowRule,
+  rawRule: AllowRule,
   createdAt: Date
 ) {
+  const rule = normalizeRuleForScope(scope, rawRule);
   return {
     scope,
     scopeId,
@@ -59,6 +82,10 @@ function toInsertRow(
     serverIdentity: rule.kind === "mcp" ? (rule.serverIdentity ?? null) : null,
     transportDigest:
       rule.kind === "mcp" ? (rule.transportDigest ?? null) : null,
+    computerId:
+      rule.kind === "command" || rule.kind === "path"
+        ? (rule.computerId ?? null)
+        : null,
     ruleJson: rule,
     createdAt,
   };
@@ -179,7 +206,9 @@ export function createAllowRuleRepository(db: Database) {
     scopeId: string,
     rules: readonly AllowRule[]
   ): Promise<AllowRule[]> => {
-    const normalized = dedupeAllowRules(rules);
+    const normalized = dedupeAllowRules(
+      rules.map((rule) => normalizeRuleForScope(scope, rule))
+    );
     await db.transaction(async (tx) => {
       await tx
         .delete(allow_rule_table)

@@ -5,7 +5,11 @@ import type {
   ApprovalRuleSuggestion,
   PersistentAllowRuleScope,
 } from "@workspace/agent-client";
-import { isShellToolName, normalizeCommandText } from "@workspace/agent-client";
+import {
+  isShellToolName,
+  LOCAL_COMPUTER_ID,
+  normalizeCommandText,
+} from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import { isInsideRoots, resolveDeepestExistingPath } from "@workspace/sandbox";
 
@@ -96,6 +100,8 @@ function resolveCommandCwd(
 export type AllowRuleMatchTarget = {
   toolName: string;
   input: unknown;
+  /** Target Computer id of the running session; defaults to Local Computer when omitted. */
+  computerId?: string;
   /** The owning MCP server name, when the caller resolved one. */
   mcpServerName?: string;
   /** Stable identity of the owning MCP server (`host:<id>`, `install:<installId>:<serverKey>`, `repo:<canonicalId>:<serverKey>`). */
@@ -154,6 +160,12 @@ export async function matchesAllowRule(
       if (target.toolName !== rule.tool) {
         return false;
       }
+      if (
+        rule.computerId !== undefined &&
+        (target.computerId ?? LOCAL_COMPUTER_ID) !== rule.computerId
+      ) {
+        return false;
+      }
       const command = readStringField(target.input, "command");
       if (
         command === undefined ||
@@ -170,6 +182,12 @@ export async function matchesAllowRule(
 
     case "path": {
       if (target.toolName !== rule.tool) {
+        return false;
+      }
+      if (
+        rule.computerId !== undefined &&
+        (target.computerId ?? LOCAL_COMPUTER_ID) !== rule.computerId
+      ) {
         return false;
       }
       const pathValue = readStringField(target.input, "path");
@@ -226,6 +244,8 @@ export async function matchesAnyAllowRule(
 export type SuggestAllowRuleOptions = {
   persistentScope: PersistentAllowRuleScope;
   sandbox: Sandbox;
+  /** Computer id stamped onto Bot-scoped command/path Allow Rule suggestions. */
+  computerId?: string;
   mcpServerName?: string;
   mcpServerIdentity?: string;
   mcpTransportDigest?: string;
@@ -245,10 +265,13 @@ export async function suggestAllowRule(
   const {
     persistentScope,
     sandbox,
+    computerId,
     mcpServerName,
     mcpServerIdentity,
     mcpTransportDigest,
   } = options;
+  const botComputerScope =
+    persistentScope === "bot" && computerId !== undefined ? { computerId } : {};
 
   if (toolName === "questionnaire") {
     return undefined;
@@ -269,7 +292,13 @@ export async function suggestAllowRule(
     if (!cwd) {
       return undefined;
     }
-    rule = { kind: "command", tool: toolName, command, cwd };
+    rule = {
+      kind: "command",
+      tool: toolName,
+      command,
+      cwd,
+      ...botComputerScope,
+    };
   } else if (
     toolName === "write-file" ||
     toolName === "edit-file" ||
@@ -287,7 +316,7 @@ export async function suggestAllowRule(
     if (!dir || hasGitSegment(dir)) {
       return undefined;
     }
-    rule = { kind: "path", tool: toolName, dir };
+    rule = { kind: "path", tool: toolName, dir, ...botComputerScope };
   } else if (toolName === "web-fetch") {
     const url = readStringField(input, "url");
     const host = url ? parseUrlHost(url) : undefined;

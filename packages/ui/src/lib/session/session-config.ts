@@ -2,6 +2,8 @@ import type { ApprovalPolicy } from "@workspace/agent-client";
 import {
   APPROVAL_POLICIES,
   DEFAULT_APPROVAL_POLICY,
+  LOCAL_COMPUTER_ID,
+  resolveTargetComputerId,
 } from "@workspace/agent-client";
 import { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
@@ -13,15 +15,22 @@ import { sameModel } from "../models";
 /** The session row fields that the session configuration reads. */
 export type SessionConfigSession = {
   approvalPolicy: ApprovalPolicy;
+  computerId?: string;
   projectId: string | null;
 };
 
 /** The Bot fields that supply a new session's first values. */
 export type SessionConfigBot = {
   defaultApprovalPolicy: ApprovalPolicy;
+  defaultComputerId: string | null;
   defaultEffort: ModelEffort | null;
   defaultModel: ModelRef | null;
-  defaultProjectId: string | null;
+  id: string;
+};
+
+/** The Project fields that supply a session's locked Computer. */
+export type SessionConfigProject = {
+  computerId?: string;
   id: string;
 };
 
@@ -32,6 +41,8 @@ export type SessionConfigObservation = {
   botId: string;
   defaultModel: ModelRef | null | undefined;
   models: readonly ModelOption[];
+  /** Known Projects used to lock computerId whenever a Project is selected. */
+  projects?: readonly SessionConfigProject[];
   /** Whether the session row query has settled. */
   rowReady: boolean;
   session: SessionConfigSession | null | undefined;
@@ -44,6 +55,10 @@ export type SessionConfigObservation = {
 export type SessionConfigState = {
   approvalPolicy: ApprovalPolicy;
   botMissingModel: ModelRef | undefined;
+  /** Target Computer id for this session (locked to Project when attached, or to row once saved). */
+  computerId: string;
+  /** Whether the reader explicitly picked a Computer on a project-less draft. */
+  computerPicked: boolean;
   model: ModelRef | undefined;
   modelEffort: ModelEffort;
   /** Whether the reader picked the Model or its effort. */
@@ -69,7 +84,13 @@ export type SessionConfigEvent =
   | { type: "observed"; observation: SessionConfigObservation }
   | { type: "model-picked"; model: ModelRef }
   | { type: "effort-picked"; effort: ModelEffort }
-  | { type: "project-picked"; projectId: string | undefined }
+  | {
+      type: "project-picked";
+      projectId: string | undefined;
+      projectComputerId?: string;
+      botDefaultComputerId?: string | null;
+    }
+  | { type: "computer-picked"; computerId: string }
   | { type: "policy-picked"; policy: ApprovalPolicy }
   | { type: "row-saved" };
 
@@ -95,6 +116,8 @@ const sameConfig = (
 ): boolean =>
   left.approvalPolicy === right.approvalPolicy &&
   sameModelRef(left.botMissingModel, right.botMissingModel) &&
+  left.computerId === right.computerId &&
+  left.computerPicked === right.computerPicked &&
   sameModelRef(left.model, right.model) &&
   left.modelEffort === right.modelEffort &&
   left.modelPicked === right.modelPicked &&
@@ -124,6 +147,8 @@ export function initialSessionConfig(input: {
   return {
     approvalPolicy: DEFAULT_APPROVAL_POLICY,
     botMissingModel: undefined,
+    computerId: LOCAL_COMPUTER_ID,
+    computerPicked: false,
     model: input.storedModel,
     modelEffort: input.storedEffort ?? ModelEffort.Default,
     modelPicked: false,
@@ -178,12 +203,30 @@ export function reduceSessionConfig(
       };
     }
     case "project-picked": {
+      const nextComputerId =
+        event.projectId !== undefined
+          ? (event.projectComputerId ?? state.computerId)
+          : resolveTargetComputerId({
+              botDefaultComputerId: event.botDefaultComputerId ?? null,
+            });
       return {
         effects: [],
         state: {
           ...state,
+          computerId: nextComputerId,
+          computerPicked: false,
           projectId: event.projectId,
           projectPicked: true,
+        },
+      };
+    }
+    case "computer-picked": {
+      return {
+        effects: [],
+        state: {
+          ...state,
+          computerId: event.computerId,
+          computerPicked: true,
         },
       };
     }
@@ -245,10 +288,24 @@ const observe = (
     next.policyPicked = true;
     next.projectId = session.projectId ?? undefined;
     next.projectPicked = true;
+    next.computerId = session.computerId ?? LOCAL_COMPUTER_ID;
+    next.computerPicked = true;
   } else if (observation.rowReady && freshBot !== undefined) {
     if (!next.projectPicked) {
-      next.projectId = freshBot.defaultProjectId ?? undefined;
+      next.projectId = undefined;
       next.projectPicked = true;
+    }
+
+    const selectedProject =
+      next.projectId === undefined
+        ? undefined
+        : observation.projects?.find((item) => item.id === next.projectId);
+    if (selectedProject !== undefined) {
+      next.computerId = selectedProject.computerId ?? LOCAL_COMPUTER_ID;
+    } else if (!next.computerPicked) {
+      next.computerId = resolveTargetComputerId({
+        botDefaultComputerId: freshBot.defaultComputerId,
+      });
     }
 
     if (!next.policyPicked && !next.sessionRowSaved) {

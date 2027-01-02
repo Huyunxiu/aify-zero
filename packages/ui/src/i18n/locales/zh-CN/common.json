@@ -563,6 +563,7 @@
     "create": "新建会话",
     "outline": "会话大纲",
     "untitled": "未命名",
+    "computerLocked": "执行电脑已锁定为当前会话或所选项目的所属电脑。",
     "loadingMore": "加载更多...",
     "loadEarlierMessages": "加载更早消息",
     "loadEarlierSteps": "加载更早步骤",
@@ -623,6 +624,7 @@
       "editTitle": "编辑项目",
       "description": "项目决定 agent 在哪些目录里工作，排在最前面的是主目录。",
       "name": "名称",
+      "computer": "所属电脑",
       "namePlaceholder": "我的项目",
       "nameRequired": "请填写项目名称。",
       "directory": "工作目录",
@@ -807,7 +809,6 @@
       "name": "名称",
       "description": "简介",
       "descriptionPlaceholder": "可选说明",
-      "defaultProject": "默认项目",
       "defaultModel": "默认模型"
     },
     "createDialog": {
@@ -909,15 +910,17 @@
       },
       "sandboxTitle": "审批策略与沙箱",
       "approvalPolicy": "默认审批策略",
-      "sandboxAdapter": "沙箱适配器",
+      "defaultComputer": "默认电脑",
+      "defaultComputerLocal": "本机电脑",
+      "isolationTier": "隔离等级",
       "containerImage": "容器镜像",
       "containerImagePlaceholder": "可选镜像名称",
       "isolateHome": "隔离 HOME 目录",
-      "adapters": {
-        "inherit": "跟随服务端默认",
-        "host": "本机适配器",
-        "isolated": "原生隔离适配器",
-        "apple-container": "Apple Container"
+      "isolationTiers": {
+        "inherit": "跟随电脑默认",
+        "direct": "直跑",
+        "os": "系统隔离",
+        "container": "容器隔离"
       },
       "envTitle": "环境变量",
       "envKeyPlaceholder": "变量名",

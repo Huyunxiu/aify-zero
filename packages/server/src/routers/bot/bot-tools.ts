@@ -85,7 +85,7 @@ function toToolDetail(bot: BotDetail): BotToolDetail {
     description: bot.description,
     defaultModel: bot.defaultModel,
     defaultEffort: bot.defaultEffort,
-    defaultProjectId: bot.defaultProjectId,
+    defaultComputerId: bot.defaultComputerId,
     defaultApprovalPolicy: bot.defaultApprovalPolicy,
     toolGroups: bot.toolGroups,
     instructions: bot.instructions,
@@ -114,7 +114,7 @@ function toToolSummary(bot: BotDetail): BotToolSummary {
     description: bot.description,
     defaultModel: bot.defaultModel,
     defaultEffort: bot.defaultEffort,
-    defaultProjectId: bot.defaultProjectId,
+    defaultComputerId: bot.defaultComputerId,
     defaultApprovalPolicy: bot.defaultApprovalPolicy,
     toolGroups: bot.toolGroups,
   };
@@ -130,17 +130,6 @@ function toToolSummary(bot: BotDetail): BotToolSummary {
  * tools in `packages/agent` never touch the Bot store.
  */
 export function createBotToolsPort(deps: BotToolsPortDeps): BotToolsPort {
-  const assertProject = async (
-    projectId: string | null | undefined
-  ): Promise<void> => {
-    if (typeof projectId !== "string" || projectId.length === 0) {
-      return;
-    }
-    if ((await deps.projects.findById(projectId)) === null) {
-      refuse(`No Project has id "${projectId}". ${OPTIONS_HINT}`);
-    }
-  };
-
   const assertModel = async (
     model: NonNullable<CreateBotToolInput["defaultModel"]>
   ): Promise<void> => {
@@ -240,7 +229,6 @@ export function createBotToolsPort(deps: BotToolsPortDeps): BotToolsPort {
     if (patch.defaultApprovalPolicy !== undefined) {
       assertApprovalPolicy(patch.defaultApprovalPolicy, context.approvalPolicy);
     }
-    await assertProject(patch.defaultProjectId);
     if (patch.defaultModel !== null && patch.defaultModel !== undefined) {
       await assertModel(patch.defaultModel);
     }
@@ -343,9 +331,6 @@ export function createBotToolsPort(deps: BotToolsPortDeps): BotToolsPort {
       ...(request.defaultEffort === undefined
         ? {}
         : { defaultEffort: request.defaultEffort }),
-      ...(request.defaultProjectId === undefined
-        ? {}
-        : { defaultProjectId: request.defaultProjectId }),
       ...(request.defaultApprovalPolicy === undefined
         ? {}
         : { defaultApprovalPolicy: request.defaultApprovalPolicy }),
@@ -405,9 +390,6 @@ export function createBotToolsPort(deps: BotToolsPortDeps): BotToolsPort {
       ...(request.defaultEffort === undefined
         ? {}
         : { defaultEffort: request.defaultEffort }),
-      ...(request.defaultProjectId === undefined
-        ? {}
-        : { defaultProjectId: request.defaultProjectId }),
       ...(request.defaultApprovalPolicy === undefined
         ? {}
         : { defaultApprovalPolicy: request.defaultApprovalPolicy }),

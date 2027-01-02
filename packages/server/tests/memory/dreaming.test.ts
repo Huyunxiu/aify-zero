@@ -130,7 +130,6 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
 
     const botService = createBotService({
       bots,
-      projects,
       settings: {
         getUserSettings: () =>
           Promise.resolve({

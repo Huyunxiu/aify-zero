@@ -34,9 +34,9 @@ const modelOptions = (...refs: ModelRef[]): ModelOption[] => refs.map(option);
 
 const bot = (overrides: Partial<SessionConfigBot> = {}): SessionConfigBot => ({
   defaultApprovalPolicy: "edit",
+  defaultComputerId: "comp-bot",
   defaultEffort: ModelEffort.Medium,
   defaultModel: ref("bot-model"),
-  defaultProjectId: "project-bot",
   id: "bot-1",
   ...overrides,
 });
@@ -45,6 +45,7 @@ const session = (
   overrides: Partial<SessionConfigSession> = {}
 ): SessionConfigSession => ({
   approvalPolicy: "readonly",
+  computerId: "comp-row",
   projectId: "project-row",
   ...overrides,
 });
@@ -87,27 +88,38 @@ const observe = (
   }).state;
 
 describe("session configuration", () => {
-  test("takes the Bot's Model, effort, Project, and Approval Policy for a new session", () => {
+  test("takes the Bot's Model, effort, default Computer, and Approval Policy for a new project-less session", () => {
     const state = observe(start());
 
     expect(state).toMatchObject({
       approvalPolicy: "edit",
+      computerId: "comp-bot",
       model: ref("bot-model"),
       modelEffort: ModelEffort.Medium,
       modelSeedSettled: true,
       policyPicked: true,
-      projectId: "project-bot",
+      projectId: undefined,
       projectPicked: true,
     });
   });
 
-  test("a saved session keeps its row's Project and Approval Policy", () => {
+  test("locks computerId to the selected Project's Computer when a Project is attached", () => {
+    const state = observe(start({ initialProjectId: "project-remote" }), {
+      projects: [{ id: "project-remote", computerId: "comp-linux" }],
+    });
+
+    expect(state.projectId).toBe("project-remote");
+    expect(state.computerId).toBe("comp-linux");
+  });
+
+  test("a saved session keeps its row's Project, Computer, and Approval Policy", () => {
     const state = observe(start(), {
       models: modelOptions(ref("other-model"), ref("bot-model")),
       session: session(),
     });
 
     expect(state.projectId).toBe("project-row");
+    expect(state.computerId).toBe("comp-row");
     expect(state.approvalPolicy).toBe("readonly");
     expect(state.model).toStrictEqual(ref("other-model"));
   });
@@ -140,14 +152,57 @@ describe("session configuration", () => {
     expect(state.projectId).toBe("project-initial");
   });
 
-  test("a Project picked by the reader wins over a later Bot", () => {
-    let { state } = reduceSessionConfig(start(), {
+  test("a Project picked by the reader immediately updates computerId and detaching resets it", () => {
+    let state = observe(start());
+    expect(state.computerId).toBe("comp-bot");
+
+    ({ state } = reduceSessionConfig(state, {
+      botDefaultComputerId: "comp-bot",
+      projectComputerId: "comp-linux",
       projectId: "project-user",
       type: "project-picked",
+    }));
+    expect({
+      computerId: state.computerId,
+      computerPicked: state.computerPicked,
+      projectId: state.projectId,
+    }).toStrictEqual({
+      computerId: "comp-linux",
+      computerPicked: false,
+      projectId: "project-user",
     });
+
+    ({ state } = reduceSessionConfig(state, {
+      botDefaultComputerId: "comp-bot",
+      projectId: undefined,
+      type: "project-picked",
+    }));
+    expect({
+      computerId: state.computerId,
+      computerPicked: state.computerPicked,
+      projectId: state.projectId,
+    }).toStrictEqual({
+      computerId: "comp-bot",
+      computerPicked: false,
+      projectId: undefined,
+    });
+  });
+
+  test("a Computer picked on a project-less draft survives later observations", () => {
+    let state = observe(start());
+    ({ state } = reduceSessionConfig(state, {
+      computerId: "comp-mac",
+      type: "computer-picked",
+    }));
     state = observe(state);
 
-    expect(state.projectId).toBe("project-user");
+    expect({
+      computerId: state.computerId,
+      computerPicked: state.computerPicked,
+    }).toStrictEqual({
+      computerId: "comp-mac",
+      computerPicked: true,
+    });
   });
 
   test("the session row wins over a Bot seed that already ran", () => {
@@ -268,7 +323,8 @@ describe("session configuration", () => {
   test("the Bot waits for the provider list before it seeds a Model", () => {
     const state = observe(start(), { settingsReady: false });
 
-    expect(state.projectId).toBe("project-bot");
+    expect(state.projectId).toBeUndefined();
+    expect(state.computerId).toBe("comp-bot");
     expect(state.approvalPolicy).toBe("edit");
     expect(state.model).toBeUndefined();
     expect(state.modelSeedSettled).toBeFalsy();
@@ -391,7 +447,8 @@ describe("session configuration", () => {
 
     expect(state.approvalPolicy).toBe("edit");
     expect(state.model).toStrictEqual(ref("other-model"));
-    expect(state.projectId).toBe("project-bot");
+    expect(state.projectId).toBeUndefined();
+    expect(state.computerId).toBe("comp-bot");
   });
 
   test("a reread of the same row does not undo a Policy pick", () => {

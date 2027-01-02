@@ -48,6 +48,7 @@ export interface ToolEnvironment {
   /** 当前会话的私有目录，存临时文件和 artifacts。 */
   readonly sessionDir: string;
   readonly projectId?: string;
+  readonly computerId?: string;
   readonly botId?: string;
   /** Persistent workspace directory of the owning Bot. */
   readonly botWorkspaceDir?: string;
@@ -249,6 +250,7 @@ export type AutomationToolSummary = {
   readonly name: string;
   readonly prompt: string;
   readonly projectId: string | null;
+  readonly computerId: string | null;
   readonly outputMode: AutomationOutputMode;
   readonly recurrence: RecurrenceRule;
   readonly startsAt: number | null;
@@ -263,6 +265,7 @@ export type AutomationCreateRequest = {
   readonly prompt: string;
   readonly name?: string;
   readonly projectId?: string;
+  readonly computerId?: string;
   readonly model?: { readonly providerId: string; readonly modelId: string };
   readonly modelEffort?: string;
   readonly approvalPolicy?: ApprovalPolicy;
@@ -283,6 +286,7 @@ export type AutomationUpdateRequest = {
   readonly prompt?: string;
   readonly name?: string | null;
   readonly projectId?: string | null;
+  readonly computerId?: string | null;
   readonly model?: {
     readonly providerId: string;
     readonly modelId: string;

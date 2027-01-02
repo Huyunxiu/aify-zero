@@ -34,6 +34,21 @@ export function defaultShellProgram(): ShellProgram {
   return process.platform === "win32" ? "cmd" : "bash";
 }
 
+/** Detect all shell dialects runnable on the current host machine. */
+export function detectLocalShells(): ShellProgram[] {
+  const shells: ShellProgram[] = [];
+  if (defaultBashShell() !== undefined) {
+    shells.push("bash");
+  }
+  if (defaultPowerShell() !== undefined) {
+    shells.push("powershell");
+  }
+  if (process.platform === "win32") {
+    shells.push("cmd");
+  }
+  return shells;
+}
+
 /** Windows 的 `cmd.exe`，走系统目录绝对路径，不依赖 PATH。 */
 function cmdExecutable(): string {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";

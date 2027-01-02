@@ -6,6 +6,7 @@ import type { ServerRuntime } from "../runtime";
 import { createAuthRouter } from "./auth/auth.router";
 import { createAutomationRouter } from "./automation/automation.router";
 import { createBotRouter } from "./bot/bot.router";
+import { createComputerRouter } from "./computer/computer.router";
 import { createDeliverableRouter } from "./deliverable/deliverable.router";
 import { createMcpRouter } from "./mcp/mcp.router";
 import { createMemoryRouter } from "./memory/memory.router";
@@ -28,6 +29,7 @@ export function createAppRouter(runtime: ServerRuntime) {
     auth: createAuthRouter(runtime),
     automation: createAutomationRouter(runtime),
     bot: createBotRouter(runtime),
+    computer: createComputerRouter(runtime),
     mcp: createMcpRouter(runtime),
     memory: createMemoryRouter(runtime),
     outbox: createOutboxRouter(runtime),

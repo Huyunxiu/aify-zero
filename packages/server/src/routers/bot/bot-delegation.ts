@@ -55,5 +55,6 @@ export function delegatableBotsOf(
       id: bot.id,
       name: bot.name,
       description: bot.description ?? "",
+      defaultComputerId: bot.sandbox.defaultComputerId,
     }));
 }

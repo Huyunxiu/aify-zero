@@ -209,7 +209,7 @@ describe("Capabilities Skills view", () => {
       instructions: null,
       defaultModel: null,
       defaultEffort: null,
-      defaultProjectId: null,
+      defaultComputerId: null,
       defaultApprovalPolicy: "edit",
       allowRules: [],
       toolGroups: DEFAULT_BOT_TOOL_GROUPS,

@@ -118,6 +118,30 @@ export const ErrorMap = {
     message: "The built-in Bot cannot be deleted.",
     data: z.object({ botId: z.string() }),
   },
+  COMPUTER_NOT_FOUND: {
+    status: 404,
+    message: "The requested Computer was not found.",
+    data: z.object({ computerId: z.string() }),
+  },
+  CANNOT_DELETE_LOCAL_COMPUTER: {
+    status: 400,
+    message: "The built-in Local Computer cannot be deleted.",
+    data: z.object({ computerId: z.string() }),
+  },
+  COMPUTER_UNAVAILABLE: {
+    status: 409,
+    message: "The target Computer is not online.",
+    data: z.object({ computerId: z.string(), status: z.string() }),
+  },
+  ISOLATION_TIER_UNSUPPORTED: {
+    status: 400,
+    message: "The requested Isolation Tier is not supported on this Computer.",
+    data: z.object({
+      computerId: z.string(),
+      tier: z.string(),
+      supported: z.array(z.string()),
+    }),
+  },
   PROJECT_NOT_FOUND: {
     status: 404,
     message: "The requested project was not found.",
