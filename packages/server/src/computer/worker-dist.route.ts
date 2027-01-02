@@ -8,7 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -134,6 +134,16 @@ export function resolveWorkerBundlePath(
   return undefined;
 }
 
+interface CachedWorkerBundle {
+  readonly path: string;
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly content: Buffer;
+  readonly sha256: string;
+}
+
+const bundleCache = new Map<string, CachedWorkerBundle>();
+
 async function readBundleWithDigest(
   env: EnvTable,
   explicitPath?: string
@@ -145,9 +155,34 @@ async function readBundleWithDigest(
   if (bundlePath === undefined) {
     return null;
   }
+  const info = await stat(bundlePath);
+  const cached = bundleCache.get(bundlePath);
+  if (
+    cached !== undefined &&
+    cached.mtimeMs === info.mtimeMs &&
+    cached.size === info.size
+  ) {
+    return { content: cached.content, sha256: cached.sha256 };
+  }
   const content = await readFile(bundlePath);
   const sha256 = createHash("sha256").update(content).digest("hex");
+  bundleCache.set(bundlePath, {
+    path: bundlePath,
+    mtimeMs: info.mtimeMs,
+    size: info.size,
+    content,
+    sha256,
+  });
   return { content, sha256 };
+}
+
+/** Read the SHA-256 hex digest of the Brain's compiled Worker bundle, if built. */
+export async function readWorkerBundleDigest(
+  env: EnvTable = process.env,
+  explicitPath?: string
+): Promise<string | null> {
+  const bundle = await readBundleWithDigest(env, explicitPath);
+  return bundle?.sha256 ?? null;
 }
 
 /** Render the Brain-hosted POSIX shell pure-Worker installer script. */

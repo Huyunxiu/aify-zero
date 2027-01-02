@@ -1,7 +1,12 @@
 import { z } from "zod";
 
-/** Reasons a Run Guard can stop an active turn as `interrupted`. */
-export const INTERRUPT_REASONS = ["loop", "budget", "step_fuse"] as const;
+/** Reasons a Run Guard or remote Worker disconnect can stop an active turn as `interrupted`. */
+export const INTERRUPT_REASONS = [
+  "loop",
+  "budget",
+  "step_fuse",
+  "worker_disconnected",
+] as const;
 
 export type InterruptReason = (typeof INTERRUPT_REASONS)[number];
 

@@ -60,6 +60,7 @@ import { waitFor } from "../utils/wait-for";
 import type { ModelGateway, StreamStepResult } from "./model-gateway";
 import type { RunGuard, RunGuardToolObservation } from "./run-guard";
 import type { TranscriptJournal } from "./transcript-journal";
+import { ZERO_USAGE } from "./usage";
 
 type DeniedApprovalCall = {
   readonly callId: string;
@@ -546,6 +547,9 @@ export class StepRunner {
         (toolApproval) => toolApproval.toolCall.providerExecuted !== true
       );
       const localToolContent: ToolContent = [];
+      let approvalInterrupted:
+        | { readonly reason: InterruptReason; readonly detail: string }
+        | undefined;
 
       if (localApprovedToolApprovals.length > 0) {
         const initialModelContextByCallId = new Map<string, string>();
@@ -607,6 +611,9 @@ export class StepRunner {
             localToolContent.push(...message.content);
           }
         }
+        approvalInterrupted = execution.outcomes.find(
+          (outcome) => outcome.interrupt !== undefined
+        )?.interrupt;
 
         const previousPerformance = result?.step.metadata?.performance;
         if (result && previousPerformance !== undefined) {
@@ -666,6 +673,33 @@ export class StepRunner {
       // 工具结果写回的是当初挂起调用的旧 step；journal 只写这一条，避免把
       // 同一 turn 里早已落库的其他 step 也带上一遍。
       await journal.persistStep(askedTurnId, askedStepId);
+
+      if (approvalInterrupted !== undefined) {
+        await context.controller?.write({
+          stepId,
+          turnId,
+          type: "step.finish",
+          createdAt: Date.now(),
+          usage: ZERO_USAGE,
+          finishReason: "stop",
+          status: "done",
+        });
+        await journal.persistStep(turnId, stepId);
+        return {
+          ok: true,
+          result: {
+            messages,
+            usage: ZERO_USAGE,
+            finishReason: "stop",
+            rawFinishReason: undefined,
+            toolCallsResolved: false,
+            hadClientToolCalls: false,
+            unresolvedToolCalls: false,
+            awaitingApproval: false,
+            interrupted: approvalInterrupted,
+          },
+        };
+      }
     }
 
     // Two questions decide whether an image reaches the model, and this is the one
@@ -949,8 +983,10 @@ export class StepRunner {
 
       let interrupted:
         | { readonly reason: InterruptReason; readonly detail: string }
-        | undefined;
-      if (!execution.awaitingApproval) {
+        | undefined = execution.outcomes.find(
+        (outcome) => outcome.interrupt !== undefined
+      )?.interrupt;
+      if (!execution.awaitingApproval && interrupted === undefined) {
         const callById = new Map(
           executableToolCalls.map((call) => [call.toolCallId, call])
         );

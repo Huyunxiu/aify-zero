@@ -31,6 +31,7 @@ export type {
   ValidateDirResult,
 } from "./types";
 export {
+  SandboxExecDisconnectedError,
   SandboxOperationUnsupportedError,
   SandboxPathDeniedError,
 } from "./errors";

@@ -85,6 +85,8 @@ export function runShell(options: ShellRunOptions): Promise<ShellRunResult> {
   let exitCode: number | null = null;
   let exitSignal: NodeJS.Signals | null = null;
   let killTimer: NodeJS.Timeout | undefined;
+  let groupPollTimer: NodeJS.Timeout | undefined;
+  let sigkillSent = false;
 
   return new Promise<ShellRunResult>((resolve, reject) => {
     let exited = false;
@@ -109,6 +111,9 @@ export function runShell(options: ShellRunOptions): Promise<ShellRunResult> {
       if (killTimer !== undefined) {
         clearTimeout(killTimer);
       }
+      if (groupPollTimer !== undefined) {
+        clearTimeout(groupPollTimer);
+      }
       options.signal?.removeEventListener("abort", onAbort);
       child.stdin?.destroy();
       child.stdout?.destroy();
@@ -117,6 +122,24 @@ export function runShell(options: ShellRunOptions): Promise<ShellRunResult> {
 
     const finish = () => {
       if (settled) {
+        return;
+      }
+      // On POSIX timeout/abort, do not settle early while descendants in the
+      // process group are still ignoring SIGTERM; wait until the group exits
+      // or the SIGKILL escalation timer fires.
+      if (
+        endReason !== undefined &&
+        process.platform !== "win32" &&
+        pid !== undefined &&
+        !sigkillSent &&
+        isProcessGroupAlive(pid)
+      ) {
+        if (groupPollTimer === undefined) {
+          groupPollTimer = setTimeout(() => {
+            groupPollTimer = undefined;
+            finish();
+          }, 25);
+        }
         return;
       }
       settled = true;
@@ -154,7 +177,13 @@ export function runShell(options: ShellRunOptions): Promise<ShellRunResult> {
         return;
       }
       signalTree(pid, "SIGTERM");
-      killTimer ??= setTimeout(() => signalTree(pid, "SIGKILL"), graceMs);
+      killTimer ??= setTimeout(() => {
+        sigkillSent = true;
+        signalTree(pid, "SIGKILL");
+        if (exited && !settled) {
+          finish();
+        }
+      }, graceMs);
     };
 
     const trigger = (reason: EndReason) => {
@@ -200,6 +229,16 @@ export function runShell(options: ShellRunOptions): Promise<ShellRunResult> {
       options.signal.addEventListener("abort", onAbort, { once: true });
     }
   });
+}
+
+/** Return whether any process in the POSIX process group is still alive. */
+function isProcessGroupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Signal the POSIX process group, falling back to the direct child. */

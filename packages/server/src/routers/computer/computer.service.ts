@@ -27,6 +27,7 @@ import {
   WORKER_PROTOCOL_VERSION,
   WORKER_WS_CLOSE_REVOKED,
 } from "@workspace/worker";
+import type { WorkerUpdateResult } from "@workspace/worker";
 
 import { ApiError } from "../../errors";
 import { probeLocalComputer } from "./computer.probe";
@@ -76,6 +77,21 @@ export interface ExchangedPairingResult {
  * Active execution client for one Remote Computer (implemented by WS/SSH Worker
  * transports in T3/T8 and injectable as a fake Computer in server tests).
  */
+export interface WorkerLiveRuntimeInfo {
+  readonly workerVersion: string | null;
+  readonly bundleSha256: string | null;
+  readonly capabilities: readonly string[];
+  readonly canSelfUpdate: boolean;
+}
+
+export interface TriggerWorkerUpdateResult {
+  readonly computerId: string;
+  readonly status: "updating" | "up_to_date" | "unsupported";
+  readonly activeExecCount: number;
+  readonly targetSha256: string | null;
+  readonly reason?: string;
+}
+
 export interface RemoteComputerClient {
   readonly computerId: string;
   validateDir(path: string): Promise<ValidateDirResult>;
@@ -159,8 +175,22 @@ export function normalizeComputerRow(row: ComputerModel): NormalizedComputer {
 
 /** Map a normalized Computer to its safe list representation. */
 export function toComputerSummary(
-  computer: NormalizedComputer
+  computer: NormalizedComputer,
+  live?: {
+    readonly runtime?: WorkerLiveRuntimeInfo;
+    readonly serverBundleSha256?: string | null;
+  }
 ): ComputerSummary {
+  const runtime = computer.status === "online" ? live?.runtime : undefined;
+  const bundleSha256 = runtime?.bundleSha256 ?? null;
+  const serverSha = live?.serverBundleSha256 ?? null;
+  const updateAvailable =
+    !computer.isLocal &&
+    computer.status === "online" &&
+    bundleSha256 !== null &&
+    serverSha !== null &&
+    bundleSha256 !== serverSha;
+
   return {
     id: computer.id,
     isLocal: computer.isLocal,
@@ -172,7 +202,14 @@ export function toComputerSummary(
     shells: [...computer.shells],
     supportedIsolationTiers: [...computer.supportedIsolationTiers],
     defaultIsolationTier: computer.defaultIsolationTier,
-    protocolVersion: computer.protocolVersion,
+    protocolVersion: computer.isLocal
+      ? WORKER_PROTOCOL_VERSION
+      : computer.protocolVersion,
+    serverProtocolVersion: WORKER_PROTOCOL_VERSION,
+    workerVersion: runtime?.workerVersion ?? null,
+    bundleSha256,
+    canSelfUpdate: runtime?.canSelfUpdate ?? false,
+    updateAvailable,
     lastSeenAt: computer.lastSeenAt,
     createdAt: computer.createdAt,
     updatedAt: computer.updatedAt,
@@ -180,9 +217,15 @@ export function toComputerSummary(
 }
 
 /** Map a normalized Computer to its safe API detail view (plaintext `env` masked to `envKeys`). */
-export function toComputerDetail(computer: NormalizedComputer): ComputerDetail {
+export function toComputerDetail(
+  computer: NormalizedComputer,
+  live?: {
+    readonly runtime?: WorkerLiveRuntimeInfo;
+    readonly serverBundleSha256?: string | null;
+  }
+): ComputerDetail {
   return {
-    ...toComputerSummary(computer),
+    ...toComputerSummary(computer, live),
     envKeys: Object.keys(computer.env).toSorted(),
   };
 }
@@ -195,6 +238,17 @@ export interface ComputerServiceDeps {
   readonly resolveRemoteComputer?: (
     computerId: string
   ) => RemoteComputerClient | undefined;
+  /** Optional live Worker runtime info resolver from `ComputerHub`. */
+  readonly getWorkerRuntimeInfo?: (
+    computerId: string
+  ) => WorkerLiveRuntimeInfo | undefined;
+  /** Optional Brain Worker bundle SHA-256 reader for computing `updateAvailable`. */
+  readonly getServerBundleSha256?: () => Promise<string | null>;
+  /** Optional manual self-update trigger forwarded to the live Worker watchdog. */
+  readonly triggerWorkerUpdate?: (
+    computerId: string,
+    targetSha256?: string
+  ) => Promise<WorkerUpdateResult>;
   /** Optional callback to disconnect a live Worker connection immediately. */
   readonly onDisconnectComputer?: (
     computerId: string,
@@ -284,21 +338,51 @@ export function createComputerService(deps: ComputerServiceDeps) {
     const computer = await requireComputer(computerId);
     if (computer.status !== "online") {
       throw new ApiError("COMPUTER_UNAVAILABLE", {
+        ...(computer.status === "version_mismatch"
+          ? {
+              message: `Computer "${computer.name}" has an incompatible Worker protocol version (Worker v${String(computer.protocolVersion ?? "?")} / Brain v${String(WORKER_PROTOCOL_VERSION)}). Update the Worker before starting a run.`,
+            }
+          : {}),
         data: { computerId: computer.id, status: computer.status },
       });
     }
     return computer;
   };
 
+  const readServerBundleSha256 = async (): Promise<string | null> => {
+    try {
+      return (await deps.getServerBundleSha256?.()) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   const listComputers = async (): Promise<ComputerSummary[]> => {
     await ensureLocalPresent();
-    const rows = await deps.computers.listAll();
-    return rows.map((row) => toComputerSummary(normalizeComputerRow(row)));
+    const [rows, serverBundleSha256] = await Promise.all([
+      deps.computers.listAll(),
+      readServerBundleSha256(),
+    ]);
+    return rows.map((row) => {
+      const normalized = normalizeComputerRow(row);
+      const runtime = deps.getWorkerRuntimeInfo?.(normalized.id);
+      return toComputerSummary(normalized, {
+        ...(runtime === undefined ? {} : { runtime }),
+        serverBundleSha256,
+      });
+    });
   };
 
   const getComputer = async (computerId: string): Promise<ComputerDetail> => {
-    const computer = await requireComputer(computerId);
-    return toComputerDetail(computer);
+    const [computer, serverBundleSha256] = await Promise.all([
+      requireComputer(computerId),
+      readServerBundleSha256(),
+    ]);
+    const runtime = deps.getWorkerRuntimeInfo?.(computer.id);
+    return toComputerDetail(computer, {
+      ...(runtime === undefined ? {} : { runtime }),
+      serverBundleSha256,
+    });
   };
 
   const updateComputer = async (
@@ -346,7 +430,13 @@ export function createComputerService(deps: ComputerServiceDeps) {
       });
     }
 
-    return toComputerDetail(normalizeComputerRow(updated));
+    const normalized = normalizeComputerRow(updated);
+    const serverBundleSha256 = await readServerBundleSha256();
+    const runtime = deps.getWorkerRuntimeInfo?.(normalized.id);
+    return toComputerDetail(normalized, {
+      ...(runtime === undefined ? {} : { runtime }),
+      serverBundleSha256,
+    });
   };
 
   const nowMs = (): number => deps.now?.() ?? Date.now();
@@ -451,6 +541,66 @@ export function createComputerService(deps: ComputerServiceDeps) {
       return null;
     }
     return normalizeComputerRow(row);
+  };
+
+  const triggerWorkerUpdate = async (
+    computerId: string
+  ): Promise<TriggerWorkerUpdateResult> => {
+    if (computerId === LOCAL_COMPUTER_ID) {
+      throw new ApiError("BAD_REQUEST", {
+        message:
+          "The built-in Local Computer runs in-process and does not update separately.",
+      });
+    }
+    const computer = await requireComputer(computerId);
+    if (computer.status !== "online") {
+      throw new ApiError("COMPUTER_UNAVAILABLE", {
+        data: { computerId: computer.id, status: computer.status },
+      });
+    }
+    const serverBundleSha256 = await readServerBundleSha256();
+    if (serverBundleSha256 === null) {
+      return {
+        computerId: computer.id,
+        status: "unsupported",
+        activeExecCount: 0,
+        targetSha256: null,
+        reason: "Worker bundle is not built on this Brain server.",
+      };
+    }
+    const liveInfo = deps.getWorkerRuntimeInfo?.(computer.id);
+    if (
+      liveInfo?.bundleSha256 !== null &&
+      liveInfo?.bundleSha256 !== undefined &&
+      liveInfo.bundleSha256 === serverBundleSha256
+    ) {
+      return {
+        computerId: computer.id,
+        status: "up_to_date",
+        activeExecCount: 0,
+        targetSha256: serverBundleSha256,
+      };
+    }
+    if (deps.triggerWorkerUpdate === undefined) {
+      return {
+        computerId: computer.id,
+        status: "unsupported",
+        activeExecCount: 0,
+        targetSha256: serverBundleSha256,
+        reason: "Remote Worker updates are unavailable on this server.",
+      };
+    }
+    const result = await deps.triggerWorkerUpdate(
+      computer.id,
+      serverBundleSha256 ?? undefined
+    );
+    return {
+      computerId: computer.id,
+      status: result.accepted ? "updating" : "unsupported",
+      activeExecCount: result.activeExecCount,
+      targetSha256: serverBundleSha256,
+      ...(result.reason === undefined ? {} : { reason: result.reason }),
+    };
   };
 
   const revokeComputerToken = async (
@@ -576,6 +726,7 @@ export function createComputerService(deps: ComputerServiceDeps) {
     exchangePairingCode,
     authenticateWorkerToken,
     revokeComputerToken,
+    triggerWorkerUpdate,
     validateDir,
   };
 }

@@ -153,10 +153,20 @@ function ComputerMetadataLine({
       ? computer.shells.join(", ")
       : t("settings.computers.noShells");
   const tiersText = computer.supportedIsolationTiers.join(", ");
+  const versionText = t("settings.computers.versionPair", {
+    worker:
+      computer.protocolVersion === null
+        ? "?"
+        : String(computer.protocolVersion),
+    server: String(computer.serverProtocolVersion),
+  });
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs text-muted-foreground tabular-nums">
       <span>{platformText}</span>
+      {computer.status === "version_mismatch" ? (
+        <span className="font-medium text-warning">{versionText}</span>
+      ) : null}
       <span>
         {t("settings.computers.shellsLabel")}: {shellsText}
       </span>
@@ -733,6 +743,30 @@ export function ComputersSettings() {
     },
   });
 
+  const triggerUpdateMutation = useMutation({
+    mutationFn: async (computerId: string) =>
+      await client.computer.triggerUpdate({ computerId }),
+    onSuccess: (result) => {
+      invalidateComputers();
+      if (result.status === "up_to_date") {
+        toast.info(t("settings.computers.updateUpToDate"));
+      } else if (result.status === "updating") {
+        toast.success(
+          result.activeExecCount > 0
+            ? t("settings.computers.updateDraining", {
+                count: result.activeExecCount,
+              })
+            : t("settings.computers.updateStarted")
+        );
+      } else {
+        toast.error(result.reason ?? t("settings.computers.updateUnsupported"));
+      }
+    },
+    onError: (error) => {
+      toast.error(readErrorMessage(error, t("requestFailed")));
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: async (computerId: string) =>
       await client.computer.delete({ computerId }),
@@ -994,6 +1028,11 @@ export function ComputersSettings() {
                           ? t("settings.computers.localBadge")
                           : computer.transport.toUpperCase()}
                       </Badge>
+                      {computer.updateAvailable ? (
+                        <Badge variant="secondary">
+                          {t("settings.computers.updateAvailable")}
+                        </Badge>
+                      ) : null}
                     </SettingItemTitle>
                     <ComputerMetadataLine computer={computer} />
                   </SettingItemContent>
@@ -1087,6 +1126,70 @@ export function ComputersSettings() {
                   </Select>
                 </SettingItemActions>
               </SettingItem>
+
+              {detail.isLocal ? null : (
+                <>
+                  <SettingSeparator />
+                  <SettingItem variant="muted">
+                    <SettingItemContent>
+                      <SettingItemTitle>
+                        <span>{t("settings.computers.protocolLabel")}</span>
+                        {detail.updateAvailable ? (
+                          <Badge variant="secondary">
+                            {t("settings.computers.updateAvailable")}
+                          </Badge>
+                        ) : null}
+                      </SettingItemTitle>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs tabular-nums">
+                        <span
+                          className={
+                            detail.status === "version_mismatch"
+                              ? "font-medium text-warning"
+                              : "text-muted-foreground"
+                          }
+                        >
+                          {t("settings.computers.versionPair", {
+                            worker:
+                              detail.protocolVersion === null
+                                ? "?"
+                                : String(detail.protocolVersion),
+                            server: String(detail.serverProtocolVersion),
+                          })}
+                        </span>
+                        {detail.workerVersion ? (
+                          <span className="text-muted-foreground">
+                            {detail.workerVersion}
+                          </span>
+                        ) : null}
+                        {detail.bundleSha256 ? (
+                          <span className="text-muted-foreground">
+                            {detail.bundleSha256.slice(0, 8)}
+                          </span>
+                        ) : null}
+                      </div>
+                    </SettingItemContent>
+                    <SettingItemActions>
+                      <Button
+                        type="button"
+                        variant={detail.updateAvailable ? "default" : "outline"}
+                        size="sm"
+                        loading={triggerUpdateMutation.isPending}
+                        disabled={
+                          detail.status !== "online" ||
+                          !detail.canSelfUpdate ||
+                          triggerUpdateMutation.isPending
+                        }
+                        onClick={() => {
+                          triggerUpdateMutation.mutate(detail.id);
+                        }}
+                      >
+                        <RefreshCwIcon />
+                        {t("settings.computers.updateNow")}
+                      </Button>
+                    </SettingItemActions>
+                  </SettingItem>
+                </>
+              )}
             </SettingGroup>
           </div>
 

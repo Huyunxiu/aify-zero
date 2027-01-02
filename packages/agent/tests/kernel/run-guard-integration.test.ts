@@ -3,6 +3,7 @@ import {
   reduceSessionEvents,
 } from "@workspace/agent-client";
 import type { SessionEventRecord } from "@workspace/agent-client";
+import { SandboxExecDisconnectedError } from "@workspace/sandbox";
 import { tool } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -619,5 +620,231 @@ describe("Run Guard kernel integration", () => {
     expect(result.interruptReason).toBe("loop");
     expect(notice).toContain("settled: interrupted [run-guard:loop]");
     expect(notice).toContain("Run Guard: loop —");
+  });
+
+  it("settles a turn as interrupted (worker_disconnected) and preserves prior settled turns on remote command disconnect", async () => {
+    const store = new SnapshottingStore();
+    const gateway = scriptedGateway();
+    gateway.script(
+      stepResult({
+        text: "Turn 1 settled safely.",
+        chunks: [
+          { type: "text-start", id: "t1" },
+          { type: "text-delta", id: "t1", text: "Turn 1 settled safely." },
+          { type: "text-end", id: "t1" },
+        ],
+      }),
+      toolCallStep("c-disconnect", "remote-bash", { cmd: "sleep 60" }),
+      stepResult({ text: "should never run after disconnect" })
+    );
+
+    const { agent, session } = makeAgent(store, { gateway });
+    agent.registerTool(
+      "remote-bash",
+      tool({
+        description: "Run remote command",
+        inputSchema: z.object({ cmd: z.string() }),
+        execute: (): Promise<string> =>
+          Promise.reject(
+            new SandboxExecDisconnectedError({
+              execId: "exec-42",
+              graceMs: 45_000,
+              receivedBytes: 128,
+            })
+          ),
+      })
+    );
+
+    await runTurn(agent, "first settled turn");
+    const turn2Finishes: string[] = [];
+    const now = Date.now();
+    const userTurn2 = {
+      id: "u2",
+      type: "user" as const,
+      createdAt: now,
+      status: "done" as const,
+      content: [
+        {
+          id: "u2-step",
+          type: "user" as const,
+          createdAt: now,
+          status: "done" as const,
+          content: [
+            {
+              type: "text" as const,
+              text: "run long remote build",
+              createdAt: now,
+            },
+          ],
+        },
+      ],
+    };
+    const stream2 = await agent.stream({
+      streamId: "stream-2",
+      turns: [...session.turns, userTurn2],
+      model: testModel(),
+      signal: { type: "turn" },
+      onFinish: (status) => {
+        turn2Finishes.push(status);
+        return Promise.resolve();
+      },
+    });
+    await readAll(stream2);
+
+    const assistantTurns = session.turns.filter(
+      (turn): turn is Extract<typeof turn, { type: "assistant" }> =>
+        turn.type === "assistant"
+    );
+    let firstTurnText = "";
+    for (const step of assistantTurns[0]?.content ?? []) {
+      if (step.type === "assistant") {
+        for (const part of step.content) {
+          if (part.type === "text") {
+            firstTurnText += part.text;
+          }
+        }
+      }
+    }
+    const lastTurn = assistantTurns.at(-1);
+
+    expect({
+      firstTurnStatus: assistantTurns[0]?.status,
+      firstTurnText,
+      turn2Finishes,
+      lastTurnStatus: lastTurn?.status,
+      interruptReason:
+        lastTurn?.status === "interrupted"
+          ? lastTurn.interruptReason
+          : undefined,
+      modelCallsCount: gateway.streamCalls.length,
+    }).toStrictEqual({
+      firstTurnStatus: "done",
+      firstTurnText: "Turn 1 settled safely.",
+      turn2Finishes: ["interrupted"],
+      lastTurnStatus: "interrupted",
+      interruptReason: "worker_disconnected",
+      modelCallsCount: 2,
+    });
+  });
+
+  it("finishes the step cleanly when an approval-resumed remote tool disconnects past grace", async () => {
+    const store = new SnapshottingStore();
+    const gateway = scriptedGateway();
+    gateway.script(
+      stepResult({ text: "should never run after approval disconnect" })
+    );
+
+    const { agent, session } = makeAgent(store, { gateway });
+    agent.registerTool(
+      "remote-bash",
+      tool({
+        description: "Run remote command",
+        inputSchema: z.object({ cmd: z.string() }),
+        execute: (): Promise<string> =>
+          Promise.reject(
+            new SandboxExecDisconnectedError({
+              execId: "exec-approved-99",
+              graceMs: 45_000,
+              receivedBytes: 64,
+            })
+          ),
+      })
+    );
+
+    const now = Date.now();
+    const approvedTurn = {
+      id: "turn-approved-1",
+      type: "assistant" as const,
+      createdAt: now,
+      status: "done" as const,
+      content: [
+        {
+          id: "step-approved-ask",
+          type: "assistant" as const,
+          createdAt: now,
+          status: "done" as const,
+          request: {
+            model: testModel().modelId,
+            approvalPolicy: "edit" as const,
+            prompt: { sha256: "", bytes: 0 },
+            sections: [],
+            tools: { sha256: "", bytes: 0 },
+          },
+          content: [
+            {
+              type: "dynamic-tool" as const,
+              toolCallId: "call-approved-1",
+              toolName: "remote-bash",
+              state: "approval-responded" as const,
+              input: { cmd: "sleep 60" },
+              rawInput: '{"cmd":"sleep 60"}',
+              approval: {
+                id: "appr-1",
+                createdAt: now,
+                approved: true,
+                approvedAt: now + 1,
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const finishes: string[] = [];
+    const stream = await agent.stream({
+      streamId: "stream-approval-disc",
+      turns: [
+        {
+          id: "u-appr",
+          type: "user",
+          createdAt: now,
+          status: "done",
+          content: [
+            {
+              id: "u-appr-step",
+              type: "user",
+              createdAt: now,
+              status: "done",
+              content: [
+                { type: "text", text: "approve and run", createdAt: now },
+              ],
+            },
+          ],
+        },
+        approvedTurn,
+      ],
+      model: testModel(),
+      signal: { type: "turn" },
+      onFinish: (status) => {
+        finishes.push(status);
+        return Promise.resolve();
+      },
+    });
+    await readAll(stream);
+
+    const lastTurn = session.turns.findLast(
+      (turn): turn is Extract<typeof turn, { type: "assistant" }> =>
+        turn.type === "assistant"
+    );
+    const streamingSteps = (lastTurn?.content ?? []).filter(
+      (step) => step.status === "streaming"
+    );
+
+    expect({
+      finishes,
+      lastTurnStatus: lastTurn?.status,
+      interruptReason:
+        lastTurn?.status === "interrupted"
+          ? lastTurn.interruptReason
+          : undefined,
+      streamingStepCount: streamingSteps.length,
+      modelCallsCount: gateway.streamCalls.length,
+    }).toStrictEqual({
+      finishes: ["interrupted"],
+      lastTurnStatus: "interrupted",
+      interruptReason: "worker_disconnected",
+      streamingStepCount: 0,
+      modelCallsCount: 0,
+    });
   });
 });

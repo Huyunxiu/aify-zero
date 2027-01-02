@@ -8,12 +8,15 @@
  * - bytes 6..(6 + headerLen): UTF-8 JSON header
  * - bytes (6 + headerLen)..end: optional raw binary payload
  */
-import type { ShellKind } from "@workspace/sandbox";
+import type { ExecResult, ShellKind } from "@workspace/sandbox";
 
 import type { WorkerEndpointCandidate } from "./endpoint-router";
 
 /** Current wire protocol major version negotiated during `worker.hello`. */
 export const WORKER_PROTOCOL_VERSION = 1;
+
+/** Default grace window (45 seconds) for resuming in-flight commands after disconnect. */
+export const DEFAULT_EXEC_DISCONNECT_GRACE_MS = 45_000;
 
 /** Query parameter a Worker sends to `/health` to request a signed challenge response. */
 export const BRAIN_HEALTH_CHALLENGE_PARAM = "challenge";
@@ -62,6 +65,95 @@ export interface WorkerHelloResult {
   readonly supportedIsolationTiers: readonly WorkerIsolationTier[];
   readonly capabilities: readonly string[];
   readonly workerVersion: string;
+  /** SHA-256 digest of the running standalone bundle when managed by the watchdog. */
+  readonly bundleSha256?: string;
+}
+
+/** Result of `exec.resume(execId, fromByte)` on reconnect. */
+export interface ExecResumeResult {
+  readonly execId: string;
+  readonly found: boolean;
+  readonly state: "running" | "exited" | "error" | "not_found";
+  readonly fromByte: number;
+  readonly totalBytes: number;
+  readonly oldestAvailableByte: number;
+  readonly truncatedBytes: number;
+}
+
+/** Result of `exec.status({ execId })` inspection. */
+export interface ExecStatusResult {
+  readonly execId: string;
+  readonly found: boolean;
+  readonly state: "running" | "exited" | "error" | "not_found";
+  readonly totalBytes: number;
+  readonly oldestAvailableByte: number;
+  readonly startedAt?: number;
+  readonly endedAt?: number;
+  readonly result?: ExecResult;
+  readonly error?: WorkerRpcErrorPayload;
+}
+
+/** Result of `worker.update` manual self-update trigger. */
+export interface WorkerUpdateResult {
+  readonly accepted: boolean;
+  readonly activeExecCount: number;
+  readonly reason?: string;
+}
+
+/** Result of negotiating `worker.hello` major version and capabilities. */
+export type HandshakeNegotiationResult =
+  | {
+      readonly compatible: true;
+      readonly workerProtocolVersion: number;
+      readonly serverProtocolVersion: number;
+      readonly capabilities: ReadonlySet<string>;
+    }
+  | {
+      readonly compatible: false;
+      readonly workerProtocolVersion: number;
+      readonly serverProtocolVersion: number;
+      readonly reason: string;
+    };
+
+/**
+ * Single authoritative handshake negotiation rule:
+ * - Major `protocolVersion` must match strictly (fail closed as `version_mismatch`).
+ * - Minor Worker versions and capability subsets remain forward-compatible.
+ */
+export function negotiateWorkerHandshake(
+  hello: WorkerHelloResult,
+  expectedProtocolVersion: number = WORKER_PROTOCOL_VERSION
+): HandshakeNegotiationResult {
+  if (hello.protocolVersion !== expectedProtocolVersion) {
+    return {
+      compatible: false,
+      workerProtocolVersion: hello.protocolVersion,
+      serverProtocolVersion: expectedProtocolVersion,
+      reason: `Protocol version mismatch: worker=${String(hello.protocolVersion)}, server=${String(expectedProtocolVersion)}.`,
+    };
+  }
+  return {
+    compatible: true,
+    workerProtocolVersion: hello.protocolVersion,
+    serverProtocolVersion: expectedProtocolVersion,
+    capabilities: new Set(hello.capabilities),
+  };
+}
+
+/** Raised when a binary frame carries an incompatible wire major version byte. */
+export class WorkerProtocolVersionError extends Error {
+  readonly code = "WORKER_PROTOCOL_VERSION_MISMATCH";
+  readonly receivedVersion: number;
+  readonly expectedVersion: number;
+
+  constructor(receivedVersion: number, expectedVersion: number) {
+    super(
+      `Unsupported worker frame version ${String(receivedVersion)}; expected ${String(expectedVersion)}.`
+    );
+    this.name = "WorkerProtocolVersionError";
+    this.receivedVersion = receivedVersion;
+    this.expectedVersion = expectedVersion;
+  }
 }
 
 /** Brain identity and candidate endpoints delivered on `worker.hello` and `brain.endpointsUpdated`. */
@@ -102,6 +194,8 @@ export interface StreamDataHeader {
   readonly streamId: string;
   readonly channel: StreamChannel;
   readonly seq: number;
+  /** Starting byte offset in the resumable exec output stream, when applicable. */
+  readonly offset?: number;
 }
 
 export interface StreamEndHeader {
@@ -172,10 +266,11 @@ export function decodeWorkerFrame(frame: Uint8Array): DecodedWorkerFrame {
     throw new Error("Worker frame is truncated.");
   }
   const [version, type] = frame;
-  if (version !== WORKER_PROTOCOL_VERSION || type === undefined) {
-    throw new Error(
-      `Unsupported worker frame version ${String(version)}; expected ${String(WORKER_PROTOCOL_VERSION)}.`
-    );
+  if (version === undefined || type === undefined) {
+    throw new Error("Worker frame is truncated.");
+  }
+  if (version !== WORKER_PROTOCOL_VERSION) {
+    throw new WorkerProtocolVersionError(version, WORKER_PROTOCOL_VERSION);
   }
   const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
   const headerLength = view.getUint32(2, false);

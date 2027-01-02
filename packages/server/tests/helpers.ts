@@ -75,6 +75,8 @@ export interface CreateTestServerOptions {
   readonly completeCanvasAi?: PluginCanvasAiCompleteFn;
   readonly probeLocalComputer?: LocalComputerProbeFn;
   readonly sandboxAdapterFactories?: SandboxRegistryOptions["adapterFactories"];
+  readonly workerDisconnectGraceMs?: number;
+  readonly workerBundlePath?: string;
   readonly resolveRemoteComputer?: (
     computerId: string
   ) => RemoteComputerClient | undefined;
@@ -143,6 +145,12 @@ export async function createTestServer(
     ...(options.sandboxAdapterFactories === undefined
       ? {}
       : { sandboxAdapterFactories: options.sandboxAdapterFactories }),
+    ...(options.workerDisconnectGraceMs === undefined
+      ? {}
+      : { workerDisconnectGraceMs: options.workerDisconnectGraceMs }),
+    ...(options.workerBundlePath === undefined
+      ? {}
+      : { workerBundlePath: options.workerBundlePath }),
     ...(options.resolveRemoteComputer === undefined
       ? {}
       : { resolveRemoteComputer: options.resolveRemoteComputer }),
@@ -157,6 +165,9 @@ export async function createTestServer(
     runtime,
     env: options.env ?? {},
     webRoot: null,
+    ...(options.workerBundlePath === undefined
+      ? {}
+      : { workerBundlePath: options.workerBundlePath }),
   });
   const client: AppRouterClient = createORPCClient(
     new RPCLink({
