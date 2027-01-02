@@ -182,6 +182,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 发件箱通知与隐藏页面的已读标记                              | `outbox.e2e.ts`、`outbox-hidden.e2e.ts`                                              |
 | 透明效果和本地背景图片                                      | `transparency.e2e.ts`                                                                |
 | Bot 删除（设置页、侧栏、隐藏会话）                          | `bot-delete.e2e.ts`                                                                  |
+| Bot 与设置页地址                                            | `bots-settings.e2e.ts`、`settings-focus.e2e.ts`、`settings-keepalive.e2e.ts`         |
 | 自动化概览与列表                                            | `automation.e2e.ts`                                                                  |
 | 插件详情与插件页面                                          | `plugin-capabilities.e2e.ts`、`plugin-canvas.e2e.ts`、`plugin-canvas-session.e2e.ts` |
 | 主流程（项目、会话、消息、改动）                            | `journey.e2e.ts`                                                                     |

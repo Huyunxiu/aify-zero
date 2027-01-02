@@ -77,8 +77,32 @@ vp exec playwright install chromium
 
 装不了浏览器的 Linux 机器要按 [`docs/testing/e2e.zh.md`](../testing/e2e.zh.md) 里的手工步骤来。
 
+## Container 隔离等级
+
+只有当 macOS 的 Apple container 探针成功时，本机电脑才会在 `supportedIsolationTiers` 里报告
+`container`。CLI 可能已经安装但服务尚未启动，此时容器运行会失败并报：
+
+```text
+Ensure container system service has been started with `container system start`.
+```
+
+在做容器隔离等级验收前，先检查并启动服务：
+
+```bash
+container system status
+container system start --disable-kernel-install
+```
+
+验收结束后停止服务：
+
+```bash
+container system stop
+```
+
+`vp run doctor` 不检查容器服务。
+
 ## doctor 不查什么
 
 它读包目录，启动一个短探针检查 PTY，并检查全局 `vp` 启动器能否通过 `NODE_PATH` 解析
-TypeScript。它不跑模型、不起服务、不看配置。干净的 CI 安装什么都不缺，所以 CI 不跑它；
+TypeScript。它不跑模型、不起服务、不检查容器服务，也不看配置。干净的 CI 安装什么都不缺，所以 CI 不跑它；
 本地和 CI 说法不一致时，它才有用。
