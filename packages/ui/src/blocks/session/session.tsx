@@ -149,6 +149,11 @@ export function Session({
     queryFn: () => client.project.list(),
   });
 
+  const listComputersQuery = useQuery({
+    queryKey: ["list_computers"],
+    queryFn: async () => await client.computer.list(),
+  });
+
   // The title: a top-level session has a generated one, and a subagent has the
   // brief its `task` call handed it. With the sidebar collapsed, the title bar
   // is the only place the title stays visible.
@@ -188,9 +193,15 @@ export function Session({
     [listProjectsQuery.data?.projects]
   );
 
+  const computers = React.useMemo(
+    () => listComputersQuery.data?.computers ?? [],
+    [listComputersQuery.data?.computers]
+  );
+
   const {
     config,
     markRowSaved,
+    pickComputer,
     pickEffort,
     pickModel,
     pickPolicy,
@@ -516,7 +527,11 @@ export function Session({
     },
     onModelChange: pickModel,
     onModelEffortChange: pickEffort,
+    onComputerChange: pickComputer,
     onProjectChange: pickProject,
+    computerId: config.computerId,
+    computerLocked: isProjectLocked || config.projectId !== undefined,
+    computers,
     ...(config.projectId === undefined ? {} : { projectId: config.projectId }),
     projectLocked: isProjectLocked,
     projects,

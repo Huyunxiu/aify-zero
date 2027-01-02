@@ -384,6 +384,185 @@ describe(createSandboxRegistry, () => {
     }
   });
 
+  test("should not pass a destroyed physicalId when configKey changes on a container session", async () => {
+    const testStore = await openTestStore("sandbox-rebuild-");
+    const handleStore = createSandboxHandleStore(testStore.db);
+    const seenPhysicalIds: (string | undefined)[] = [];
+    const disposedPhysicalIds: string[] = [];
+    let counter = 0;
+
+    const makeContainerAdapter = (): SandboxAdapter => ({
+      name: "test-container",
+      acquire(acquireInput) {
+        seenPhysicalIds.push(acquireInput.physicalId);
+        counter += 1;
+        const physicalId = acquireInput.physicalId ?? `ctr-${counter}`;
+        return Promise.resolve({
+          physicalId,
+          sandbox: createFakeSandbox({ cwd: acquireInput.projectDirs[0] }),
+          dispose: () => {
+            disposedPhysicalIds.push(physicalId);
+            return Promise.resolve();
+          },
+        });
+      },
+      disposePhysical(physicalId) {
+        disposedPhysicalIds.push(physicalId);
+        return Promise.resolve();
+      },
+    });
+
+    try {
+      const registry = createRegistry({
+        handleStore,
+        adapterFactories: { container: () => makeContainerAdapter() },
+      });
+      await registry.acquire({
+        ...input("sess-rebuild"),
+        computerId: "local",
+        supportedIsolationTiers: ["direct", "os", "container"],
+        sandbox: sandboxConfig("container", { image: "node:20" }),
+      });
+      await registry.acquire({
+        ...input("sess-rebuild"),
+        computerId: "local",
+        supportedIsolationTiers: ["direct", "os", "container"],
+        sandbox: sandboxConfig("container", { image: "node:22" }),
+      });
+
+      const persisted = await handleStore.get("sess-rebuild");
+      expect({
+        seenPhysicalIds,
+        disposedPhysicalIds,
+        persistedPhysicalId: persisted?.physicalId,
+        persistedImage: persisted?.image,
+      }).toStrictEqual({
+        seenPhysicalIds: [undefined, undefined],
+        disposedPhysicalIds: ["ctr-1"],
+        persistedPhysicalId: "ctr-2",
+        persistedImage: "node:22",
+      });
+    } finally {
+      testStore.close();
+    }
+  });
+
+  test("should deduplicate concurrent acquire calls and handle mid-flight release or clear safely", async () => {
+    const testStore = await openTestStore("sandbox-race-");
+    const handleStore = createSandboxHandleStore(testStore.db);
+    let acquireCalls = 0;
+    const disposedIds: string[] = [];
+    const resolvers: (() => void)[] = [];
+
+    const makeSlowAdapter = (): SandboxAdapter => ({
+      name: "slow-container",
+      acquire(acquireInput) {
+        acquireCalls += 1;
+        const physicalId = `ctr-${acquireInput.id}-${acquireCalls}`;
+        return new Promise((resolve) => {
+          resolvers.push(() => {
+            resolve({
+              physicalId,
+              sandbox: createFakeSandbox({ cwd: acquireInput.projectDirs[0] }),
+              dispose: () => {
+                disposedIds.push(physicalId);
+                return Promise.resolve();
+              },
+            });
+          });
+        });
+      },
+      disposePhysical(physicalId) {
+        disposedIds.push(physicalId);
+        return Promise.resolve();
+      },
+    });
+
+    try {
+      const registry = createRegistry({
+        handleStore,
+        adapterFactories: { container: () => makeSlowAdapter() },
+      });
+
+      // 1) Concurrent acquires share one in-flight promise.
+      const p1 = registry.acquire({
+        ...input("sess-concurrent"),
+        computerId: "local",
+        supportedIsolationTiers: ["direct", "os", "container"],
+        sandbox: sandboxConfig("container"),
+      });
+      const p2 = registry.acquire({
+        ...input("sess-concurrent"),
+        computerId: "local",
+        supportedIsolationTiers: ["direct", "os", "container"],
+        sandbox: sandboxConfig("container"),
+      });
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 10);
+      });
+      resolvers.shift()?.();
+      const [s1, s2] = await Promise.all([p1, p2]);
+
+      // 2) release() during in-flight acquire disposes the late handle and leaves no DB row.
+      const pRelease = registry.acquire({
+        ...input("sess-mid-release"),
+        computerId: "local",
+        supportedIsolationTiers: ["direct", "os", "container"],
+        sandbox: sandboxConfig("container"),
+      });
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 10);
+      });
+      const releaseDone = registry.release("sess-mid-release");
+      resolvers.shift()?.();
+      await Promise.all([pRelease, releaseDone]);
+
+      // 3) clear() during in-flight acquire preserves the container (no dispose) and does not cache.
+      const pClear = registry.acquire({
+        ...input("sess-mid-clear"),
+        computerId: "local",
+        supportedIsolationTiers: ["direct", "os", "container"],
+        sandbox: sandboxConfig("container"),
+      });
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 10);
+      });
+      const clearDone = registry.clear();
+      resolvers.shift()?.();
+      await Promise.all([pClear, clearDone]);
+
+      expect({
+        sameConcurrentInstance: s1 === s2,
+        acquireCalls,
+        disposedIds,
+        midReleaseRow: await handleStore.get("sess-mid-release"),
+      }).toStrictEqual({
+        sameConcurrentInstance: true,
+        acquireCalls: 3,
+        disposedIds: ["ctr-sess-mid-release-2"],
+        midReleaseRow: null,
+      });
+    } finally {
+      testStore.close();
+    }
+  });
+
+  test("should fail closed when acquiring a remote Computer without an active Worker transport", async () => {
+    const sandboxes = createRegistry();
+
+    await expect(
+      sandboxes.acquire({
+        ...input("sess-remote"),
+        computerId: "comp-linux",
+        supportedIsolationTiers: ["direct", "os"],
+        sandbox: sandboxConfig("direct"),
+      })
+    ).rejects.toMatchObject({
+      code: "COMPUTER_UNAVAILABLE",
+      message: 'Remote computer "comp-linux" has no active Worker transport.',
+    });
+  });
+
   test("should refuse the os tier when native isolation is unavailable", async () => {
     const sandboxes = createRegistry();
     vi.stubEnv("AIFY_SANDBOX_ISOLATION", "os");

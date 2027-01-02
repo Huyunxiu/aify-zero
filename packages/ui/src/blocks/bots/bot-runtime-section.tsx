@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { BOT_ISOLATION_TIERS, BOT_TOOL_GROUPS } from "@workspace/agent-client";
+import {
+  BOT_ISOLATION_TIERS,
+  BOT_TOOL_GROUPS,
+  LOCAL_COMPUTER_ID,
+} from "@workspace/agent-client";
 import type {
   AllowRule,
   BotIsolationTier,
@@ -91,20 +95,31 @@ export function BotRuntimeSection() {
     queryFn: async () => await client.computer.list(),
   });
   const computersData = computersQuery.data?.computers;
-  const computers = useMemo(() => computersData ?? [], [computersData]);
+  const remoteComputers = useMemo(
+    () =>
+      (computersData ?? []).filter(
+        (computer) => !computer.isLocal && computer.id !== LOCAL_COMPUTER_ID
+      ),
+    [computersData]
+  );
   const computerItems = useMemo(
     () => [
       {
         value: DEFAULT_LOCAL_COMPUTER_VALUE,
         label: t("bots.runtime.defaultComputerLocal"),
       },
-      ...computers.map((computer) => ({
+      ...remoteComputers.map((computer) => ({
         value: computer.id,
         label: computer.name,
       })),
     ],
-    [computers, t]
+    [remoteComputers, t]
   );
+  const selectedComputerValue =
+    bot.sandbox.defaultComputerId === null ||
+    bot.sandbox.defaultComputerId === LOCAL_COMPUTER_ID
+      ? DEFAULT_LOCAL_COMPUTER_VALUE
+      : bot.sandbox.defaultComputerId;
 
   const isolationTierItems = useMemo(
     () =>
@@ -210,9 +225,7 @@ export function BotRuntimeSection() {
             <SettingItemActions>
               <Select
                 items={computerItems}
-                value={
-                  bot.sandbox.defaultComputerId ?? DEFAULT_LOCAL_COMPUTER_VALUE
-                }
+                value={selectedComputerValue}
                 disabled={isSaving}
                 onValueChange={(value) => {
                   const nextComputerId =
@@ -234,7 +247,7 @@ export function BotRuntimeSection() {
                   <SelectItem value={DEFAULT_LOCAL_COMPUTER_VALUE}>
                     {t("bots.runtime.defaultComputerLocal")}
                   </SelectItem>
-                  {computers.map((computer) => (
+                  {remoteComputers.map((computer) => (
                     <SelectItem key={computer.id} value={computer.id}>
                       {computer.name}
                     </SelectItem>

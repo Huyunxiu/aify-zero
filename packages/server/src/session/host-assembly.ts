@@ -776,10 +776,7 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
     const parentComputerId = parentMeta?.computerId ?? LOCAL_COMPUTER_ID;
     const targetComputerId = hasProject
       ? parentComputerId
-      : resolveTargetComputerId({
-          requestedComputerId: target.sandbox.defaultComputerId,
-          botDefaultComputerId: parentComputerId,
-        });
+      : (target.sandbox.defaultComputerId ?? parentComputerId);
     const [parentComputer, targetComputer] =
       deps.resolveComputerForRun === undefined
         ? [undefined, undefined]

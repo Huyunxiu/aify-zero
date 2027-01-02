@@ -36,6 +36,7 @@ import {
   DEFAULT_BOT_SANDBOX_CONFIG,
   DEFAULT_BOT_SKILLS_CONFIG,
   DEFAULT_BOT_TOOL_GROUPS,
+  LOCAL_COMPUTER_ID,
   parseAllowRules,
 } from "@workspace/agent-client";
 import { SKILL_DIRS, SkillManager } from "@workspace/agent/skill";
@@ -353,7 +354,7 @@ export function createBotService(deps: BotServiceDeps) {
     if (
       typeof computerId !== "string" ||
       computerId.length === 0 ||
-      computerId === "local" ||
+      computerId === LOCAL_COMPUTER_ID ||
       deps.computers === undefined
     ) {
       return;

@@ -563,6 +563,7 @@
     "create": "New Session",
     "outline": "Session outline",
     "untitled": "Untitled",
+    "computerLocked": "Computer is locked to the session or attached project.",
     "loadingMore": "Loading more...",
     "loadEarlierMessages": "Load earlier messages",
     "loadEarlierSteps": "Load earlier steps",

@@ -152,14 +152,57 @@ describe("session configuration", () => {
     expect(state.projectId).toBe("project-initial");
   });
 
-  test("a Project picked by the reader wins over a later Bot", () => {
-    let { state } = reduceSessionConfig(start(), {
+  test("a Project picked by the reader immediately updates computerId and detaching resets it", () => {
+    let state = observe(start());
+    expect(state.computerId).toBe("comp-bot");
+
+    ({ state } = reduceSessionConfig(state, {
+      botDefaultComputerId: "comp-bot",
+      projectComputerId: "comp-linux",
       projectId: "project-user",
       type: "project-picked",
+    }));
+    expect({
+      computerId: state.computerId,
+      computerPicked: state.computerPicked,
+      projectId: state.projectId,
+    }).toStrictEqual({
+      computerId: "comp-linux",
+      computerPicked: false,
+      projectId: "project-user",
     });
+
+    ({ state } = reduceSessionConfig(state, {
+      botDefaultComputerId: "comp-bot",
+      projectId: undefined,
+      type: "project-picked",
+    }));
+    expect({
+      computerId: state.computerId,
+      computerPicked: state.computerPicked,
+      projectId: state.projectId,
+    }).toStrictEqual({
+      computerId: "comp-bot",
+      computerPicked: false,
+      projectId: undefined,
+    });
+  });
+
+  test("a Computer picked on a project-less draft survives later observations", () => {
+    let state = observe(start());
+    ({ state } = reduceSessionConfig(state, {
+      computerId: "comp-mac",
+      type: "computer-picked",
+    }));
     state = observe(state);
 
-    expect(state.projectId).toBe("project-user");
+    expect({
+      computerId: state.computerId,
+      computerPicked: state.computerPicked,
+    }).toStrictEqual({
+      computerId: "comp-mac",
+      computerPicked: true,
+    });
   });
 
   test("the session row wins over a Bot seed that already ran", () => {

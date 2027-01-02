@@ -1237,7 +1237,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveBotForRun: (botId) => resolveBotForRun(botRepo, botId),
     findProjectById: (id) => projectRepo.findById(id),
     resolveComputerForRun: (computerId) =>
-      computerService.resolveComputerForRun(computerId),
+      computerService.requireComputer(computerId),
     addProjectAllowRule: (projectId, rule) =>
       projectRepo.addAllowRule(projectId, rule),
     addBotAllowRule: async (botId, rule) => {
@@ -1292,6 +1292,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   automationTools.port = createAutomationToolsPort({
     store: automationStore,
     projects: projectRepo,
+    computers: computerRepo,
     settings: settingsService,
     deleteAutomation: automationService.deleteAutomation,
   });

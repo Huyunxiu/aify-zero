@@ -10,6 +10,7 @@ import { createFakeSandbox } from "@workspace/sandbox";
 import type { AcquireSandboxInput, SandboxAdapter } from "@workspace/sandbox";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
+import { normalizeProjectDir } from "../src/routers/project/project.schema";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -555,5 +556,133 @@ describe("Computer domain foundation (AIFY0-333)", () => {
       disposedAfterDelete: ["ctr-sess-container"],
       persistedAfterDelete: null,
     });
+  });
+
+  test("fails closed when resolving a run on an offline, version_mismatch, or unbacked remote Computer", async () => {
+    const server = await startServer();
+    await configureModel(server, fakeProvider.baseURL);
+
+    await server.runtime.computerRepo.insert({
+      id: "comp-offline",
+      name: "Offline Box",
+      transport: "ws",
+      status: "offline",
+      os: "linux",
+      arch: "x64",
+      shells: ["bash"],
+      supportedIsolationTiers: ["direct"],
+      defaultIsolationTier: "direct",
+    });
+    await server.runtime.computerRepo.insert({
+      id: "comp-mismatch",
+      name: "Old Worker",
+      transport: "ws",
+      status: "version_mismatch",
+      os: "linux",
+      arch: "x64",
+      shells: ["bash"],
+      supportedIsolationTiers: ["direct"],
+      defaultIsolationTier: "direct",
+    });
+    await server.runtime.computerRepo.insert({
+      id: "comp-online-remote",
+      name: "Remote Box",
+      transport: "ws",
+      status: "online",
+      os: "linux",
+      arch: "x64",
+      shells: ["bash"],
+      supportedIsolationTiers: ["direct"],
+      defaultIsolationTier: "direct",
+    });
+
+    await server.runtime.store.saveSession({
+      id: "sess-offline",
+      title: "Offline",
+      botId: DEFAULT_BOT_ID,
+      computerId: "comp-offline",
+    });
+    await server.runtime.store.saveSession({
+      id: "sess-mismatch",
+      title: "Mismatch",
+      botId: DEFAULT_BOT_ID,
+      computerId: "comp-mismatch",
+    });
+    await server.runtime.store.saveSession({
+      id: "sess-online-remote",
+      title: "Online remote",
+      botId: DEFAULT_BOT_ID,
+      computerId: "comp-online-remote",
+    });
+
+    await expect(
+      server.runtime.resolveSessionHost({
+        sessionId: "sess-offline",
+        botId: DEFAULT_BOT_ID,
+        model: MODEL_REF,
+      })
+    ).rejects.toMatchObject({
+      code: "COMPUTER_UNAVAILABLE",
+    });
+
+    await expect(
+      server.runtime.resolveSessionHost({
+        sessionId: "sess-mismatch",
+        botId: DEFAULT_BOT_ID,
+        model: MODEL_REF,
+      })
+    ).rejects.toMatchObject({
+      code: "COMPUTER_UNAVAILABLE",
+    });
+
+    await expect(
+      server.runtime.resolveSessionHost({
+        sessionId: "sess-online-remote",
+        botId: DEFAULT_BOT_ID,
+        model: MODEL_REF,
+      })
+    ).rejects.toMatchObject({
+      code: "COMPUTER_UNAVAILABLE",
+      message:
+        'Remote computer "comp-online-remote" has no active Worker transport.',
+    });
+  });
+
+  test("normalizes POSIX and Windows project paths independently of host OS", () => {
+    expect({
+      posixTrailing: normalizeProjectDir("/workspace/repo/"),
+      posixDotDot: normalizeProjectDir("/workspace/a/../repo//"),
+      posixRoot: normalizeProjectDir("/"),
+      winBackslash: normalizeProjectDir("C:\\Users\\dev\\repo\\"),
+      winMixedSlashes: normalizeProjectDir("C:/Users/dev/../alice/repo/"),
+      winRoot: normalizeProjectDir("C:\\"),
+    }).toStrictEqual({
+      posixTrailing: "/workspace/repo",
+      posixDotDot: "/workspace/repo",
+      posixRoot: "/",
+      winBackslash: "C:\\Users\\dev\\repo",
+      winMixedSlashes: "C:\\Users\\alice\\repo",
+      winRoot: "C:\\",
+    });
+  });
+
+  test("deduplicates Bot-scoped allow_rule rows by computer-prefixed rule_key", async () => {
+    const server = await startServer();
+    const rule: AllowRule = {
+      kind: "command",
+      tool: "bash",
+      command: "ls -la",
+      cwd: "/tmp",
+      computerId: LOCAL_COMPUTER_ID,
+    };
+
+    await server.runtime.allowRuleRepo.addForScope("bot", DEFAULT_BOT_ID, rule);
+    await server.runtime.allowRuleRepo.addForScope("bot", DEFAULT_BOT_ID, rule);
+    const rules = await server.runtime.allowRuleRepo.listForScope(
+      "bot",
+      DEFAULT_BOT_ID
+    );
+
+    expect(rules).toStrictEqual([rule]);
   });
 });

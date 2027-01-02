@@ -1910,24 +1910,30 @@ export const computer_table = sqliteTable(
       .primaryKey()
       .$defaultFn(() => randomUUID()),
     name: text("name").notNull(),
+    /** Aligns with `ComputerTransport` in `@workspace/agent-client`. */
     transport: text("transport", { enum: ["local", "ws", "ssh"] })
       .notNull()
       .default("ws"),
+    /** Aligns with `ComputerStatus` in `@workspace/agent-client`. */
     status: text("status", {
       enum: ["online", "offline", "version_mismatch"],
     })
       .notNull()
       .default("offline"),
+    /** Aligns with `ComputerOs` in `@workspace/agent-client`. */
     os: text("os", { enum: ["darwin", "linux", "win32"] }),
     arch: text("arch"),
+    /** Aligns with `ComputerShellKind` in `@workspace/agent-client`. */
     shells: text("shells", { mode: "json" })
       .$type<("bash" | "powershell" | "cmd")[]>()
       .notNull()
       .default(sql`'[]'`),
+    /** Aligns with `IsolationTier` in `@workspace/agent-client`. */
     supportedIsolationTiers: text("supported_isolation_tiers", { mode: "json" })
       .$type<("direct" | "os" | "container")[]>()
       .notNull()
       .default(sql`'["direct"]'`),
+    /** Aligns with `IsolationTier` in `@workspace/agent-client`. */
     defaultIsolationTier: text("default_isolation_tier", {
       enum: ["direct", "os", "container"],
     })
@@ -2011,6 +2017,7 @@ export const session_sandbox_handle_table = sqliteTable(
   {
     sessionId: text("session_id").primaryKey(),
     computerId: text("computer_id").notNull().default("local"),
+    /** Aligns with `IsolationTier` in `@workspace/agent-client`. */
     isolationTier: text("isolation_tier", {
       enum: ["direct", "os", "container"],
     }).notNull(),

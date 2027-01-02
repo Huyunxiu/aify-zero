@@ -563,6 +563,7 @@
     "create": "新建会话",
     "outline": "会话大纲",
     "untitled": "未命名",
+    "computerLocked": "执行电脑已锁定为当前会话或所选项目的所属电脑。",
     "loadingMore": "加载更多...",
     "loadEarlierMessages": "加载更早消息",
     "loadEarlierSteps": "加载更早步骤",

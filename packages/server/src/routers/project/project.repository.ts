@@ -102,12 +102,6 @@ export function createProjectRepository(
     return await hydrateOne(project);
   };
 
-  /**
-   * Look up a project by primary directory on the Local Computer.
-   */
-  const findByPrimaryDir = async (primaryDir: string) =>
-    await findByComputerAndPrimaryDir("local", primaryDir);
-
   const create = async (data: ProjectCreateInput) => {
     const { allowRules: initialRules, ...rowData } = data;
     const [project] = await db
@@ -188,7 +182,6 @@ export function createProjectRepository(
   return {
     list,
     findById,
-    findByPrimaryDir,
     findByComputerAndPrimaryDir,
     create,
     update,

@@ -53,7 +53,12 @@ CREATE INDEX `idx_allow_rule_computer` ON `allow_rule` (`computer_id`);--> state
 UPDATE `allow_rule`
 SET
 	`computer_id` = 'local',
-	`rule_json` = json_set(`rule_json`, '$.computerId', 'local')
+	`rule_json` = json_set(`rule_json`, '$.computerId', 'local'),
+	`rule_key` = CASE
+		WHEN `kind` = 'command' AND `rule_key` NOT LIKE 'command:local:%' THEN 'command:local:' || substr(`rule_key`, 9)
+		WHEN `kind` = 'path' AND `rule_key` NOT LIKE 'path:local:%' THEN 'path:local:' || substr(`rule_key`, 6)
+		ELSE `rule_key`
+	END
 WHERE `scope` = 'bot' AND `kind` IN ('command', 'path') AND `computer_id` IS NULL;--> statement-breakpoint
 ALTER TABLE `automation` ADD `computer_id` text;--> statement-breakpoint
 CREATE INDEX `idx_automation_computer` ON `automation` (`computer_id`);--> statement-breakpoint

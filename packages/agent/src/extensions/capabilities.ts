@@ -48,6 +48,7 @@ export interface ToolEnvironment {
   /** 当前会话的私有目录，存临时文件和 artifacts。 */
   readonly sessionDir: string;
   readonly projectId?: string;
+  readonly computerId?: string;
   readonly botId?: string;
   /** Persistent workspace directory of the owning Bot. */
   readonly botWorkspaceDir?: string;

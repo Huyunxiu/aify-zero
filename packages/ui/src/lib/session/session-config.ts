@@ -84,7 +84,12 @@ export type SessionConfigEvent =
   | { type: "observed"; observation: SessionConfigObservation }
   | { type: "model-picked"; model: ModelRef }
   | { type: "effort-picked"; effort: ModelEffort }
-  | { type: "project-picked"; projectId: string | undefined }
+  | {
+      type: "project-picked";
+      projectId: string | undefined;
+      projectComputerId?: string;
+      botDefaultComputerId?: string | null;
+    }
   | { type: "computer-picked"; computerId: string }
   | { type: "policy-picked"; policy: ApprovalPolicy }
   | { type: "row-saved" };
@@ -198,10 +203,18 @@ export function reduceSessionConfig(
       };
     }
     case "project-picked": {
+      const nextComputerId =
+        event.projectId !== undefined
+          ? (event.projectComputerId ?? state.computerId)
+          : resolveTargetComputerId({
+              botDefaultComputerId: event.botDefaultComputerId ?? null,
+            });
       return {
         effects: [],
         state: {
           ...state,
+          computerId: nextComputerId,
+          computerPicked: false,
           projectId: event.projectId,
           projectPicked: true,
         },

@@ -42,36 +42,28 @@ export interface NormalizedComputer {
   readonly updatedAt: number;
 }
 
-function parseShells(raw: unknown): ComputerShellKind[] {
+function parseUniqueEnumArray<T extends string>(
+  raw: unknown,
+  schema: {
+    safeParse: (
+      value: unknown
+    ) => { success: true; data: T } | { success: false };
+  },
+  fallback: readonly T[]
+): T[] {
   if (!Array.isArray(raw)) {
-    return [];
+    return [...fallback];
   }
-  const seen = new Set<ComputerShellKind>();
-  const shells: ComputerShellKind[] = [];
+  const seen = new Set<T>();
+  const items: T[] = [];
   for (const entry of raw) {
-    const parsed = computerShellKindSchema.safeParse(entry);
+    const parsed = schema.safeParse(entry);
     if (parsed.success && !seen.has(parsed.data)) {
       seen.add(parsed.data);
-      shells.push(parsed.data);
+      items.push(parsed.data);
     }
   }
-  return shells;
-}
-
-function parseSupportedTiers(raw: unknown): IsolationTier[] {
-  if (!Array.isArray(raw)) {
-    return ["direct"];
-  }
-  const seen = new Set<IsolationTier>();
-  const tiers: IsolationTier[] = [];
-  for (const entry of raw) {
-    const parsed = isolationTierSchema.safeParse(entry);
-    if (parsed.success && !seen.has(parsed.data)) {
-      seen.add(parsed.data);
-      tiers.push(parsed.data);
-    }
-  }
-  return tiers.length > 0 ? tiers : ["direct"];
+  return items.length > 0 ? items : [...fallback];
 }
 
 /** Normalize one persisted Computer row into a strictly typed domain object. */
@@ -89,8 +81,12 @@ export function normalizeComputerRow(row: ComputerModel): NormalizedComputer {
     status: status.success ? status.data : "offline",
     os: os !== null && os.success ? os.data : null,
     arch: row.arch ?? null,
-    shells: parseShells(row.shells),
-    supportedIsolationTiers: parseSupportedTiers(row.supportedIsolationTiers),
+    shells: parseUniqueEnumArray(row.shells, computerShellKindSchema, []),
+    supportedIsolationTiers: parseUniqueEnumArray(
+      row.supportedIsolationTiers,
+      isolationTierSchema,
+      ["direct"]
+    ),
     defaultIsolationTier: defaultTier.success ? defaultTier.data : "direct",
     env: row.env && typeof row.env === "object" ? { ...row.env } : {},
     protocolVersion: row.protocolVersion ?? null,
@@ -188,7 +184,8 @@ export function createComputerService(deps: ComputerServiceDeps) {
     return await ensureLocalComputer();
   };
 
-  const resolveComputerForRun = async (
+  /** Look up any registered Computer for configuration or metadata reads. */
+  const requireComputer = async (
     computerId: string = LOCAL_COMPUTER_ID
   ): Promise<NormalizedComputer> => {
     if (computerId === LOCAL_COMPUTER_ID) {
@@ -201,6 +198,21 @@ export function createComputerService(deps: ComputerServiceDeps) {
     return normalizeComputerRow(row);
   };
 
+  /**
+   * Resolve a Computer for session execution and fail closed when it is not online (ADR-0097).
+   */
+  const resolveComputerForRun = async (
+    computerId: string = LOCAL_COMPUTER_ID
+  ): Promise<NormalizedComputer> => {
+    const computer = await requireComputer(computerId);
+    if (computer.status !== "online") {
+      throw new ApiError("COMPUTER_UNAVAILABLE", {
+        data: { computerId: computer.id, status: computer.status },
+      });
+    }
+    return computer;
+  };
+
   const listComputers = async (): Promise<ComputerSummary[]> => {
     await ensureLocalPresent();
     const rows = await deps.computers.listAll();
@@ -208,14 +220,14 @@ export function createComputerService(deps: ComputerServiceDeps) {
   };
 
   const getComputer = async (computerId: string): Promise<ComputerDetail> => {
-    const computer = await resolveComputerForRun(computerId);
+    const computer = await requireComputer(computerId);
     return toComputerDetail(computer);
   };
 
   const updateComputer = async (
     input: UpdateComputerInput
   ): Promise<ComputerDetail> => {
-    const current = await resolveComputerForRun(input.computerId);
+    const current = await requireComputer(input.computerId);
 
     if (
       input.defaultIsolationTier !== undefined &&
@@ -278,6 +290,7 @@ export function createComputerService(deps: ComputerServiceDeps) {
 
   return {
     ensureLocalComputer,
+    requireComputer,
     resolveComputerForRun,
     listComputers,
     getComputer,

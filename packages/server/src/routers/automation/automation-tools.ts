@@ -18,6 +18,7 @@ import {
   AutomationWindowInvalidError,
 } from "../../storage/automation-store";
 import type { AutomationStore } from "../../storage/automation-store";
+import type { ComputerRepository } from "../computer/computer.repository";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
 import type { AutomationService } from "./automation.service";
@@ -25,6 +26,7 @@ import type { AutomationService } from "./automation.service";
 export interface AutomationToolsPortDeps {
   readonly store: AutomationStore;
   readonly projects: Pick<ProjectRepository, "findById">;
+  readonly computers?: Pick<ComputerRepository, "findById">;
   readonly settings: Pick<SettingsService, "findConfiguredModel">;
   readonly deleteAutomation: AutomationService["deleteAutomation"];
 }
@@ -90,6 +92,21 @@ export function createAutomationToolsPort(
     }
   };
 
+  const assertComputer = async (
+    computerId: string | null | undefined
+  ): Promise<void> => {
+    if (
+      deps.computers === undefined ||
+      typeof computerId !== "string" ||
+      computerId.length === 0
+    ) {
+      return;
+    }
+    if ((await deps.computers.findById(computerId)) === null) {
+      refuse(`No Computer has id "${computerId}".`);
+    }
+  };
+
   const assertModel = async (
     model: NonNullable<AutomationCreateRequest["model"]> | null | undefined
   ): Promise<void> => {
@@ -145,6 +162,9 @@ export function createAutomationToolsPort(
     create: async (request, context: AutomationToolsCallContext) => {
       assertApprovalPolicy(request.approvalPolicy, context.approvalPolicy);
       await assertProject(request.projectId);
+      if (request.projectId === null || request.projectId === undefined) {
+        await assertComputer(request.computerId);
+      }
       await assertModel(request.model);
 
       try {
@@ -214,6 +234,11 @@ export function createAutomationToolsPort(
         );
       }
       await assertProject(request.projectId);
+      const effectiveProjectId =
+        request.projectId === undefined ? stored.projectId : request.projectId;
+      if (effectiveProjectId === null) {
+        await assertComputer(request.computerId);
+      }
       await assertModel(request.model);
 
       try {

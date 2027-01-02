@@ -43,7 +43,7 @@ export function createBotRouter(runtime: ServerRuntime) {
   const create = publicProcedure
     .route({ method: "POST", path: "/bots" })
     .errors({
-      PROJECT_NOT_FOUND: ErrorMap.PROJECT_NOT_FOUND,
+      COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND,
       MCP_SERVER_DUPLICATE: ErrorMap.MCP_SERVER_DUPLICATE,
     })
     .input(createBotInputSchema)
@@ -55,7 +55,7 @@ export function createBotRouter(runtime: ServerRuntime) {
     .route({ method: "PUT", path: "/bots/{botId}" })
     .errors({
       BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
-      PROJECT_NOT_FOUND: ErrorMap.PROJECT_NOT_FOUND,
+      COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND,
       MCP_SERVER_DUPLICATE: ErrorMap.MCP_SERVER_DUPLICATE,
     })
     .input(updateBotInputSchema)

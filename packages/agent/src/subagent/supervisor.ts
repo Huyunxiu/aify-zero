@@ -424,6 +424,24 @@ export class SubagentSupervisor {
             await this.#assertCapacity(parentSessionId);
           }
 
+          const delegatable =
+            delegateBotId === null
+              ? undefined
+              : agent.context.delegatableBots.find(
+                  (bot) => bot.id === delegateBotId
+                );
+          const delegateBot =
+            delegateBotId === null
+              ? undefined
+              : await this.#delegateBotOf(delegateBotId);
+          // Match the exact target Computer resolution used by resolveSubagentHost:
+          // when a Project is attached, the child stays on the parent's Computer;
+          // when project-less, a Delegated Bot uses its own defaultComputerId if set.
+          const childComputerId =
+            delegateBotId === null || agent.context.projectId !== undefined
+              ? agent.context.computerId
+              : (delegatable?.defaultComputerId ?? agent.context.computerId);
+
           const { sessionId, name, turns } = await resolveSubagentSession(
             this.#store,
             {
@@ -434,9 +452,9 @@ export class SubagentSupervisor {
               botId: agent.context.botId,
               delegateBotId,
               projectId: agent.context.projectId,
-              ...(agent.context.computerId === undefined
+              ...(childComputerId === undefined
                 ? {}
-                : { computerId: agent.context.computerId }),
+                : { computerId: childComputerId }),
               approvalPolicy: agent.approvalPolicy,
               subagentType:
                 delegateBotId === null
@@ -444,10 +462,6 @@ export class SubagentSupervisor {
                   : DELEGATED_BOT_SUBAGENT_TYPE,
             }
           );
-          const delegateBot =
-            delegateBotId === null
-              ? undefined
-              : await this.#delegateBotOf(delegateBotId);
 
           if (replaysRunningChild) {
             const row = await this.#store.getSessionById(sessionId);

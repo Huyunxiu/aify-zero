@@ -35,7 +35,7 @@ export function createProjectRouter(runtime: ServerRuntime) {
     })
     .input(projectCreateSchema)
     .handler(async ({ input }) => {
-      const computer = await runtime.computerService.resolveComputerForRun(
+      const computer = await runtime.computerService.requireComputer(
         input.computerId
       );
 
@@ -76,7 +76,7 @@ export function createProjectRouter(runtime: ServerRuntime) {
       }
 
       const targetComputerId = data.computerId ?? existing.computerId;
-      await runtime.computerService.resolveComputerForRun(targetComputerId);
+      await runtime.computerService.requireComputer(targetComputerId);
 
       // Check (computerId, primaryDir) uniqueness against other projects on rename or move.
       const clash = await projectRepo.findByComputerAndPrimaryDir(
@@ -93,7 +93,10 @@ export function createProjectRouter(runtime: ServerRuntime) {
         ...data,
         computerId: targetComputerId,
       });
-      if (existing.primaryDir !== data.primaryDir) {
+      if (
+        existing.computerId !== targetComputerId ||
+        existing.primaryDir !== data.primaryDir
+      ) {
         await workspaceTrustService.deleteForPrimaryDir(existing.primaryDir);
       }
       return updated;

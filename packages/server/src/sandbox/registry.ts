@@ -15,6 +15,7 @@ import type {
   SandboxHandle,
 } from "@workspace/sandbox";
 
+import { ApiError } from "../errors";
 import type { SandboxHandleStore } from "./handle-store";
 
 const ISOLATION_ENV = "AIFY_SANDBOX_ISOLATION";
@@ -122,9 +123,18 @@ export function clampSandbox(
       );
     const [chosen] = candidates;
     if (chosen === undefined) {
-      throw new Error(
-        `Isolation tier "${effectiveTier}" is not supported on computer "${options.targetComputerId ?? target.defaultComputerId ?? LOCAL_COMPUTER_ID}".`
-      );
+      const targetId =
+        options.targetComputerId ??
+        target.defaultComputerId ??
+        LOCAL_COMPUTER_ID;
+      throw new ApiError("ISOLATION_TIER_UNSUPPORTED", {
+        message: `Isolation tier "${effectiveTier}" is not supported on computer "${targetId}".`,
+        data: {
+          computerId: targetId,
+          tier: effectiveTier,
+          supported: [...options.targetSupportedTiers],
+        },
+      });
     }
     effectiveTier = chosen;
   }
@@ -148,9 +158,14 @@ const DEFAULT_LOCAL_ADAPTER_FACTORIES: Readonly<
   os: () => createIsolatedSandboxAdapter(),
   container: (image) => {
     if (process.platform !== "darwin") {
-      throw new Error(
-        `Isolation tier "container" is not supported on platform "${process.platform}".`
-      );
+      throw new ApiError("ISOLATION_TIER_UNSUPPORTED", {
+        message: `Isolation tier "container" is not supported on platform "${process.platform}".`,
+        data: {
+          computerId: LOCAL_COMPUTER_ID,
+          tier: "container",
+          supported: ["direct", "os"],
+        },
+      });
     }
     return createAppleContainerSandboxAdapter(
       image === undefined ? {} : { image }
@@ -158,11 +173,17 @@ const DEFAULT_LOCAL_ADAPTER_FACTORIES: Readonly<
   },
 };
 
+interface CachedSandboxLifecycle {
+  /** Set to true when `release(sessionId)` cancels this entry while in flight. */
+  released: boolean;
+  /** Set to true when `clear()` detaches this entry on server shutdown. */
+  cleared: boolean;
+}
+
 interface CachedSandbox {
   readonly configKey: string;
   readonly handle: Promise<SandboxHandle>;
-  /** True when the handle's Physical Id is persisted in SQLite and must survive server restart. */
-  persisted: boolean;
+  readonly lifecycle: CachedSandboxLifecycle;
 }
 
 export interface AcquireSessionSandboxInput {
@@ -196,6 +217,12 @@ export interface SandboxRegistryOptions {
   readonly adapterFactories?: Partial<
     Record<IsolationTier, TierAdapterFactory>
   >;
+  /** Optional remote Computer adapter resolver (populated by remote Worker transports in T3/T8). */
+  readonly resolveRemoteAdapter?: (
+    computerId: string,
+    tier: IsolationTier,
+    image: string | undefined
+  ) => SandboxAdapter | undefined;
 }
 
 function buildConfigKey(input: {
@@ -266,9 +293,22 @@ export function createSandboxRegistry(
   };
 
   const getAdapter = (
+    computerId: string,
     tier: IsolationTier,
     image: string | undefined
   ): SandboxAdapter => {
+    if (computerId !== LOCAL_COMPUTER_ID) {
+      const remote = options.resolveRemoteAdapter?.(computerId, tier, image);
+      if (remote !== undefined) {
+        return remote;
+      }
+      // Fail closed (ADR-0008, ADR-0097): never execute a Remote Computer session on Local Computer.
+      throw new ApiError("COMPUTER_UNAVAILABLE", {
+        message: `Remote computer "${computerId}" has no active Worker transport.`,
+        data: { computerId, status: "offline" },
+      });
+    }
+
     const key = tier === "container" ? `${tier}:${image ?? ""}` : tier;
     const cached = adapters.get(key);
     if (cached) {
@@ -281,12 +321,13 @@ export function createSandboxRegistry(
   };
 
   const disposePersistedRecord = async (
+    computerId: string,
     tier: IsolationTier,
     image: string | undefined,
     physicalId: string
   ): Promise<void> => {
     try {
-      const adapter = getAdapter(tier, image);
+      const adapter = getAdapter(computerId, tier, image);
       await adapter.disposePhysical?.(physicalId);
     } catch {
       // Best-effort cleanup when disposing an orphaned or replaced physical sandbox.
@@ -296,14 +337,17 @@ export function createSandboxRegistry(
   return {
     async release(sessionId: string): Promise<void> {
       const entry = sandboxes.get(sessionId);
-      const persisted = handleStore ? await handleStore.get(sessionId) : null;
-
       if (entry !== undefined) {
+        entry.lifecycle.released = true;
         sandboxes.delete(sessionId);
         await disposeHandle(entry.handle);
-      } else if (persisted !== null) {
+      }
+
+      const persisted = handleStore ? await handleStore.get(sessionId) : null;
+      if (entry === undefined && persisted !== null) {
         // After a server restart, the handle is not in memory yet; release via adapter directly.
         await disposePersistedRecord(
+          persisted.computerId,
           persisted.isolationTier,
           persisted.image,
           persisted.physicalId
@@ -317,13 +361,23 @@ export function createSandboxRegistry(
 
     async clear(): Promise<void> {
       const entries = [...sandboxes.values()];
+      for (const entry of entries) {
+        entry.lifecycle.cleared = true;
+      }
       sandboxes.clear();
       adapters.clear();
-      // Keep persisted physical handles alive across server shutdown so restart can reattach.
+      // Keep handles with a persisted Physical Id alive across server shutdown so restart can reattach.
       await Promise.all(
-        entries
-          .filter((entry) => !entry.persisted)
-          .map((entry) => disposeHandle(entry.handle))
+        entries.map(async (entry) => {
+          try {
+            const handle = await entry.handle;
+            if (handleStore === undefined || handle.physicalId === undefined) {
+              await handle.dispose?.();
+            }
+          } catch {
+            // Failed acquisitions have no live handle to dispose.
+          }
+        })
       );
     },
 
@@ -339,9 +393,14 @@ export function createSandboxRegistry(
         input.supportedIsolationTiers !== undefined &&
         !input.supportedIsolationTiers.includes(isolationTier)
       ) {
-        throw new Error(
-          `Isolation tier "${isolationTier}" is not supported on computer "${computerId}".`
-        );
+        throw new ApiError("ISOLATION_TIER_UNSUPPORTED", {
+          message: `Isolation tier "${isolationTier}" is not supported on computer "${computerId}".`,
+          data: {
+            computerId,
+            tier: isolationTier,
+            supported: [...input.supportedIsolationTiers],
+          },
+        });
       }
 
       const image =
@@ -362,86 +421,116 @@ export function createSandboxRegistry(
       });
 
       const existing = sandboxes.get(input.sessionId);
-      if (existing !== undefined) {
-        if (existing.configKey === configKey) {
-          const handle = await existing.handle;
-          return handle.sandbox;
-        }
+      if (existing !== undefined && existing.configKey === configKey) {
+        const handle = await existing.handle;
+        return handle.sandbox;
+      }
 
+      const adapter = getAdapter(computerId, isolationTier, image);
+
+      // Register the in-flight entry synchronously before any `await` so
+      // concurrent `acquire(sameSessionId)` calls share one physical acquisition.
+      const invalidatedExisting = existing;
+      if (invalidatedExisting !== undefined) {
+        invalidatedExisting.lifecycle.released = true;
         sandboxes.delete(input.sessionId);
-        await disposeHandle(existing.handle);
       }
 
-      const adapter = getAdapter(isolationTier, image);
-
-      let physicalIdToReattach: string | undefined;
-      if (handleStore) {
-        const persisted = await handleStore.get(input.sessionId);
-        if (persisted !== null) {
-          const samePhysicalTarget =
-            persisted.computerId === computerId &&
-            persisted.isolationTier === isolationTier &&
-            persisted.adapterName === adapter.name &&
-            (persisted.image ?? undefined) === image;
-
-          if (samePhysicalTarget) {
-            physicalIdToReattach = persisted.physicalId;
-          } else {
-            await disposePersistedRecord(
-              persisted.isolationTier,
-              persisted.image,
-              persisted.physicalId
-            );
-            await handleStore.delete(input.sessionId);
-          }
-        }
-      }
-
-      const pending = adapter.acquire({
-        id: input.sessionId,
-        projectDirs: input.projectDirs,
-        sessionDir: input.sessionDir,
-        ...(input.readOnlyDirs === undefined
-          ? {}
-          : { readOnlyDirs: input.readOnlyDirs }),
-        ...(input.writableDirs === undefined
-          ? {}
-          : { writableDirs: input.writableDirs }),
-        ...(input.env === undefined ? {} : { env: input.env }),
-        ...(input.homeDir === undefined ? {} : { homeDir: input.homeDir }),
-        ...(physicalIdToReattach === undefined
-          ? {}
-          : { physicalId: physicalIdToReattach }),
-      });
+      const lifecycle: CachedSandboxLifecycle = {
+        released: false,
+        cleared: false,
+      };
 
       const cached: CachedSandbox = {
         configKey,
-        handle: pending,
-        persisted: false,
+        lifecycle,
+        handle: (async (): Promise<SandboxHandle> => {
+          if (invalidatedExisting !== undefined) {
+            await disposeHandle(invalidatedExisting.handle);
+            // The in-memory handle was explicitly destroyed due to config change;
+            // drop its SQLite row so we never pass a destroyed Physical Id back to acquire.
+            if (handleStore) {
+              await handleStore.delete(input.sessionId);
+            }
+          }
+
+          let physicalIdToReattach: string | undefined;
+          if (handleStore && invalidatedExisting === undefined) {
+            const persisted = await handleStore.get(input.sessionId);
+            if (persisted !== null) {
+              const samePhysicalTarget =
+                persisted.computerId === computerId &&
+                persisted.isolationTier === isolationTier &&
+                persisted.adapterName === adapter.name &&
+                (persisted.image ?? undefined) === image;
+
+              if (samePhysicalTarget) {
+                physicalIdToReattach = persisted.physicalId;
+              } else {
+                await disposePersistedRecord(
+                  persisted.computerId,
+                  persisted.isolationTier,
+                  persisted.image,
+                  persisted.physicalId
+                );
+                await handleStore.delete(input.sessionId);
+              }
+            }
+          }
+
+          const handle = await adapter.acquire({
+            id: input.sessionId,
+            projectDirs: input.projectDirs,
+            sessionDir: input.sessionDir,
+            ...(input.readOnlyDirs === undefined
+              ? {}
+              : { readOnlyDirs: input.readOnlyDirs }),
+            ...(input.writableDirs === undefined
+              ? {}
+              : { writableDirs: input.writableDirs }),
+            ...(input.env === undefined ? {} : { env: input.env }),
+            ...(input.homeDir === undefined ? {} : { homeDir: input.homeDir }),
+            ...(physicalIdToReattach === undefined
+              ? {}
+              : { physicalId: physicalIdToReattach }),
+          });
+
+          // If `release()` cancelled this entry mid-flight, skip persistence;
+          // `release()` awaits and disposes `cached.handle` once.
+          if (lifecycle.released) {
+            if (handleStore) {
+              await handleStore.delete(input.sessionId);
+            }
+            return handle;
+          }
+
+          if (handleStore) {
+            if (handle.physicalId !== undefined) {
+              await handleStore.upsert({
+                sessionId: input.sessionId,
+                computerId,
+                isolationTier,
+                adapterName: adapter.name,
+                physicalId: handle.physicalId,
+                ...(image === undefined ? {} : { image }),
+              });
+            } else if (!lifecycle.cleared) {
+              await handleStore.delete(input.sessionId);
+            }
+          }
+
+          return handle;
+        })(),
       };
+
       sandboxes.set(input.sessionId, cached);
-      pending.catch(() => {
+      cached.handle.catch(() => {
         if (sandboxes.get(input.sessionId) === cached) {
           sandboxes.delete(input.sessionId);
         }
       });
 
-      const handle = await pending;
-      if (handleStore) {
-        if (handle.physicalId !== undefined) {
-          await handleStore.upsert({
-            sessionId: input.sessionId,
-            computerId,
-            isolationTier,
-            adapterName: adapter.name,
-            physicalId: handle.physicalId,
-            ...(image === undefined ? {} : { image }),
-          });
-          cached.persisted = true;
-        } else {
-          await handleStore.delete(input.sessionId);
-        }
-      }
+      const handle = await cached.handle;
       return handle.sandbox;
     },
   };

@@ -235,6 +235,9 @@ export class Agent {
       ...(this.context.projectId === undefined
         ? {}
         : { projectId: this.context.projectId }),
+      ...(this.context.computerId === undefined
+        ? {}
+        : { computerId: this.context.computerId }),
       ...(this.context.botId === undefined
         ? {}
         : { botId: this.context.botId }),

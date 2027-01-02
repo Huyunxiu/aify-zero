@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from "node:path";
+import { posix, win32 } from "node:path";
 
 import { allowRuleSchema, LOCAL_COMPUTER_ID } from "@workspace/agent-client";
 import { projectPluginsConfigSchema } from "@workspace/shared/plugin";
@@ -7,18 +7,23 @@ import z from "zod";
 const WINDOWS_ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/u;
 
 function isCrossOsAbsolutePath(value: string): boolean {
-  return isAbsolute(value) || WINDOWS_ABSOLUTE_PATH.test(value);
+  return posix.isAbsolute(value) || WINDOWS_ABSOLUTE_PATH.test(value);
 }
 
-function normalizeProjectDir(value: string): string {
-  if (WINDOWS_ABSOLUTE_PATH.test(value) && process.platform !== "win32") {
-    // Preserve Windows drive/UNC syntax on POSIX Brains while trimming trailing separators.
-    if (/^[A-Za-z]:[\\/]$/u.test(value)) {
-      return value;
+/**
+ * Normalize an absolute Project directory according to its own path syntax
+ * (POSIX vs Windows), independent of the Brain host's OS (ADR-0098).
+ */
+export function normalizeProjectDir(value: string): string {
+  if (WINDOWS_ABSOLUTE_PATH.test(value)) {
+    const normalized = win32.normalize(value.replaceAll("/", "\\"));
+    if (/^[A-Za-z]:\\$/u.test(normalized)) {
+      return normalized;
     }
-    return value.replace(/[\\/]+$/u, "");
+    return normalized.replace(/\\+$/u, "");
   }
-  return resolve(value);
+  const normalized = posix.normalize(value);
+  return normalized === "/" ? "/" : normalized.replace(/\/+$/u, "");
 }
 
 /**

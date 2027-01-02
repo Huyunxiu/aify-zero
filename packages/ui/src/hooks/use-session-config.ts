@@ -1,3 +1,4 @@
+import { LOCAL_COMPUTER_ID } from "@workspace/agent-client";
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import { LOCAL_STORAGE_KEYS, ModelEffort } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -186,9 +187,27 @@ export function useSessionConfig({
     [dispatch]
   );
   const pickProject = React.useCallback(
-    (projectId: string | undefined) =>
-      dispatch({ projectId, type: "project-picked" }),
-    [dispatch]
+    (projectId: string | undefined) => {
+      const selectedProject =
+        projectId === undefined
+          ? undefined
+          : projects?.find((item) => item.id === projectId);
+      const freshBot = bot?.id === botId ? bot : undefined;
+      dispatch({
+        ...(freshBot === undefined
+          ? {}
+          : { botDefaultComputerId: freshBot.defaultComputerId }),
+        ...(selectedProject === undefined
+          ? {}
+          : {
+              projectComputerId:
+                selectedProject.computerId ?? LOCAL_COMPUTER_ID,
+            }),
+        projectId,
+        type: "project-picked",
+      });
+    },
+    [bot, botId, dispatch, projects]
   );
 
   return {
