@@ -90,8 +90,9 @@ Automated checks: `e2e/remote-computer-worker.e2e.ts`,
 
 ## Gotchas
 
-- Build `@workspace/worker` (`vp run @workspace/worker#build`) before running the multi-process
-  E2E or downloading `/api/worker/bundle` in development.
+- `vp install`, `vp run ready`, and `vp run e2e` build `@workspace/worker` before tests run.
+  A direct `vp test` or a development `/api/worker/bundle` read needs
+  `vp run @workspace/worker#build` first.
 - A Remote Computer with `status = "offline"` or `"version_mismatch"` fails closed on run
   with `COMPUTER_UNAVAILABLE` and never falls back to Local Computer.
 - Host and OS-native adapters write no `session_sandbox_handle` row; only adapters that

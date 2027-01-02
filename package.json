@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "verify:changed": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:verify-guide --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test --changed main",
-    "ready": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:verify-guide --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test && vp run -r build",
+    "verify:changed": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:verify-guide --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp run @workspace/worker#build && vp test --changed main",
+    "ready": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:verify-guide --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp run @workspace/worker#build && vp test && vp run -r build",
     "typecheck": "vp run -r typecheck",
     "dev": "vp run --filter @workspace/server-app --filter web --parallel dev",
     "dev:server": "vp run @workspace/server-app#dev",
@@ -13,7 +13,7 @@
     "dev:web": "vp run web#dev",
     "dev:desktop": "vp run desktop#dev",
     "fake:provider": "tsx packages/agent/src/testing/fake-provider/cli.ts",
-    "e2e": "playwright test --config e2e/playwright.config.ts",
+    "e2e": "vp run @workspace/worker#build && playwright test --config e2e/playwright.config.ts",
     "e2e:storybook": "playwright test --config e2e/storybook.config.ts",
     "mock:desktop-update": "tsx scripts/mock-desktop-update-server.ts",
     "shots:job-notice": "tsx scripts/shot-job-notice.ts",
@@ -39,7 +39,7 @@
     "icons": "tsx scripts/generate-icons.ts",
     "build:artifact-assets": "vp run @aify/artifacts#build:force",
     "skills:install": "npx --yes skills@1.9.0 install --frozen-lockfile --agent universal",
-    "prepare": "vp config && tsx plugins/artifacts/scripts/build-runtime.ts",
+    "prepare": "vp config && tsx plugins/artifacts/scripts/build-runtime.ts && vp run @workspace/worker#build",
     "storybook": "vp run @workspace/ui#storybook"
   },
   "dependencies": {

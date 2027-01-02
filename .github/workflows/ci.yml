@@ -86,6 +86,11 @@ jobs:
       - name: Types
         run: vp run -r typecheck
 
+      # The Brain serves this generated bundle and tests read it; CI must build
+      # it before the tests run, not only in the later build step.
+      - name: Build the Worker bundle
+        run: vp run @workspace/worker#build
+
       - name: Unit tests
         run: vp test
 
