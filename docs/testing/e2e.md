@@ -185,6 +185,7 @@ Use these cases as a starting point for a change to one surface:
 | Session panel collapse and layout                           | `session-panel-collapse.e2e.ts`                                                      |
 | Trace View in the Session Panel                             | `trace-view.e2e.ts`                                                                  |
 | Side Session (open, reload, redirect, promote)              | `side-session.e2e.ts`                                                                |
+| Delegated Bot run (Activity view names the Bot)             | `delegation-run.e2e.ts`                                                              |
 | Subagent view and approvals                                 | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts`                                   |
 | Outputs and interactive Artifacts                           | `artifacts-and-deliverables.e2e.ts`                                                  |
 | Wave 2 Artifacts: pins, context, AI, offline, fileViewers   | `artifacts-wave2.e2e.ts`                                                             |

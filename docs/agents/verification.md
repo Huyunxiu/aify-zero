@@ -65,6 +65,20 @@ table in `docs/testing/e2e.md` and the feature map in
 `docs/verify-aify-zero/features/README.md`. `check:verify-guide` fails when either
 mapping is missing.
 
+A server route, tool, or Sandbox action that a UI view calls is part of that UI surface.
+When a change touches that path, run the view's e2e case before Audit.
+
+`check:verify-guide` also requires each pickable Session Panel view in
+`packages/ui/src/blocks/session-panel/views.tsx` to name a browser e2e case that is mapped
+in both acceptance entry points, or to carry an explicit reason in
+`scripts/e2e-guide-coverage.ts`. A new pickable view without a case or a reason fails the
+check.
+
+When an acceptance criterion names a verification artifact (for example, "UI E2E for
+Files/Changes/Terminal"), the Spec review and Audit must cite the repository file and its
+`N passed` line for that artifact. When no such file exists, record a Must-Fix finding or
+write the missing artifact into the issue as a Follow-Up before the gate passes.
+
 The final `N passed` line is part of the Audit evidence. A green `verify:changed` or
 `vp run ready` does not replace it: those commands do not start the browser or the API
 process. While the case has not run, the Audit surface table marks that row `UNEXECUTED`,
