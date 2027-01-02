@@ -12,7 +12,10 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  appendFileSync,
+  copyFileSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -25,7 +28,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
-import type { Response } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
+import {
+  decodeWorkerFrame,
+  encodeWorkerFrame,
+  FRAME_RPC_REQ,
+  FRAME_RPC_RES,
+  WORKER_PROTOCOL_VERSION,
+  WORKER_WS_CLOSE_VERSION_MISMATCH,
+} from "@workspace/worker";
+import NodeWebSocket from "ws";
+import type { RawData } from "ws";
 
 import { startStack, waitFor } from "./harness";
 import type { Stack } from "./harness";
@@ -59,6 +72,27 @@ function createRemoteGitRepo(): string {
     stdio: "ignore",
   });
   return dir;
+}
+
+async function pairComputerViaWizard(
+  page: Page,
+  name: string
+): Promise<string> {
+  await page
+    .getByRole("button", { name: "Pair Computer", exact: true })
+    .click();
+  await page.getByRole("textbox", { name: "Computer name" }).fill(name);
+  await page
+    .getByRole("button", { name: "Generate Pairing Code", exact: true })
+    .click();
+  const codeElement = page.locator("code", { hasText: /^aify-pair-/u });
+  await expect(codeElement).toBeVisible();
+  const codeText = await codeElement.textContent();
+  const code = codeText?.trim() ?? "";
+  expect(code).toMatch(/^aify-pair-/u);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(codeElement).toBeHidden();
+  return code;
 }
 
 async function stopChild(child: ChildProcess | undefined): Promise<void> {
@@ -430,6 +464,265 @@ test("Multi-process remote Worker: pair -> remote Project -> tools + Files/Chang
       if (workerConfigDir !== undefined) {
         rmSync(workerConfigDir, { recursive: true, force: true });
       }
+    }
+  }
+});
+
+test("Computers settings shows version_mismatch with both protocol versions and triggers manual Worker update", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let mismatchSocket: NodeWebSocket | undefined;
+  let updatableChild: ChildProcess | undefined;
+  let updatableDir: string | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack({ scenario: "slow-answer" });
+    await page.goto(stack.loginUrl);
+    await expect(
+      page.getByRole("button", { name: "New Session", exact: true })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Computers", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Computers", exact: true })
+    ).toBeVisible();
+
+    // Pair through the public route, then answer worker.hello with a different major version.
+    const mismatchCode = await pairComputerViaWizard(page, "Future Linux Box");
+    const mismatchPairResponse = await fetch(
+      `${stack.apiUrl}/api/worker/pair`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          code: mismatchCode,
+          name: "Future Linux Box",
+          os: "linux",
+          arch: "x64",
+          shells: ["bash"],
+          supportedIsolationTiers: ["direct"],
+          protocolVersion: WORKER_PROTOCOL_VERSION,
+        }),
+      }
+    );
+    expect(mismatchPairResponse.status).toBe(200);
+    const mismatchPaired = (await mismatchPairResponse.json()) as {
+      token: string;
+    };
+    const socket = new NodeWebSocket(
+      `${stack.apiUrl.replace("http", "ws")}/api/worker-ws`,
+      ["bearer", mismatchPaired.token]
+    );
+    mismatchSocket = socket;
+    const closeCode = await new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error("Timed out waiting for version mismatch close"));
+      }, 15_000);
+      socket.on("message", (data: RawData) => {
+        const buffer = Buffer.isBuffer(data)
+          ? data
+          : Buffer.from(data as ArrayBuffer);
+        let decoded: ReturnType<typeof decodeWorkerFrame>;
+        try {
+          decoded = decodeWorkerFrame(new Uint8Array(buffer));
+        } catch {
+          return;
+        }
+        if (
+          decoded.type !== FRAME_RPC_REQ ||
+          decoded.header.method !== "worker.hello"
+        ) {
+          return;
+        }
+        socket.send(
+          encodeWorkerFrame(FRAME_RPC_RES, {
+            id: decoded.header.id,
+            ok: true,
+            result: {
+              protocolVersion: WORKER_PROTOCOL_VERSION + 1,
+              os: "linux",
+              arch: "x64",
+              hostname: "future-linux-box",
+              shells: ["bash"],
+              supportedIsolationTiers: ["direct"],
+              capabilities: ["exec-resume"],
+              workerVersion: "9.9.9",
+            },
+          })
+        );
+      });
+      socket.once("close", (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+      socket.once("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+    expect(closeCode).toBe(WORKER_WS_CLOSE_VERSION_MISMATCH);
+
+    await page.getByRole("button", { name: "Refresh computers" }).click();
+    const mismatchRow = page.getByRole("button", {
+      name: /Future Linux Box/u,
+    });
+    await expect(mismatchRow).toBeVisible();
+    await expect(mismatchRow).toContainText("Version mismatch");
+    await expect(mismatchRow).toContainText(
+      `Worker v${String(WORKER_PROTOCOL_VERSION + 1)} / Brain v${String(WORKER_PROTOCOL_VERSION)}`
+    );
+    await expect(mismatchRow).not.toContainText("Offline");
+    await mismatchRow.click();
+    await expect(
+      page.getByRole("heading", { name: "Future Linux Box", exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Update now", exact: true })
+    ).toBeDisabled();
+
+    // Start a watchdog-managed Worker from a copied bundle with a different SHA-256.
+    const updatableCode = await pairComputerViaWizard(page, "Updatable Box");
+    updatableDir = mkdtempSync(path.join(tmpdir(), "aify-e2e-updatable-"));
+    const oldBundlePath = path.join(updatableDir, "installed-worker.mjs");
+    copyFileSync(WORKER_BUNDLE, oldBundlePath);
+    appendFileSync(oldBundlePath, "\n// e2e-old-bundle\n");
+    const logChunks: string[] = [];
+    updatableChild = spawn(
+      process.execPath,
+      [
+        oldBundlePath,
+        "worker",
+        "join",
+        stack.apiUrl,
+        updatableCode,
+        "--name",
+        "Updatable Box",
+        "--config-dir",
+        path.join(updatableDir, "config"),
+        "--update-interval-ms",
+        "0",
+      ],
+      {
+        cwd: updatableDir,
+        env: { ...process.env },
+        stdio: ["ignore", "pipe", "pipe"],
+      }
+    );
+    const recordLog = (chunk: Buffer): void => {
+      logChunks.push(chunk.toString("utf-8"));
+    };
+    updatableChild.stdout?.on("data", recordLog);
+    updatableChild.stderr?.on("data", recordLog);
+    const logText = (): string => logChunks.join("");
+
+    await waitFor(
+      () => (logText().includes("[worker] connected to") ? true : undefined),
+      "Updatable Box worker connection",
+      15_000
+    );
+
+    const listComputers = async (): Promise<
+      {
+        name: string;
+        status: string;
+        canSelfUpdate: boolean;
+        updateAvailable: boolean;
+        bundleSha256: string | null;
+      }[]
+    > => {
+      const response = await fetch(`${stack!.apiUrl}/api/rpc/computer/list`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${stack!.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ json: {} }),
+      });
+      const body = (await response.json()) as {
+        json?: {
+          computers?: {
+            name: string;
+            status: string;
+            canSelfUpdate: boolean;
+            updateAvailable: boolean;
+            bundleSha256: string | null;
+          }[];
+        };
+      };
+      return body.json?.computers ?? [];
+    };
+
+    await waitFor(async () => {
+      const computers = await listComputers();
+      const row = computers.find(
+        (computer) => computer.name === "Updatable Box"
+      );
+      return row?.status === "online" &&
+        row.canSelfUpdate &&
+        row.updateAvailable
+        ? row
+        : undefined;
+    }, "Updatable Box update available");
+
+    const metaResponse = await fetch(
+      `${stack.apiUrl}/api/worker/bundle.sha256`
+    );
+    const brainMeta = (await metaResponse.json()) as { sha256: string };
+    const refresh = page.getByRole("button", { name: "Refresh computers" });
+    await refresh.click();
+    const updatableRow = page.getByRole("button", {
+      name: /Updatable Box/u,
+    });
+    await expect(updatableRow).toContainText("Update available");
+    await updatableRow.click();
+    await expect(
+      page.getByRole("heading", { name: "Updatable Box", exact: true })
+    ).toBeVisible();
+    await expect(page.getByText("Protocol & Worker")).toBeVisible();
+    const updateNow = page.getByRole("button", {
+      name: "Update now",
+      exact: true,
+    });
+    await expect(updateNow).toBeEnabled();
+    await updateNow.click();
+    await expect(
+      page.getByText(
+        "Worker update triggered. Restarting onto the matching bundle."
+      )
+    ).toBeVisible();
+
+    await waitFor(async () => {
+      const computers = await listComputers();
+      const row = computers.find(
+        (computer) => computer.name === "Updatable Box"
+      );
+      return row?.status === "online" &&
+        !row.updateAvailable &&
+        row.bundleSha256 === brainMeta.sha256
+        ? row
+        : undefined;
+    }, "Updatable Box updated onto the Brain bundle");
+
+    expect(
+      createHash("sha256").update(readFileSync(oldBundlePath)).digest("hex")
+    ).toBe(brainMeta.sha256);
+    expect(logText()).toContain("updated worker bundle");
+
+    await refresh.click();
+    await expect(updatableRow).not.toContainText("Update available");
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    mismatchSocket?.terminate();
+    await stopChild(updatableChild);
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+    if (!failed && updatableDir !== undefined) {
+      rmSync(updatableDir, { recursive: true, force: true });
     }
   }
 });
