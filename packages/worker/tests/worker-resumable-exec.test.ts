@@ -335,6 +335,72 @@ describe("resumable Worker execution, rolling buffer, and protocol negotiation",
     });
   });
 
+  test("fails closed instead of silently dropping bytes when replay truncates during disconnect", async () => {
+    const root = makeTempDir("aify-resume-truncated-");
+    const sessionDir = makeTempDir("aify-resume-truncated-sess-");
+    const wsServer = await openLoopbackWsServer();
+    const runtime = createWorkerRuntime({ maxExecBufferBytes: 16 });
+    cleanups.push(async () => {
+      await runtime.shutdown();
+      await wsServer.close();
+    });
+
+    const firstConn = await wsServer.connectPair();
+    runtime.attach(firstConn.workerTransport);
+    const client = createWorkerClient(firstConn.brainTransport, {
+      disconnectGraceMs: 10_000,
+    });
+    cleanups.push(() => {
+      client.close();
+      return Promise.resolve();
+    });
+
+    const handle = await client
+      .resolveAdapter("direct", undefined)
+      .acquire({ id: "resume-truncated", projectDirs: [root], sessionDir });
+
+    let received = "";
+    let sawFirst!: () => void;
+    const firstChunk = new Promise<void>((resolve) => {
+      sawFirst = resolve;
+    });
+
+    const execPromise = handle.sandbox.execFile(
+      process.execPath,
+      [
+        "-e",
+        "process.stdout.write('A'); setTimeout(() => { process.stdout.write('B'.repeat(100)); process.exit(0); }, 120);",
+      ],
+      {
+        cwd: root,
+        onData: (_channel, chunk) => {
+          received += chunk.toString("utf-8");
+          if (received.includes("A")) {
+            sawFirst();
+          }
+        },
+      }
+    );
+    // Avoid an unhandled rejection before the assertion attaches.
+    execPromise.catch(() => undefined);
+
+    await firstChunk;
+    firstConn.dropSocket();
+    await expect(runtime.waitForIdle(5000)).resolves.toBeTruthy();
+
+    const secondConn = await wsServer.connectPair();
+    runtime.attach(secondConn.workerTransport);
+    client.attachTransport(secondConn.brainTransport);
+
+    await expect(execPromise).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof SandboxExecDisconnectedError &&
+        error.receivedBytes === 1 &&
+        /truncated|jumped/u.test(error.message)
+    );
+    expect(received).toBe("A");
+  });
+
   test("settles as SandboxExecDisconnectedError when disconnect exceeds grace window or Worker restarts", async () => {
     const root = makeTempDir("aify-resume-timeout-");
     const sessionDir = makeTempDir("aify-resume-timeout-sess-");

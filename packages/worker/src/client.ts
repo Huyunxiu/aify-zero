@@ -135,9 +135,9 @@ function deliverExecData(
   channel: StreamChannel,
   payload: Uint8Array,
   offset?: number
-): void {
+): boolean {
   if (exec.settled || (channel !== "stdout" && channel !== "stderr")) {
-    return;
+    return true;
   }
   exec.startedOnWorker = true;
   if (offset === undefined) {
@@ -145,12 +145,16 @@ function deliverExecData(
     if (payload.byteLength > 0) {
       exec.onData?.(channel, Buffer.from(payload));
     }
-    return;
+    return true;
+  }
+  if (offset > exec.receivedBytes) {
+    // Never splice retained bytes over a gap; the caller settles fail-closed.
+    return false;
   }
   const chunkEnd = offset + payload.byteLength;
   if (chunkEnd <= exec.receivedBytes) {
     // Exact duplicate already delivered prior to reconnect.
-    return;
+    return true;
   }
   if (offset < exec.receivedBytes) {
     const sliceOffset = exec.receivedBytes - offset;
@@ -159,12 +163,13 @@ function deliverExecData(
     if (tail.byteLength > 0) {
       exec.onData?.(channel, Buffer.from(tail));
     }
-    return;
+    return true;
   }
   exec.receivedBytes = chunkEnd;
   if (payload.byteLength > 0) {
     exec.onData?.(channel, Buffer.from(payload));
   }
+  return true;
 }
 
 function isUnknownSandboxHandleError(error: unknown): boolean {
@@ -552,12 +557,23 @@ export function createWorkerClient(
       if (decoded.type === FRAME_STREAM_DATA) {
         const exec = activeExecs.get(decoded.header.streamId);
         if (exec !== undefined) {
-          deliverExecData(
+          const delivered = deliverExecData(
             exec,
             decoded.header.channel,
             decoded.payload,
             decoded.header.offset
           );
+          if (!delivered) {
+            settleExecFailure(
+              exec,
+              new SandboxExecDisconnectedError({
+                execId: exec.execId,
+                graceMs: disconnectGraceMs,
+                receivedBytes: exec.receivedBytes,
+                reason: `Worker output stream jumped to byte ${String(decoded.header.offset)} after ${String(exec.receivedBytes)} received bytes.`,
+              })
+            );
+          }
           return;
         }
         const stream = streams.get(decoded.header.streamId);
@@ -645,6 +661,24 @@ export function createWorkerClient(
               receivedBytes: exec.receivedBytes,
               reason:
                 "Worker restarted or no longer tracks this command after reconnect.",
+            })
+          );
+          return;
+        }
+        const truncatedBytes = Math.max(
+          0,
+          resumeResult.truncatedBytes ?? 0,
+          (resumeResult.oldestAvailableByte ?? 0) - exec.receivedBytes
+        );
+        if (truncatedBytes > 0) {
+          exec.waitingForReconnect = false;
+          settleExecFailure(
+            exec,
+            new SandboxExecDisconnectedError({
+              execId: exec.execId,
+              graceMs: disconnectGraceMs,
+              receivedBytes: exec.receivedBytes,
+              reason: `Worker output buffer truncated ${String(truncatedBytes)} byte(s) before reconnect.`,
             })
           );
           return;
