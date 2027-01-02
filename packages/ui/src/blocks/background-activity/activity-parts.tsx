@@ -25,6 +25,15 @@ import { formatClock, formatCountdown, formatSettledAt } from "./format";
 const ARM_TIMEOUT_MS = 4000;
 
 /**
+ * The compact single-line surface that the folded stack shares.
+ *
+ * A folded Subagent Approval Bar, a collapsed Run Progress bar, and the
+ * Background Dock chips use it so that their compact state reads as one family.
+ */
+export const COMPACT_ROW_CLASS =
+  "flex h-8 min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-start text-muted-foreground text-xs transition-colors duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent [@media(hover:hover)_and_(pointer:fine)]:hover:text-accent-foreground motion-reduce:transition-none";
+
+/**
  * The danger fill, worn on hover and held while armed.
  *
  * `text-primary-foreground` is the ink every filled button in the palette

@@ -48,7 +48,7 @@ export const InboxDock = ({
   }
 
   return (
-    <div className="mb-2 rounded-xl border bg-card/60 px-2 py-2">
+    <div className="rounded-lg border bg-card px-2 py-2">
       <div className="mb-1 flex items-center justify-between gap-2">
         <span className="text-muted-foreground text-xs">
           {t("inbox.title", { count: messages.length })}

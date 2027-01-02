@@ -29,9 +29,10 @@ import {
 } from "../approval/approval-card";
 import { BotAvatar } from "../bots/bot-avatar";
 import type { ToolApprovalAnswer } from "../transcript/chain-of-turn";
+import { COMPACT_ROW_CLASS } from "./activity-parts";
 import { useBackgroundActivity } from "./context";
 
-/** One icon control in the bar: Later in the head, Show in the folded line. */
+/** One icon control in the bar: the pager arrows and the Later control. */
 const BAR_ICON_BUTTON =
   "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground";
 
@@ -70,30 +71,19 @@ export function SubagentApprovalBar() {
 
   if (folded) {
     return (
-      <section
-        aria-label={t("backgroundActivity.approval.title")}
-        className={APPROVAL_CARD_SURFACE}
-      >
+      <section aria-label={t("backgroundActivity.approval.title")}>
         <button
-          className="group flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-start"
+          className={cn(COMPACT_ROW_CLASS, "w-full")}
           onClick={() => setFolded(false)}
           title={t("backgroundActivity.approval.show")}
           type="button"
         >
-          <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
+          <span className="min-w-0 flex-1 truncate">
             {t("backgroundActivity.approval.waiting", {
               count: waiting.length,
             })}
           </span>
-          <span
-            aria-hidden
-            className={cn(
-              BAR_ICON_BUTTON,
-              "group-hover:bg-accent group-hover:text-accent-foreground"
-            )}
-          >
-            <ChevronDownIcon className="size-3.5" />
-          </span>
+          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
           <span className="sr-only">
             {t("backgroundActivity.approval.show")}
           </span>

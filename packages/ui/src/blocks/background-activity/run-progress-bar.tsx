@@ -23,6 +23,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "../../lib/utils";
+import { COMPACT_ROW_CLASS } from "./activity-parts";
 
 const STATUS_CONFIG = {
   done: {
@@ -168,7 +169,7 @@ export function RunProgressBar({
       <button
         aria-controls={expanded ? listId : undefined}
         aria-expanded={expanded}
-        className="flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border/70 bg-muted/50 px-2.5 text-left text-muted-foreground text-xs transition-colors duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent [@media(hover:hover)_and_(pointer:fine)]:hover:text-accent-foreground motion-reduce:transition-none"
+        className={cn(COMPACT_ROW_CLASS, "w-full")}
         onClick={() => setExpanded((current) => !current)}
         type="button"
       >

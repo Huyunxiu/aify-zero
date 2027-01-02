@@ -35,6 +35,7 @@ import {
 import { BotAvatar } from "../bots/bot-avatar";
 import { SessionStatus } from "../session/session-status";
 import {
+  COMPACT_ROW_CLASS,
   DueText,
   ElapsedText,
   JobMark,
@@ -52,9 +53,6 @@ import { RunProgressBar } from "./run-progress-bar";
 import type { BackgroundActivityControls } from "./use-activity-actions";
 import type { OpenJobOutput } from "./use-job-output";
 
-const CHIP_CLASS =
-  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 text-muted-foreground text-xs transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent [@media(hover:hover)_and_(pointer:fine)]:hover:text-accent-foreground motion-reduce:transition-none motion-reduce:transform-none";
-
 const POPOVER_CLASS = "w-120 p-0 shadow-xs";
 
 /** Room for several rows of one kind before the list scrolls. */
@@ -62,7 +60,7 @@ const LIST_CLASS = "max-h-104 overflow-y-auto p-1";
 
 /** One row of the popover: the whole row is the target and carries the wash. */
 const ROW_CLASS =
-  "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 transition-colors duration-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent motion-reduce:transition-none";
+  "flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 py-1 transition-colors duration-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent motion-reduce:transition-none";
 
 /** The clickable part of a row: everything except the stop control. */
 const ROW_BUTTON_CLASS =
@@ -131,7 +129,7 @@ export function ActivityDock() {
                               count: subagents.length,
                             })
                       }
-                      className={CHIP_CLASS}
+                      className={COMPACT_ROW_CLASS}
                       type="button"
                     />
                   }
@@ -188,7 +186,7 @@ export function ActivityDock() {
                               count: jobs.length,
                             })
                       }
-                      className={CHIP_CLASS}
+                      className={COMPACT_ROW_CLASS}
                       title={
                         jobs.length === 1 ? jobs[0]?.item.label : undefined
                       }
@@ -245,7 +243,7 @@ export function ActivityDock() {
                       aria-label={t("backgroundActivity.counts.timer", {
                         count: timers.length,
                       })}
-                      className={CHIP_CLASS}
+                      className={COMPACT_ROW_CLASS}
                       type="button"
                     />
                   }
@@ -281,7 +279,7 @@ export function ActivityDock() {
             aria-label={t("backgroundActivity.openInPanel")}
             className="shrink-0"
             onClick={openPanel}
-            size="icon-xs"
+            size="icon"
             type="button"
             variant="ghost"
           >

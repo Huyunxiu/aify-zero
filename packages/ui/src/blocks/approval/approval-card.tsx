@@ -29,9 +29,14 @@ import { describeAllowRule } from "./allow-rule-label";
 const ROW_BADGE =
   "flex size-5.5 shrink-0 items-center justify-center rounded-sm border border-transparent bg-muted px-0 font-normal text-muted-foreground text-xs tabular-nums transition-[background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
 
-/** The surface paint every mount uses for the card. */
+/**
+ * The surface paint every mount uses for the card.
+ *
+ * The surface takes the shared 32px row height when the card draws an answered
+ * decision.
+ */
 export const APPROVAL_CARD_SURFACE =
-  "rounded-lg border border-border bg-card p-1.5 shadow-xs";
+  "rounded-lg border border-border bg-card p-1.5 shadow-xs has-[>[data-slot=approval-decision]]:h-8";
 
 /**
  * How a Tool reads in the card title: `server · tool` for an MCP Tool, its own
@@ -269,13 +274,16 @@ export function ApprovalCard({
       .join(" · ");
 
     return (
-      <div className="flex min-w-0 items-center gap-1.5 font-medium text-muted-foreground text-xs">
+      <div
+        className="flex h-full min-w-0 items-center gap-1.5 font-medium text-muted-foreground text-xs"
+        data-slot="approval-decision"
+      >
         {approved ? (
           <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
         ) : (
           <XIcon aria-hidden className="size-3.5 shrink-0 text-destructive" />
         )}
-        <span className="min-w-0 break-words">{sentence}</span>
+        <span className="min-w-0 truncate">{sentence}</span>
       </div>
     );
   }
