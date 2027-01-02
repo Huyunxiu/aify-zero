@@ -10,8 +10,8 @@ default and keeps the current Mode Preference. The accepted behavior is in
   the Transparency Level slider and the Background Image controls are hidden, and the
   interface uses the usual Theme styles.
 - Transparency Level runs from 0 to 100 and starts at 60. The sidebar shows more of the
-  background than the reading area. The system Theme uses a 6% hover wash and an 11%
-  selected wash.
+  background than the reading area. The system Theme uses a 3% hover wash in light mode, a
+  6% hover wash in dark mode, and an 11% selected wash.
 - Background Image supports choosing, replacing, and removing one local image. There is no
   built-in image. The browser stores the image in IndexedDB database `aify-appearance`,
   store `backgrounds`, key `workspace`. It is never uploaded or synced.

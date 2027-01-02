@@ -217,7 +217,7 @@ test("A local image shows through the glass until the reader removes it", async 
   }
 });
 
-test("the sidebar uses 6% hover and 11% selected washes in both modes", async ({
+test("the sidebar uses a mode-specific hover wash and an 11% selected wash", async ({
   page,
 }) => {
   const stack = await startStack({ scenario: "slow-answer" });
@@ -240,10 +240,11 @@ test("the sidebar uses 6% hover and 11% selected washes in both modes", async ({
           page.getByRole("switch", { name: "Transparency" })
         ).toBeChecked();
       }
+      const expectedHover = mode === "light" ? 8 : 15;
       await row.hover();
       await expect
         .poll(async () => [await alphaOf(row), await alphaOf(selected)])
-        .toStrictEqual([15, 28]);
+        .toStrictEqual([expectedHover, 28]);
     }
     failed = false;
   } finally {
