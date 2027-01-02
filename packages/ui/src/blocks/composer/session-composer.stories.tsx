@@ -273,7 +273,6 @@ export const RunGuardInterrupted: Story = {
 /** Every surface above the Composer, all at once. */
 export const EverythingAboveComposer: Story = {
   args: {
-    hasBackgroundUnits: true,
     hasInterruptedTurn: true,
     hasMissingModel: true,
     hasPendingMessages: true,

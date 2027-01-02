@@ -837,7 +837,7 @@ export function PluginConfigTab({
           className="py-2.5"
           tone={breaker.confirmed ? "success" : "warning"}
         >
-          <div className="flex min-w-0 flex-1 items-start gap-2">
+          <div className="flex items-start gap-2">
             {breaker.confirmed ? (
               <ShieldCheckIcon
                 aria-hidden

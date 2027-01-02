@@ -17,7 +17,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The four tones, in the order a page can use them. */
+/** The four tones. */
 export const Tones: Story = {
   render: () => (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-2 p-6">
