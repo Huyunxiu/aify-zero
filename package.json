@@ -39,7 +39,7 @@
     "icons": "tsx scripts/generate-icons.ts",
     "build:artifact-assets": "vp run @aify/artifacts#build:force",
     "skills:install": "npx --yes skills@1.9.0 install --frozen-lockfile --agent universal",
-    "prepare": "vp config && tsx plugins/artifacts/scripts/build-runtime.ts && vp run @workspace/worker#build",
+    "prepare": "vp config --hooks-only && tsx plugins/artifacts/scripts/build-runtime.ts && vp run @workspace/worker#build",
     "storybook": "vp run @workspace/ui#storybook"
   },
   "dependencies": {
