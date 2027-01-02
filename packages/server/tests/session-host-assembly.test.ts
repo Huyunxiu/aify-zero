@@ -75,6 +75,7 @@ function directAssemblyDeps(
               ? {}
               : { parentSessionId: session.parentSessionId }),
             approvalPolicy: session.approvalPolicy,
+            computerId: session.computerId,
           };
     },
     botTools: () => undefined,
@@ -916,6 +917,105 @@ describe("session host assembly", () => {
         caller: "main",
         enabled: true,
         hasParentSessionId: false,
+      });
+    });
+
+    test("routes a project-less Delegated Bot to its own defaultComputerId and keeps a project-attached child on the parent's Computer", async () => {
+      await server.runtime.computerRepo.insert({
+        id: "comp-linux-delegate",
+        name: "Linux Delegate Box",
+        transport: "ws",
+        status: "online",
+        os: "linux",
+        arch: "x64",
+        shells: ["bash"],
+        supportedIsolationTiers: ["direct", "os"],
+        defaultIsolationTier: "direct",
+      });
+      const { bot: parent } = await client.bot.create({
+        name: "Delegate Computer Parent",
+        delegation: { mode: "all", botIds: [] },
+      });
+      const { bot: target } = await client.bot.create({
+        name: "Linux Specialist Target",
+        sandbox: {
+          defaultComputerId: "comp-linux-delegate",
+          isolationTier: "direct",
+          isolateHome: false,
+        },
+      });
+      const localProject = await client.project.create({
+        name: "Local Parent Project",
+        primaryDir: "/tmp/local-parent-project",
+        additionalDirs: [],
+      });
+      await server.runtime.store.saveSession({
+        id: "parent-local-session",
+        title: "Parent local",
+        botId: parent.id,
+        computerId: "local",
+        kind: "main",
+        approvalPolicy: "edit",
+      });
+
+      const acquired: AcquireSessionSandboxInput[] = [];
+      const { resolveSessionHost, resolveSubagentHost } = createHostAssembly(
+        directAssemblyDeps({
+          sandboxes: {
+            acquire: (input) => {
+              acquired.push(input);
+              return Promise.resolve(
+                createHostSandbox({
+                  id: input.sessionId,
+                  projectDirs: input.projectDirs,
+                  sessionDir: input.sessionDir,
+                })
+              );
+            },
+          },
+        })
+      );
+
+      const parentHost = await resolveSessionHost({
+        sessionId: "parent-local-session",
+        botId: parent.id,
+        model: MAIN_MODEL,
+      });
+      const delegatableTarget = parentHost.delegatableBots?.find(
+        (entry) => entry.id === target.id
+      );
+
+      const projectLess = await resolveSubagentHost({
+        childSessionId: "child-remote-projectless",
+        botId: target.id,
+        parentBotId: parent.id,
+        parentSessionId: "parent-local-session",
+        fallbackModel: MAIN_MODEL,
+        parentApprovalPolicy: "edit",
+      });
+
+      const projectAttached = await resolveSubagentHost({
+        childSessionId: "child-local-project",
+        botId: target.id,
+        parentBotId: parent.id,
+        parentSessionId: "parent-local-session",
+        projectId: localProject!.id,
+        fallbackModel: MAIN_MODEL,
+        parentApprovalPolicy: "edit",
+      });
+
+      expect({
+        delegatableDefaultComputerId: delegatableTarget?.defaultComputerId,
+        projectLessHostComputerId: projectLess.host.computerId,
+        projectLessAcquireComputerId: acquired[1]?.computerId,
+        projectAttachedHostComputerId: projectAttached.host.computerId,
+        projectAttachedAcquireComputerId: acquired[2]?.computerId,
+      }).toStrictEqual({
+        delegatableDefaultComputerId: "comp-linux-delegate",
+        projectLessHostComputerId: "comp-linux-delegate",
+        projectLessAcquireComputerId: "comp-linux-delegate",
+        projectAttachedHostComputerId: "local",
+        projectAttachedAcquireComputerId: "local",
       });
     });
   });
