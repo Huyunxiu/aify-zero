@@ -42,15 +42,17 @@ It runs these checks in this order:
 - `vp run @workspace/worker#build`
 - `vp test --changed main`
 
-It covers migration drift, document copies, comment language, document paths, stale
-verification-guide claims, stories, the glossary, format and lint, type checks, the Worker
-bundle build, and the tests that the change touches against `main`. It does not run
-`vp run -r build`, the full `vp test`, or e2e. It is not the final gate.
+The command list lives in `scripts/run-gates.ts`. It covers migration drift, document
+copies, comment language, document paths, stale verification-guide claims, stories, the
+glossary, format and lint, type checks, the Worker bundle build, and the tests that the
+change touches against `main`. It does not run `vp run -r build`, the full `vp test`, or
+e2e. It is not the final gate.
 
 ### `vp run ready`
 
 `vp run ready` runs the same checks, builds the Worker bundle before the full `vp test`, and
-adds `vp run -r build`. It does not run e2e.
+adds `vp run -r build`. It does not run e2e. CI runs this task with `--base <sha>` so the
+changed-file checks read the pull request base commit.
 
 Run `vp run ready` once, after code freeze and before you mark the PR Ready. Or use a green
 CI run at the same HEAD. Do not run it after each fix.
