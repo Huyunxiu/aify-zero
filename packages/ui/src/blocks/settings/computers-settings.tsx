@@ -308,8 +308,11 @@ function PairComputerDialog({
     if (trimmed.length === 0) {
       return { normalized: null as string | null, invalid: false };
     }
-    const normalized = normalizeHttpOrigin(trimmed);
-    return { normalized, invalid: normalized === null };
+    try {
+      return { normalized: normalizeHttpOrigin(trimmed), invalid: false };
+    } catch {
+      return { normalized: null as string | null, invalid: true };
+    }
   }, [customOrigin, selectedEndpoint]);
 
   const effectiveOrigin = useMemo(() => {

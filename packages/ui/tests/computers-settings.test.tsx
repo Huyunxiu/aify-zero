@@ -489,4 +489,150 @@ describe("ComputersSettings Network Access and Pairing Dialog", () => {
       hasQrSvg: true,
     });
   });
+
+  test("handles partial and invalid custom Brain addresses without crashing and updates live once valid", async () => {
+    currentAccess = makeLanEnabledSnapshot();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient = client;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    act(() => {
+      root?.render(
+        <QueryClientProvider client={client}>
+          <ComputersSettings />
+        </QueryClientProvider>
+      );
+    });
+
+    await waitForUi(() => {
+      const pairBtn = [...(container?.querySelectorAll("button") ?? [])].find(
+        (btn) => btn.textContent?.includes("Pair Computer")
+      );
+      if (pairBtn === undefined) {
+        throw new Error("Pair Computer button not rendered.");
+      }
+    });
+
+    act(() => {
+      [...container!.querySelectorAll("button")]
+        .find((btn) => btn.textContent?.includes("Pair Computer"))!
+        .click();
+    });
+
+    await waitForUi(() => {
+      const genBtn = [...document.body.querySelectorAll("button")].find((btn) =>
+        btn.textContent?.includes("Generate Pairing Code")
+      );
+      if (genBtn === undefined) {
+        throw new Error("Generate Pairing Code button not rendered.");
+      }
+    });
+
+    act(() => {
+      [...document.body.querySelectorAll("button")]
+        .find((btn) => btn.textContent?.includes("Generate Pairing Code"))!
+        .click();
+    });
+
+    await waitForUi(() => {
+      const trigger = document.body.querySelector<HTMLButtonElement>(
+        'button[aria-label="Brain address"]'
+      );
+      if (trigger === null) {
+        throw new Error("Brain address select trigger did not render.");
+      }
+    });
+
+    // Open the endpoint selector and choose "Custom address...".
+    act(() => {
+      document.body
+        .querySelector<HTMLButtonElement>('button[aria-label="Brain address"]')!
+        .click();
+    });
+
+    await waitForUi(() => {
+      const option = [
+        ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find((el) => el.textContent?.includes("Custom address"));
+      if (option === undefined) {
+        throw new Error("Custom address option did not render.");
+      }
+    });
+
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((el) => el.textContent?.includes("Custom address"))!
+        .click();
+    });
+
+    await waitForUi(() => {
+      const customOriginInput = document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Custom Brain address"]'
+      );
+      if (customOriginInput === null) {
+        throw new Error("Custom Brain address input did not render.");
+      }
+    });
+
+    const customOriginInput = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Custom Brain address"]'
+    )!;
+
+    // First keystroke "h" must NOT crash React; instead it shows inline role="alert".
+    act(() => {
+      setInputValue(customOriginInput, "h");
+    });
+
+    await waitForUi(() => {
+      const alert = document.body.querySelector('[role="alert"]');
+      if (alert === null) {
+        throw new Error("Validation alert did not render for partial URL.");
+      }
+    });
+    const alertText =
+      document.body.querySelector('[role="alert"]')?.textContent ?? "";
+    const commandHiddenWhileInvalid =
+      document.body.querySelector('input[aria-label="Worker command"]') ===
+      null;
+
+    // Typing a valid https:// origin clears the alert and live-updates commands without re-minting.
+    act(() => {
+      setInputValue(customOriginInput, "https://custom.brain.example.com/");
+    });
+
+    await waitForUi(() => {
+      const cmdInput = document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Worker command"]'
+      );
+      if (!cmdInput?.value.includes("https://custom.brain.example.com")) {
+        throw new Error("Command did not live-update to custom origin.");
+      }
+    });
+
+    const customCmd = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Worker command"]'
+    )!.value;
+
+    expect({
+      mintCalls: mocks.createPairingCodeMock.mock.calls.length,
+      alertRendered: alertText.includes("http://"),
+      commandHiddenWhileInvalid,
+      alertCleared: document.body.querySelector('[role="alert"]') === null,
+      customCmdHasOrigin: customCmd.includes(
+        "https://custom.brain.example.com"
+      ),
+      customCmdHasCode: customCmd.includes("aify-pair-once-123456"),
+    }).toStrictEqual({
+      mintCalls: 1,
+      alertRendered: true,
+      commandHiddenWhileInvalid: true,
+      alertCleared: true,
+      customCmdHasOrigin: true,
+      customCmdHasCode: true,
+    });
+  });
 });
