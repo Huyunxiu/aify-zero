@@ -25,6 +25,7 @@ import { Route as ShellSessionsIndexRouteImport } from "./routes/_shell/sessions
 import { Route as ShellSessionsSessionIdRouteImport } from "./routes/_shell/sessions/$sessionId"
 import { Route as ShellSettingsIndexRouteImport } from "./routes/_shell/settings/index"
 import { Route as ShellSettingsAppearanceRouteImport } from "./routes/_shell/settings/appearance"
+import { Route as ShellSettingsComputersRouteImport } from "./routes/_shell/settings/computers"
 import { Route as ShellSettingsGeneralRouteImport } from "./routes/_shell/settings/general"
 import { Route as ShellSettingsMcpRouteImport } from "./routes/_shell/settings/mcp"
 import { Route as ShellSettingsMemoryRouteImport } from "./routes/_shell/settings/memory"
@@ -123,6 +124,11 @@ const ShellSettingsIndexRoute = ShellSettingsIndexRouteImport.update({
 const ShellSettingsAppearanceRoute = ShellSettingsAppearanceRouteImport.update({
   id: "/appearance",
   path: "/appearance",
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
+const ShellSettingsComputersRoute = ShellSettingsComputersRouteImport.update({
+  id: "/computers",
+  path: "/computers",
   getParentRoute: () => ShellSettingsRoute,
 } as any)
 const ShellSettingsGeneralRoute = ShellSettingsGeneralRouteImport.update({
@@ -246,6 +252,7 @@ export interface FileRoutesByFullPath {
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
+  "/settings/computers": typeof ShellSettingsComputersRoute
   "/settings/general": typeof ShellSettingsGeneralRoute
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/memory": typeof ShellSettingsMemoryRoute
@@ -278,6 +285,7 @@ export interface FileRoutesByTo {
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
+  "/settings/computers": typeof ShellSettingsComputersRoute
   "/settings/general": typeof ShellSettingsGeneralRoute
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/memory": typeof ShellSettingsMemoryRoute
@@ -316,6 +324,7 @@ export interface FileRoutesById {
   "/_shell/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/_shell/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/_shell/settings/appearance": typeof ShellSettingsAppearanceRoute
+  "/_shell/settings/computers": typeof ShellSettingsComputersRoute
   "/_shell/settings/general": typeof ShellSettingsGeneralRoute
   "/_shell/settings/mcp": typeof ShellSettingsMcpRoute
   "/_shell/settings/memory": typeof ShellSettingsMemoryRoute
@@ -354,6 +363,7 @@ export interface FileRouteTypes {
     | "/capabilities/skills"
     | "/sessions/$sessionId"
     | "/settings/appearance"
+    | "/settings/computers"
     | "/settings/general"
     | "/settings/mcp"
     | "/settings/memory"
@@ -386,6 +396,7 @@ export interface FileRouteTypes {
     | "/capabilities/skills"
     | "/sessions/$sessionId"
     | "/settings/appearance"
+    | "/settings/computers"
     | "/settings/general"
     | "/settings/mcp"
     | "/settings/memory"
@@ -423,6 +434,7 @@ export interface FileRouteTypes {
     | "/_shell/capabilities/skills"
     | "/_shell/sessions/$sessionId"
     | "/_shell/settings/appearance"
+    | "/_shell/settings/computers"
     | "/_shell/settings/general"
     | "/_shell/settings/mcp"
     | "/_shell/settings/memory"
@@ -566,6 +578,13 @@ declare module "@tanstack/react-router" {
       path: "/appearance"
       fullPath: "/settings/appearance"
       preLoaderRoute: typeof ShellSettingsAppearanceRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
+    "/_shell/settings/computers": {
+      id: "/_shell/settings/computers"
+      path: "/computers"
+      fullPath: "/settings/computers"
+      preLoaderRoute: typeof ShellSettingsComputersRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
     "/_shell/settings/general": {
@@ -744,6 +763,7 @@ const ShellCapabilitiesRouteWithChildren =
 
 interface ShellSettingsRouteChildren {
   ShellSettingsAppearanceRoute: typeof ShellSettingsAppearanceRoute
+  ShellSettingsComputersRoute: typeof ShellSettingsComputersRoute
   ShellSettingsGeneralRoute: typeof ShellSettingsGeneralRoute
   ShellSettingsMcpRoute: typeof ShellSettingsMcpRoute
   ShellSettingsMemoryRoute: typeof ShellSettingsMemoryRoute
@@ -754,6 +774,7 @@ interface ShellSettingsRouteChildren {
 
 const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsAppearanceRoute: ShellSettingsAppearanceRoute,
+  ShellSettingsComputersRoute: ShellSettingsComputersRoute,
   ShellSettingsGeneralRoute: ShellSettingsGeneralRoute,
   ShellSettingsMcpRoute: ShellSettingsMcpRoute,
   ShellSettingsMemoryRoute: ShellSettingsMemoryRoute,

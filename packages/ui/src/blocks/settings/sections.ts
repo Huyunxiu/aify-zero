@@ -4,6 +4,7 @@ import {
   Keyboard,
   Package,
   Palette,
+  SquareTerminalIcon,
   UserCog,
 } from "@workspace/ui/icons";
 
@@ -14,13 +15,15 @@ export type SettingsSection = {
     | "settings.appearance.title"
     | "settings.memory.title"
     | "settings.shortcuts.title"
-    | "settings.provider.title";
+    | "settings.provider.title"
+    | "settings.computers.title";
   readonly to:
     | "/settings/general"
     | "/settings/appearance"
     | "/settings/memory"
     | "/settings/shortcuts"
-    | "/settings/provider";
+    | "/settings/provider"
+    | "/settings/computers";
 };
 
 /**
@@ -54,6 +57,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Package,
     titleKey: "settings.provider.title",
     to: "/settings/provider",
+  },
+  {
+    icon: SquareTerminalIcon,
+    titleKey: "settings.computers.title",
+    to: "/settings/computers",
   },
 ];
 
