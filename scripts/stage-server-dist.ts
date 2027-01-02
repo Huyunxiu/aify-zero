@@ -93,6 +93,22 @@ await cp(MIGRATIONS_DIRECTORY, path.join(outputDirectory, "migrations"), {
 // offline runtime bundles next to its entry file.
 await stageBuiltInPlugins(path.join(outputDirectory, "builtin-plugins"));
 
+// Stage the compiled single-file pure-Worker bundle for Brain-hosted downloads.
+const workerBundleSource = path.join(
+  WORKSPACE_ROOT,
+  "packages",
+  "worker",
+  "dist",
+  "worker.mjs"
+);
+if (existsSync(workerBundleSource)) {
+  const workerDestDir = path.join(outputDirectory, "worker");
+  await mkdir(workerDestDir, { recursive: true });
+  await cp(workerBundleSource, path.join(workerDestDir, "worker.mjs"), {
+    preserveTimestamps: true,
+  });
+}
+
 // 没有这个文件，Node 会把复制出来的 `dist/*.js` 当成 CommonJS。
 await writeFile(
   path.join(outputDirectory, "package.json"),

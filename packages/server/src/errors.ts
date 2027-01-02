@@ -133,6 +133,20 @@ export const ErrorMap = {
     message: "The target Computer is not online.",
     data: z.object({ computerId: z.string(), status: z.string() }),
   },
+  COMPUTER_BUSY: {
+    status: 409,
+    message:
+      "This Computer has an active or awaiting-approval session. Finish or stop it before deleting.",
+    data: z.object({ computerId: z.string(), sessionId: z.string() }),
+  },
+  PAIRING_CODE_INVALID: {
+    status: 401,
+    message: "The Pairing Code is invalid, expired, or has already been used.",
+  },
+  WORKER_BUNDLE_UNAVAILABLE: {
+    status: 503,
+    message: "The Worker bundle is not available on this Brain server.",
+  },
   ISOLATION_TIER_UNSUPPORTED: {
     status: 400,
     message: "The requested Isolation Tier is not supported on this Computer.",

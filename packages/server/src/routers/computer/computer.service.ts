@@ -1,3 +1,5 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
 import type {
   ComputerDetail,
   ComputerOs,
@@ -19,12 +21,58 @@ import {
 import type { ComputerModel } from "@workspace/db";
 import { normalizeOsAbsoluteDir, validateLocalDir } from "@workspace/sandbox";
 import type { SandboxAdapter, ValidateDirResult } from "@workspace/sandbox";
+import {
+  WORKER_PROTOCOL_VERSION,
+  WORKER_WS_CLOSE_REVOKED,
+} from "@workspace/worker";
 
+import {
+  WORKER_INSTALL_PS1_ROUTE,
+  WORKER_INSTALL_SH_ROUTE,
+} from "../../computer/worker-dist.route";
 import { ApiError } from "../../errors";
 import { probeLocalComputer } from "./computer.probe";
 import type { LocalComputerProbeFn } from "./computer.probe";
 import type { ComputerRepository } from "./computer.repository";
 import type { UpdateComputerInput } from "./computer.schema";
+
+/** Lifetime of a single-use Pairing Code (10 minutes, ADR-0097). */
+export const PAIRING_CODE_TTL_MS = 10 * 60 * 1000;
+
+/** Hash a Pairing Code or Computer Token with SHA-256 before storing or matching. */
+export function hashComputerCredential(secret: string): string {
+  return createHash("sha256").update(secret, "utf-8").digest("hex");
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\"'\"'")}'`;
+}
+
+export interface MintedPairingCode {
+  readonly id: string;
+  readonly code: string;
+  readonly expiresAt: number;
+  readonly brainOrigin: string;
+  readonly installShCommand: string;
+  readonly installPs1Command: string;
+  readonly cliCommand: string;
+}
+
+export interface ExchangePairingCodeInput {
+  readonly code: string;
+  readonly name?: string;
+  readonly os?: ComputerOs;
+  readonly arch?: string;
+  readonly shells?: readonly ComputerShellKind[];
+  readonly supportedIsolationTiers?: readonly IsolationTier[];
+  readonly protocolVersion?: number;
+}
+
+export interface ExchangedPairingResult {
+  readonly computerId: string;
+  readonly token: string;
+  readonly name: string;
+}
 
 /**
  * Active execution client for one Remote Computer (implemented by WS/SSH Worker
@@ -149,6 +197,18 @@ export interface ComputerServiceDeps {
   readonly resolveRemoteComputer?: (
     computerId: string
   ) => RemoteComputerClient | undefined;
+  /** Optional callback to disconnect a live Worker connection immediately. */
+  readonly onDisconnectComputer?: (
+    computerId: string,
+    code?: number,
+    reason?: string
+  ) => void;
+  /** Optional active-session check returning the busy session id blocking delete. */
+  readonly findBusySessionForComputer?: (
+    computerId: string
+  ) => Promise<string | null>;
+  /** Optional clock override for deterministic Pairing Code expiry tests. */
+  readonly now?: () => number;
 }
 
 /** Create the Computer domain service owning Local Computer provisioning and Computer CRUD. */
@@ -291,6 +351,127 @@ export function createComputerService(deps: ComputerServiceDeps) {
     return toComputerDetail(normalizeComputerRow(updated));
   };
 
+  const nowMs = (): number => deps.now?.() ?? Date.now();
+
+  const createPairingCode = async (input: {
+    readonly name?: string;
+    readonly brainOrigin: string;
+  }): Promise<MintedPairingCode> => {
+    const code = `aify-pair-${randomBytes(12).toString("base64url")}`;
+    const codeHash = hashComputerCredential(code);
+    const expiresAtMs = nowMs() + PAIRING_CODE_TTL_MS;
+    const trimmedName = input.name?.trim();
+    const record = await deps.computers.createPairingCode({
+      codeHash,
+      ...(trimmedName ? { computerName: trimmedName } : {}),
+      expiresAt: new Date(expiresAtMs),
+    });
+
+    const origin = input.brainOrigin.replace(/\/+$/u, "");
+    const query = new URLSearchParams({ code });
+    if (trimmedName) {
+      query.set("name", trimmedName);
+    }
+    const shUrl = `${origin}${WORKER_INSTALL_SH_ROUTE}?${query.toString()}`;
+    const ps1Url = `${origin}${WORKER_INSTALL_PS1_ROUTE}?${query.toString()}`;
+    const cliNameFlag = trimmedName ? ` --name ${shellQuote(trimmedName)}` : "";
+
+    return {
+      id: record.id,
+      code,
+      expiresAt: expiresAtMs,
+      brainOrigin: origin,
+      installShCommand: `curl -fsSL ${shellQuote(shUrl)} | sh`,
+      installPs1Command: `irm '${ps1Url.replaceAll("'", "''")}' | iex`,
+      cliCommand: `aify worker join ${shellQuote(origin)} ${shellQuote(code)}${cliNameFlag}`,
+    };
+  };
+
+  const exchangePairingCode = async (
+    input: ExchangePairingCodeInput
+  ): Promise<ExchangedPairingResult> => {
+    const codeHash = hashComputerCredential(input.code.trim());
+    const computerId = randomUUID();
+    const now = new Date(nowMs());
+    const consumed = await deps.computers.consumePairingCodeByHash(
+      codeHash,
+      now,
+      computerId
+    );
+    if (consumed === null) {
+      throw new ApiError("PAIRING_CODE_INVALID");
+    }
+
+    const token = `aify_ct_${randomBytes(32).toString("base64url")}`;
+    const tokenHash = hashComputerCredential(token);
+    const name =
+      input.name?.trim() || consumed.computerName?.trim() || "Remote Computer";
+    const shells =
+      input.shells && input.shells.length > 0 ? [...input.shells] : [];
+    const supportedIsolationTiers: IsolationTier[] =
+      input.supportedIsolationTiers && input.supportedIsolationTiers.length > 0
+        ? [...input.supportedIsolationTiers]
+        : ["direct"];
+
+    await deps.computers.insert({
+      id: computerId,
+      name,
+      transport: "ws",
+      status: "offline",
+      os: input.os ?? null,
+      arch: input.arch ?? null,
+      shells,
+      supportedIsolationTiers,
+      defaultIsolationTier: "direct",
+      env: {},
+      tokenHash,
+      protocolVersion: input.protocolVersion ?? WORKER_PROTOCOL_VERSION,
+      lastSeenAt: now,
+    });
+
+    return { computerId, token, name };
+  };
+
+  const authenticateWorkerToken = async (
+    rawToken: string
+  ): Promise<NormalizedComputer | null> => {
+    const trimmed = rawToken.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+    const row = await deps.computers.findByTokenHash(
+      hashComputerCredential(trimmed)
+    );
+    if (!row || row.id === LOCAL_COMPUTER_ID) {
+      return null;
+    }
+    return normalizeComputerRow(row);
+  };
+
+  const revokeComputerToken = async (
+    computerId: string
+  ): Promise<ComputerDetail> => {
+    if (computerId === LOCAL_COMPUTER_ID) {
+      throw new ApiError("CANNOT_DELETE_LOCAL_COMPUTER", {
+        data: { computerId },
+      });
+    }
+    const existing = await deps.computers.findById(computerId);
+    if (!existing) {
+      throw new ApiError("COMPUTER_NOT_FOUND", { data: { computerId } });
+    }
+    const updated = await deps.computers.updateRow(computerId, {
+      tokenHash: null,
+      status: "offline",
+    });
+    deps.onDisconnectComputer?.(
+      computerId,
+      WORKER_WS_CLOSE_REVOKED,
+      "computer token revoked"
+    );
+    return toComputerDetail(normalizeComputerRow(updated ?? existing));
+  };
+
   const deleteComputer = async (
     computerId: string
   ): Promise<{ computerId: string; deleted: boolean }> => {
@@ -303,6 +484,19 @@ export function createComputerService(deps: ComputerServiceDeps) {
     if (!existing) {
       throw new ApiError("COMPUTER_NOT_FOUND", { data: { computerId } });
     }
+
+    const busySessionId = await deps.findBusySessionForComputer?.(computerId);
+    if (busySessionId !== null && busySessionId !== undefined) {
+      throw new ApiError("COMPUTER_BUSY", {
+        data: { computerId, sessionId: busySessionId },
+      });
+    }
+
+    deps.onDisconnectComputer?.(
+      computerId,
+      WORKER_WS_CLOSE_REVOKED,
+      "computer deleted"
+    );
     await deps.computers.deleteById(computerId);
     return { computerId, deleted: true };
   };
@@ -373,6 +567,10 @@ export function createComputerService(deps: ComputerServiceDeps) {
     getComputer,
     updateComputer,
     deleteComputer,
+    createPairingCode,
+    exchangePairingCode,
+    authenticateWorkerToken,
+    revokeComputerToken,
     validateDir,
   };
 }

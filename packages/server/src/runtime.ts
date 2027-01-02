@@ -34,6 +34,7 @@ import {
 } from "@workspace/shared/plugin";
 
 import { createAuthService } from "./auth";
+import { createComputerHub } from "./computer/hub";
 import { createDataPaths } from "./config";
 import { ApiError } from "./errors";
 import { createJobNoticeAdapter } from "./job-notices";
@@ -375,6 +376,20 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     }
   });
   const sandboxHandleStore = createSandboxHandleStore(options.db);
+  const computerRepo = createComputerRepository(options.db);
+  const computerSandboxEvict: { evict?: (computerId: string) => void } = {};
+  const computerHub = createComputerHub({
+    computers: computerRepo,
+    onComputerDisconnected: (computerId) => {
+      computerSandboxEvict.evict?.(computerId);
+    },
+  });
+  const resolveActiveRemoteComputer = (
+    computerId: string
+  ): RemoteComputerClient | undefined =>
+    options.resolveRemoteComputer?.(computerId) ??
+    computerHub.getClient(computerId);
+
   const sandboxes = createSandboxRegistry({
     env,
     handleStore: sandboxHandleStore,
@@ -382,15 +397,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     ...(options.sandboxAdapterFactories === undefined
       ? {}
       : { adapterFactories: options.sandboxAdapterFactories }),
-    ...(options.resolveRemoteComputer === undefined
-      ? {}
-      : {
-          resolveRemoteAdapter: (computerId, tier, image) =>
-            options
-              .resolveRemoteComputer?.(computerId)
-              ?.resolveAdapter(tier, image),
-        }),
+    resolveRemoteAdapter: (computerId, tier, image) =>
+      resolveActiveRemoteComputer(computerId)?.resolveAdapter(tier, image),
   });
+  computerSandboxEvict.evict = (computerId) => {
+    sandboxes.evictByComputer(computerId);
+  };
   /**
    * The Bot management port, bound after the Bot service exists.
    *
@@ -405,17 +417,35 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
    * The tools read it when a run assembles, which is after the binding.
    */
   const automationTools: { port?: AutomationToolsPort } = {};
+  /** Late-bound session busy check used by Computer delete active-session guards. */
+  const computerSessionCheck: { isBusy?: (sessionId: string) => boolean } = {};
 
   const botRepo = createBotRepository(options.db, allowRuleRepo);
-  const computerRepo = createComputerRepository(options.db);
   const computerService = createComputerService({
     computers: computerRepo,
     ...(options.probeLocalComputer === undefined
       ? {}
       : { probeLocal: options.probeLocalComputer }),
-    ...(options.resolveRemoteComputer === undefined
-      ? {}
-      : { resolveRemoteComputer: options.resolveRemoteComputer }),
+    resolveRemoteComputer: resolveActiveRemoteComputer,
+    onDisconnectComputer: (computerId, code, reason) => {
+      computerHub.disconnect(computerId, code, reason);
+      sandboxes.evictByComputer(computerId);
+    },
+    findBusySessionForComputer: async (computerId) => {
+      const sessions =
+        await computerRepo.listNonDeletedSessionsForComputer(computerId);
+      for (const session of sessions) {
+        if (
+          computerSessionCheck.isBusy?.(session.id) === true ||
+          session.activeStreamId !== null ||
+          session.status === "running" ||
+          session.status === "wait_review"
+        ) {
+          return session.id;
+        }
+      }
+      return null;
+    },
   });
   const projectRepo = createProjectRepository(options.db, allowRuleRepo);
   const dictRepo = createDictRepository(options.db);
@@ -1258,7 +1288,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveBotForRun: (botId) => resolveBotForRun(botRepo, botId),
     findProjectById: (id) => projectRepo.findById(id),
     resolveComputerForRun: (computerId) =>
-      computerService.requireComputer(computerId),
+      computerService.resolveComputerForRun(computerId),
     addProjectAllowRule: (projectId, rule) =>
       projectRepo.addAllowRule(projectId, rule),
     addBotAllowRule: async (botId, rule) => {
@@ -1272,6 +1302,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       pluginRenderAuthority.deleteSession(sessionId);
     },
   });
+  computerSessionCheck.isBusy = (sessionId) =>
+    sessionHost.isSessionBusy(sessionId);
 
   const botService = createBotService({
     bots: botRepo,
@@ -1330,6 +1362,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     stopped = false;
     stopping = undefined;
     const run = (async () => {
+      await computerRepo.resetOnlineWsComputersToOffline();
       await computerService.ensureLocalComputer();
       await botService.ensureDefaultBot();
 
@@ -1432,6 +1465,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       try {
         await sessionHost.shutdown();
       } finally {
+        computerHub.closeAll();
         await mcpHost.close();
       }
       starting = undefined;
@@ -1604,6 +1638,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     auth,
     botRepo,
     computerRepo,
+    computerHub,
     computerService,
     sandboxHandleStore,
     projectRepo,
