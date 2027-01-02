@@ -187,6 +187,7 @@ interface CachedSandboxLifecycle {
 }
 
 interface CachedSandbox {
+  readonly computerId: string;
   readonly configKey: string;
   readonly coreConfigKey: string;
   readonly handle: Promise<SandboxHandle>;
@@ -222,6 +223,8 @@ export interface SandboxRegistry {
     expected?: AcquireSessionSandboxInput
   ): Promise<Sandbox | undefined>;
   release(sessionId: string): Promise<void>;
+  /** Evict in-memory cached handles for one disconnected Remote Computer without deleting persisted Physical Ids. */
+  evictByComputer(computerId: string): void;
   clear(): Promise<void>;
 }
 
@@ -450,6 +453,15 @@ export function createSandboxRegistry(
       }
     },
 
+    evictByComputer(computerId: string): void {
+      for (const [sessionId, entry] of sandboxes.entries()) {
+        if (entry.computerId === computerId) {
+          entry.lifecycle.cleared = true;
+          sandboxes.delete(sessionId);
+        }
+      }
+    },
+
     async clear(): Promise<void> {
       const entries = [...sandboxes.values()];
       for (const entry of entries) {
@@ -543,6 +555,7 @@ export function createSandboxRegistry(
       };
 
       const cached: CachedSandbox = {
+        computerId,
         configKey,
         coreConfigKey,
         lifecycle,

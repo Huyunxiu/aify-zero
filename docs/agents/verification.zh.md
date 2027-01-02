@@ -17,7 +17,7 @@
 | `vp check`                    | 有                            | 有                                                     |
 | 类型检查                      | 有                            | 有                                                     |
 | 测试                          | 只跑 `vp test --changed main` | 跑全量 `vp test`                                       |
-| 构建                          | 无                            | 有 `vp run -r build`                                   |
+| 构建                          | 只构建 Worker 包              | 先构建 Worker 包，再跑 `vp run -r build`               |
 | E2E                           | 无                            | 无                                                     |
 | 最终门禁                      | 不是                          | 是（本地检查）                                         |
 
@@ -40,15 +40,17 @@ vp run verify:changed
 - `vp run check:glossary --base main`
 - `vp check`
 - `vp run -r typecheck`
+- `vp run @workspace/worker#build`
 - `vp test --changed main`
 
-它覆盖迁移漂移、文档副本、注释语言、文档路径、验证指南中的过时说法、story、术语表、格式与 lint、类型检查，以及
+命令清单定义在 `scripts/run-gates.ts`。它覆盖迁移漂移、文档副本、注释语言、文档路径、
+验证指南中的过时说法、story、术语表、格式与 lint、类型检查、Worker 包构建，以及
 相对 `main` 改动涉及的测试。它不跑 `vp run -r build`、全量 `vp test` 或 e2e。它不是最终门禁。
 
 ### `vp run ready`
 
-`vp run ready` 跑同一组检查，但测试换成全量 `vp test`，并加上 `vp run -r build`。它不跑
-e2e。
+`vp run ready` 跑同一组检查，在运行全量 `vp test` 前构建 Worker 包，并加上 `vp run -r build`。它不跑
+e2e。CI 使用 `--base <sha>` 运行该任务，让改动文件检查读取拉取请求的基提交。
 
 只在代码冻结后、标 PR Ready 前跑一次 `vp run ready`；或者用同一 HEAD 上的绿灯 CI。不要在
 每次修复后跑。

@@ -22,6 +22,11 @@ import type { Duplex } from "node:stream";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { TERMINAL_MAX_DIMENSION } from "@workspace/shared/terminal-protocol";
+import {
+  createWebSocketTransport,
+  WORKER_WEBSOCKET_PATH,
+} from "@workspace/worker";
+import type { NodeWsLike } from "@workspace/worker";
 import { WebSocketServer } from "ws";
 import type { RawData, WebSocket } from "ws";
 
@@ -37,6 +42,11 @@ export const WEBSOCKET_CHANNEL_PATH = "/api/ws";
 
 /** 终端通道。 */
 export const TERMINAL_WEBSOCKET_PATH = "/api/terminal";
+
+export { WORKER_WEBSOCKET_PATH };
+
+/** Maximum Worker RPC frame size: 32 MiB for binary file transfers. */
+const WORKER_FRAME_LIMIT = 32 * 1024 * 1024;
 
 /** 一条终端帧的上限：1 MiB 输入加 1 字节标签。 */
 const TERMINAL_FRAME_LIMIT = 1024 * 1024 + 1;
@@ -110,6 +120,24 @@ const toWebHeaders = (request: IncomingMessage): Headers => {
   }
 
   return headers;
+};
+
+/**
+ * Read a Computer Token offered by a Worker over either `Authorization: Bearer`
+ * or `Sec-WebSocket-Protocol: bearer, <token>`.
+ */
+const readWorkerUpgradeToken = (
+  request: IncomingMessage
+): string | undefined => {
+  const authHeader = request.headers.authorization;
+  if (typeof authHeader === "string") {
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    const headerToken = match?.[1]?.trim();
+    if (headerToken !== undefined && headerToken.length > 0) {
+      return headerToken;
+    }
+  }
+  return readSubprotocolToken(request);
 };
 
 /**
@@ -283,6 +311,11 @@ export const attachWebSocket = (
     maxPayload: TERMINAL_FRAME_LIMIT,
     noServer: true,
   });
+  const workerServer = new WebSocketServer({
+    handleProtocols: selectSubprotocol,
+    maxPayload: WORKER_FRAME_LIMIT,
+    noServer: true,
+  });
   const terminalClients = new Set<WebSocket>();
   const maxSessions = terminal.maxSessions ?? DEFAULT_MAX_TERMINAL_SESSIONS;
 
@@ -383,6 +416,38 @@ export const attachWebSocket = (
     const url = new URL(request.url ?? "/", "http://aify.invalid");
 
     void (async () => {
+      if (url.pathname === WORKER_WEBSOCKET_PATH) {
+        const workerToken = readWorkerUpgradeToken(request);
+        if (workerToken === undefined) {
+          rejectUpgrade(socket, 401);
+          return;
+        }
+        const computer =
+          await runtime.computerService.authenticateWorkerToken(workerToken);
+        if (computer === null) {
+          rejectUpgrade(socket, 401);
+          return;
+        }
+        if (socket.destroyed) {
+          return;
+        }
+        workerServer.handleUpgrade(request, socket, head, (websocket) => {
+          const transport = createWebSocketTransport(
+            websocket as unknown as NodeWsLike
+          );
+          void runtime.computerHub
+            .acceptWorkerConnection(computer.id, transport)
+            .catch((error: unknown) => {
+              logger.error(
+                `[ws] worker connection failed for computer "${computer.id}"`,
+                error
+              );
+              transport.close(1011, "worker handshake error");
+            });
+        });
+        return;
+      }
+
       if (
         url.pathname !== WEBSOCKET_CHANNEL_PATH &&
         url.pathname !== TERMINAL_WEBSOCKET_PATH
@@ -437,6 +502,7 @@ export const attachWebSocket = (
     await Promise.all([
       closeWebSocketServer(channelServer),
       closeWebSocketServer(terminalServer),
+      closeWebSocketServer(workerServer),
     ]);
   };
 };

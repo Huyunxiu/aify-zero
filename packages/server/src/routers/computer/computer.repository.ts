@@ -1,5 +1,9 @@
 import { LOCAL_COMPUTER_ID } from "@workspace/agent-client";
-import { computer_pairing_code_table, computer_table } from "@workspace/db";
+import {
+  computer_pairing_code_table,
+  computer_table,
+  session_table,
+} from "@workspace/db";
 import type {
   ComputerInsertModel,
   ComputerModel,
@@ -7,7 +11,7 @@ import type {
   ComputerPairingCodeModel,
   Database,
 } from "@workspace/db";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 
 /** Create a Computer and Pairing Code repository bound to an explicit database handle. */
 export function createComputerRepository(db: Database) {
@@ -101,14 +105,77 @@ export function createComputerRepository(db: Database) {
     return row ?? null;
   };
 
+  const findByTokenHash = async (
+    tokenHash: string
+  ): Promise<ComputerModel | null> => {
+    const [row] = await db
+      .select()
+      .from(computer_table)
+      .where(eq(computer_table.tokenHash, tokenHash))
+      .limit(1);
+    return row ?? null;
+  };
+
+  const resetOnlineWsComputersToOffline = async (): Promise<void> => {
+    await db
+      .update(computer_table)
+      .set({ status: "offline", updatedAt: new Date() })
+      .where(
+        and(
+          eq(computer_table.transport, "ws"),
+          eq(computer_table.status, "online")
+        )
+      );
+  };
+
+  const consumePairingCodeByHash = async (
+    codeHash: string,
+    now: Date,
+    computerId: string
+  ): Promise<ComputerPairingCodeModel | null> => {
+    const [consumed] = await db
+      .update(computer_pairing_code_table)
+      .set({ usedAt: now, computerId })
+      .where(
+        and(
+          eq(computer_pairing_code_table.codeHash, codeHash),
+          isNull(computer_pairing_code_table.usedAt),
+          gt(computer_pairing_code_table.expiresAt, now)
+        )
+      )
+      .returning();
+    return consumed ?? null;
+  };
+
+  const listNonDeletedSessionsForComputer = async (
+    computerId: string
+  ): Promise<{ id: string; status: string; activeStreamId: string | null }[]> =>
+    await db
+      .select({
+        id: session_table.id,
+        status: session_table.status,
+        activeStreamId: session_table.activeStreamId,
+      })
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.computerId, computerId),
+          isNull(session_table.deletedAt)
+        )
+      );
+
   return {
     findById,
+    findByTokenHash,
     listAll,
     insert,
     updateRow,
     deleteById,
+    resetOnlineWsComputersToOffline,
     createPairingCode,
     findPairingCodeByHash,
+    consumePairingCodeByHash,
+    listNonDeletedSessionsForComputer,
   };
 }
 

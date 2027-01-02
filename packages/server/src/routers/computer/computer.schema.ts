@@ -15,4 +15,14 @@ export const updateComputerInputSchema = z.object({
   envPatch: z.record(envKeySchema, z.string().nullable()).optional(),
 });
 
+export const createPairingCodeInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+  })
+  .default({});
+
+export type CreatePairingCodeInput = z.infer<
+  typeof createPairingCodeInputSchema
+>;
+
 export type UpdateComputerInput = z.infer<typeof updateComputerInputSchema>;

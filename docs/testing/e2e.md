@@ -123,6 +123,10 @@ so `vp run e2e -- e2e/outbox.e2e.ts` also runs the whole suite. The long form is
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+Both forms work when the Worker bundle is already built. `vp run e2e` builds it before
+Playwright starts. The long form skips that build, so run `vp run @workspace/worker#build`
+first on a clean checkout.
+
 A UI change must pass its surface case before the Audit gate. The "Cases by surface"
 table below is the starting point; the gate rule is in
 [docs/agents/verification.md](../agents/verification.md).
@@ -197,6 +201,7 @@ Use these cases as a starting point for a change to one surface:
 | Transparency and local background images                    | `transparency.e2e.ts`                                                                |
 | Bot delete (settings, sidebar, hidden Session)              | `bot-delete.e2e.ts`                                                                  |
 | Bot and Settings addresses                                  | `bots-settings.e2e.ts`, `settings-focus.e2e.ts`, `settings-keepalive.e2e.ts`         |
+| Remote Computer Worker and Computers settings               | `remote-computer-worker.e2e.ts`                                                      |
 | Automation overview and list                                | `automation.e2e.ts`                                                                  |
 | Plugin detail and plugin pages                              | `plugin-capabilities.e2e.ts`, `plugin-canvas.e2e.ts`, `plugin-canvas-session.e2e.ts` |
 | Main flow (project, session, message, changes)              | `journey.e2e.ts`                                                                     |

@@ -1,0 +1,54 @@
+{
+  "name": "remote-worker-journey",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Remote worker check" },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "name": "read-file",
+        "args": { "path": "remote-notes.md" }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "name": "grep",
+        "args": { "pattern": "REMOTE_NEEDLE", "path": "." }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "name": "edit-file",
+        "args": {
+          "path": "remote-notes.md",
+          "edits": [
+            {
+              "oldText": "remote second line",
+              "newText": "remote second line edited"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "name": "bash",
+        "args": {
+          "command": "pwd > worker-cwd.txt",
+          "description": "Record the remote worker working directory"
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "answer": "Remote worker verified all tools."
+    },
+    {
+      "when": { "stream": true },
+      "answer": "Offline check should not run."
+    }
+  ]
+}

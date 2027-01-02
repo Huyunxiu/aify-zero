@@ -26,6 +26,7 @@
     "@workspace/db": "workspace:*",
     "@workspace/sandbox": "workspace:*",
     "@workspace/shared": "workspace:*",
+    "@workspace/worker": "workspace:*",
     "better-auth": "catalog:",
     "hono": "catalog:",
     "nanoid": "catalog:",

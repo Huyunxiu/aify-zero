@@ -24,6 +24,7 @@ import {
 } from "./asset/asset.route";
 import { registerAttachmentRoutes } from "./attachment/attachment.route";
 import type { AuthService } from "./auth";
+import { registerWorkerDistRoutes } from "./computer/worker-dist.route";
 import { createContext } from "./context";
 import { registerDeliverableRoutes } from "./deliverable/deliverable.route";
 import type { HonoEnv } from "./hono-env";
@@ -43,6 +44,8 @@ export interface CreateAppOptions {
   readonly webRoot?: string | null;
   /** Environment table override; tests pass explicit values. */
   readonly env?: EnvTable;
+  /** Optional explicit compiled `worker.mjs` path override (used by tests). */
+  readonly workerBundlePath?: string;
 }
 
 /**
@@ -76,6 +79,7 @@ export const createApp = ({
   runtime,
   webRoot,
   env = process.env,
+  workerBundlePath,
 }: CreateAppOptions): Hono<HonoEnv> => {
   const app = new Hono<HonoEnv>();
   const appRouter = createAppRouter(runtime);
@@ -157,6 +161,12 @@ export const createApp = ({
   registerPublicAssetRoutes(app, {
     bots: runtime.botRepo,
     paths: runtime.paths,
+  });
+  // Pure-Worker pairing, bundle download, and one-line installer scripts.
+  registerWorkerDistRoutes(app, {
+    runtime,
+    env,
+    ...(workerBundlePath === undefined ? {} : { workerBundlePath }),
   });
   // Stored attachments: one address per immutable object, so no version redirect.
   registerAttachmentRoutes(app, { paths: runtime.paths });

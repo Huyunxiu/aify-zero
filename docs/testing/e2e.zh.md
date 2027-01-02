@@ -118,6 +118,9 @@ Playwright 会把 `--` 后面的参数从过滤条件里去掉，所以 `vp run 
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+两种写法在已构建 Worker 包时都能用。`vp run e2e` 会在 Playwright 启动前构建它。长写法不会
+执行这次构建，所以在干净检出上先运行 `vp run @workspace/worker#build`。
+
 UI 改动必须先跑通对应界面的用例，再进入 Audit 门禁。下面的「按界面找用例」表是起点，门禁规则见
 [docs/agents/verification.md](../agents/verification.md)。
 
@@ -184,6 +187,7 @@ GitHub Actions 启动一台独立的 runner，Playwright 通过 `--shard=n/4` �
 | 透明效果和本地背景图片                                      | `transparency.e2e.ts`                                                                |
 | Bot 删除（设置页、侧栏、隐藏会话）                          | `bot-delete.e2e.ts`                                                                  |
 | Bot 与设置页地址                                            | `bots-settings.e2e.ts`、`settings-focus.e2e.ts`、`settings-keepalive.e2e.ts`         |
+| 远端电脑 Worker 与电脑管理页                                | `remote-computer-worker.e2e.ts`                                                      |
 | 自动化概览与列表                                            | `automation.e2e.ts`                                                                  |
 | 插件详情与插件页面                                          | `plugin-capabilities.e2e.ts`、`plugin-canvas.e2e.ts`、`plugin-canvas-session.e2e.ts` |
 | 主流程（项目、会话、消息、改动）                            | `journey.e2e.ts`                                                                     |

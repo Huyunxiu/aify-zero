@@ -796,7 +796,7 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
             requestedComputerId: input.computerId,
             botDefaultComputerId: bot.sandbox.defaultComputerId,
           });
-      if (!hasActiveRow && lookupComputer !== undefined) {
+      if (lookupComputer !== undefined) {
         await lookupComputer(effectiveComputerId);
       }
       const effectiveApprovalPolicy = hasActiveRow
