@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -335,6 +341,80 @@ describe("standalone aify worker watchdog self-update", () => {
       diskSha: v2Sha,
       reconnectedSha: v2Sha,
       updatedEvents: [{ previousSha256: v1Sha, nextSha256: v2Sha }],
+    });
+  });
+
+  test("keeps the running Worker when a served update fails SHA-256 verification", async () => {
+    const dir = makeTempDir("aify-watchdog-tamper-loop-");
+    const baseBundle = readFileSync(DIST_BUNDLE);
+    const v1Bytes = Buffer.concat([baseBundle, Buffer.from("\n// v1\n")]);
+    const v2Bytes = Buffer.concat([baseBundle, Buffer.from("\n// v2\n")]);
+    const tamperedBytes = Buffer.concat([
+      baseBundle,
+      Buffer.from("\n// tampered\n"),
+    ]);
+    const v1Sha = sha256Of(v1Bytes);
+    const v2Sha = sha256Of(v2Bytes);
+    expect(sha256Of(tamperedBytes)).not.toBe(v2Sha);
+
+    const bundlePath = join(dir, "worker.mjs");
+    writeFileSync(bundlePath, v1Bytes, { mode: 0o755 });
+    const brain = await startMockBrain(v1Bytes);
+    servers.push(brain);
+
+    const logs: string[] = [];
+    const updatedEvents: { previousSha256: string; nextSha256: string }[] = [];
+    const watchdog = startWorkerWatchdog({
+      brainUrl: brain.origin,
+      bundlePath,
+      childArgs: ["worker", "start", "--brain-url", brain.origin],
+      env: { ...process.env, AIFY_COMPUTER_TOKEN: "test-secret-token" },
+      pollIntervalMs: 0,
+      onLog: (message) => {
+        logs.push(message);
+      },
+      onUpdated: (info) => {
+        updatedEvents.push(info);
+      },
+    });
+    handles.push(watchdog);
+
+    const conn1 = await waitFor(
+      () => brain.connections[0],
+      "v1 worker connected"
+    );
+    // Advertise the expected v2 digest but serve different bytes.
+    brain.setBundle(tamperedBytes, v2Sha);
+    const ack = await conn1.client.triggerUpdate(v2Sha);
+    expect(ack.accepted).toBeTruthy();
+
+    await waitFor(
+      () =>
+        logs.some((line) => line.includes("self-update skipped"))
+          ? true
+          : undefined,
+      "watchdog tamper rejection log"
+    );
+    await new Promise((resolve) => {
+      setTimeout(resolve, 250);
+    });
+
+    expect({
+      diskSha: await computeFileSha256(bundlePath),
+      connections: brain.connections.length,
+      updatedEvents,
+      remainingFiles: readdirSync(dir).filter((name) =>
+        name.includes(".update-")
+      ),
+      loggedVerificationFailure: logs.some((line) =>
+        line.includes("SHA-256 verification failed")
+      ),
+    }).toStrictEqual({
+      diskSha: v1Sha,
+      connections: 1,
+      updatedEvents: [],
+      remainingFiles: [],
+      loggedVerificationFailure: true,
     });
   });
 });
