@@ -65,6 +65,20 @@ export function createComputerRouter(runtime: ServerRuntime) {
       computer: await computerService.revokeComputerToken(input.computerId),
     }));
 
+  // POST /computers/{computerId}/update-worker — trigger standalone Worker watchdog self-update
+  const triggerUpdate = publicProcedure
+    .route({ method: "POST", path: "/computers/{computerId}/update-worker" })
+    .errors({
+      COMPUTER_NOT_FOUND: ErrorMap.COMPUTER_NOT_FOUND,
+      COMPUTER_UNAVAILABLE: ErrorMap.COMPUTER_UNAVAILABLE,
+      BAD_REQUEST: ErrorMap.BAD_REQUEST,
+    })
+    .input(computerIdInputSchema)
+    .handler(
+      async ({ input }) =>
+        await computerService.triggerWorkerUpdate(input.computerId)
+    );
+
   // DELETE /computers/{computerId} — delete a Remote Computer (Local Computer is protected)
   const remove = publicProcedure
     .route({ method: "DELETE", path: "/computers/{computerId}" })
@@ -85,6 +99,7 @@ export function createComputerRouter(runtime: ServerRuntime) {
     update,
     createPairingCode,
     revokeToken,
+    triggerUpdate,
     delete: remove,
   };
 }

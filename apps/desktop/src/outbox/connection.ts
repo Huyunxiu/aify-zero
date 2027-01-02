@@ -25,6 +25,7 @@ const INTERRUPTED_BODY_KEYS: Record<OutboxInterruptedReason, DesktopStringKey> =
     budget: "outbox.body.interruptedBudget",
     loop: "outbox.body.interruptedLoop",
     step_fuse: "outbox.body.interruptedStepFuse",
+    worker_disconnected: "outbox.body.interruptedWorkerDisconnected",
   };
 
 const formatDeliveryNotice = (

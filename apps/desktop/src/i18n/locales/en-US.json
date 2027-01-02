@@ -19,5 +19,6 @@
   "outbox.body.interruptedLoop": "Run Guard paused this run after detecting a loop.",
   "outbox.body.interruptedBudget": "Run Guard paused this run after reaching the Equivalent Tokens budget.",
   "outbox.body.interruptedStepFuse": "Run Guard paused this run at the step safety fuse.",
+  "outbox.body.interruptedWorkerDisconnected": "Remote Computer disconnected past the grace window; run paused.",
   "outbox.body.error": "The background run stopped with an error."
 }

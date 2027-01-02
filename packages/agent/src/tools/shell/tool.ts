@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { commandTextSchema } from "@workspace/agent-client";
+import { SandboxExecDisconnectedError } from "@workspace/sandbox";
 import type { Sandbox, ShellKind } from "@workspace/sandbox";
 import { tool } from "ai";
 import type { Tool } from "ai";
@@ -36,6 +37,8 @@ export type ShellForegroundMetadata = {
   /** `timedOut` under the tool's historical name. */
   timeout: boolean;
   aborted: boolean;
+  /** True when the remote Worker stayed disconnected past the grace window. */
+  disconnected?: boolean;
   timeoutMs: number;
   durationMs: number;
   truncated: boolean;
@@ -174,6 +177,31 @@ export const createShellTool = ({
           },
         };
       } catch (error) {
+        if (error instanceof SandboxExecDisconnectedError) {
+          const snapshot = await collector.finish();
+          const body = renderShellResult(snapshot);
+          return {
+            output:
+              body === "(no output)"
+                ? error.message
+                : `${body}\n\n${error.message}`,
+            code: "error",
+            metadata: {
+              kind: "foreground",
+              exitCode: null,
+              signal: null,
+              timeout: false,
+              aborted: false,
+              disconnected: true,
+              timeoutMs: resolvedTimeoutMs,
+              durationMs: 0,
+              truncated: snapshot.truncated,
+              ...(snapshot.spillPath === undefined
+                ? {}
+                : { spillPath: snapshot.spillPath }),
+            },
+          };
+        }
         // Close the spill file even though this call's output is discarded.
         await Promise.allSettled([collector.finish()]);
         throw error;
@@ -394,6 +422,9 @@ function shellStatusMarkers(metadata: ShellToolMetadata | undefined): string[] {
   }
   if (metadata.aborted) {
     markers.push("[aborted]");
+  }
+  if (metadata.disconnected === true) {
+    markers.push("[disconnected]");
   }
   if (metadata.signal !== null) {
     markers.push(`[killed by signal: ${metadata.signal}]`);

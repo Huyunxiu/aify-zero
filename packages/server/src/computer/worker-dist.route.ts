@@ -149,6 +149,15 @@ async function readBundleWithDigest(
   return { content, sha256 };
 }
 
+/** Read the SHA-256 hex digest of the Brain's compiled Worker bundle, if built. */
+export async function readWorkerBundleDigest(
+  env: EnvTable = process.env,
+  explicitPath?: string
+): Promise<string | null> {
+  const bundle = await readBundleWithDigest(env, explicitPath);
+  return bundle?.sha256 ?? null;
+}
+
 /** Render the Brain-hosted POSIX shell pure-Worker installer script. */
 export function renderInstallShScript(options: {
   readonly brainOrigin: string;

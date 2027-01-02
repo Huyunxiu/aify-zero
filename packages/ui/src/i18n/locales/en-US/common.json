@@ -173,6 +173,14 @@
       "revokeSuccess": "Computer Token revoked.",
       "revokeConfirmTitle": "Revoke Computer Token?",
       "revokeConfirmDescription": "This immediately disconnects \"{{name}}\" and invalidates its token. Pair it again to reconnect.",
+      "protocolLabel": "Protocol & Worker",
+      "versionPair": "Worker v{{worker}} / Brain v{{server}}",
+      "updateAvailable": "Update available",
+      "updateNow": "Update now",
+      "updateStarted": "Worker update triggered. Restarting onto the matching bundle.",
+      "updateDraining": "Worker update queued. Waiting for {{count}} active command(s) to finish.",
+      "updateUpToDate": "Worker is already running the latest bundle.",
+      "updateUnsupported": "This Worker is not managed by the standalone watchdog.",
       "deleteComputer": "Delete Computer",
       "deleteSuccess": "Computer deleted.",
       "deleteConfirmTitle": "Delete Computer?",
@@ -484,7 +492,8 @@
     "interrupted": {
       "loop": "Run Guard stopped a repeated tool loop.",
       "budget": "Run Guard reached the Equivalent Tokens budget.",
-      "step_fuse": "Run Guard reached the step safety fuse."
+      "step_fuse": "Run Guard reached the step safety fuse.",
+      "worker_disconnected": "Remote Computer disconnected past the grace window; run paused."
     },
     "actions": {
       "continue": "Continue"

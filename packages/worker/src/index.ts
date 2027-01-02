@@ -1,4 +1,9 @@
-export { createWorkerClient, type WorkerClient } from "./client";
+export {
+  createWorkerClient,
+  handshakeWorkerTransport,
+  type WorkerClient,
+  type WorkerClientOptions,
+} from "./client";
 export {
   readWorkerConfig,
   resolveWorkerConfigDir,
@@ -19,16 +24,29 @@ export {
   type PairWorkerOptions,
 } from "./connector";
 export {
+  DEFAULT_EXEC_BUFFER_MAX_BYTES,
+  ExecOutputBuffer,
+  type ExecOutputChannel,
+  type ExecOutputChunk,
+  type ExecOutputSlice,
+} from "./exec-buffer";
+export {
   decodeWorkerFrame,
+  DEFAULT_EXEC_DISCONNECT_GRACE_MS,
   encodeWorkerFrame,
   FRAME_RPC_REQ,
   FRAME_RPC_RES,
   FRAME_STREAM_DATA,
   FRAME_STREAM_END,
+  negotiateWorkerHandshake,
   WORKER_PROTOCOL_VERSION,
   WORKER_WS_CLOSE_REVOKED,
   WORKER_WS_CLOSE_VERSION_MISMATCH,
+  WorkerProtocolVersionError,
   type DecodedWorkerFrame,
+  type ExecResumeResult,
+  type ExecStatusResult,
+  type HandshakeNegotiationResult,
   type RpcReqHeader,
   type RpcResHeader,
   type StreamChannel,
@@ -40,6 +58,7 @@ export {
   type WorkerOs,
   type WorkerRpcErrorPayload,
   type WorkerTransport,
+  type WorkerUpdateResult,
 } from "./protocol";
 export { spawnWorkerPty } from "./pty";
 export {
@@ -50,8 +69,34 @@ export {
 } from "./transport";
 export {
   createWorkerCore,
+  createWorkerRuntime,
+  DEFAULT_COMPLETED_EXEC_TTL_MS,
+  DEFAULT_ORPHAN_EXEC_TTL_MS,
   probeWorkerCapabilities,
   type WorkerCoreHandle,
   type WorkerCoreOptions,
+  type WorkerRuntime,
 } from "./worker-core";
 export { runWorkerCli } from "./cli";
+export {
+  computeFileSha256,
+  DEFAULT_WATCHDOG_DRAIN_TIMEOUT_MS,
+  DEFAULT_WATCHDOG_POLL_INTERVAL_MS,
+  downloadAndVerifyWorkerBundle,
+  EXIT_CODE_REVOKED,
+  EXIT_CODE_UPDATE_READY,
+  EXIT_CODE_VERSION_MISMATCH,
+  fetchBrainBundleMeta,
+  startWorkerWatchdog,
+  WORKER_BUNDLE_PATH,
+  WORKER_BUNDLE_SHA256_ENV,
+  WORKER_BUNDLE_SHA256_PATH,
+  WORKER_CHILD_ENV,
+  WORKER_UPDATE_INTERVAL_ENV,
+  WORKER_WATCHDOG_ENV,
+  type BrainBundleMetadata,
+  type ChildToWatchdogMessage,
+  type WatchdogHandle,
+  type WatchdogOptions,
+  type WatchdogToChildMessage,
+} from "./watchdog";

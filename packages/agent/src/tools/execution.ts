@@ -4,7 +4,9 @@ import type {
   AgentStreamEvent,
   ApprovalPolicy,
   ExtensionBag,
+  InterruptReason,
 } from "@workspace/agent-client";
+import { SandboxExecDisconnectedError } from "@workspace/sandbox";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { asSchema } from "ai";
 import type {
@@ -70,6 +72,11 @@ export type ToolCallOutcome = {
   /** Why it failed, in the model's own wording. */
   errorText?: string;
   durationMs: number;
+  /** Set when a remote Worker disconnect beyond grace requires pausing the Run. */
+  interrupt?: {
+    readonly reason: InterruptReason;
+    readonly detail: string;
+  };
 };
 
 export type ExecuteToolCallsInput = {
@@ -707,10 +714,22 @@ async function runToolCall(
       typeof output === "object" && output !== null
         ? (
             output as {
-              metadata?: { sessionId?: unknown; jobId?: unknown };
+              metadata?: {
+                sessionId?: unknown;
+                jobId?: unknown;
+                disconnected?: unknown;
+              };
+              output?: unknown;
               error?: unknown;
             }
           ).metadata
+        : undefined;
+    const disconnectedDetail =
+      meta?.disconnected === true
+        ? typeof (output as { output?: unknown }).output === "string" &&
+          (output as { output: string }).output.trim().length > 0
+          ? (output as { output: string }).output.trim()
+          : "Remote Computer disconnected past the grace window."
         : undefined;
     const childAttrs: Record<string, string> = {};
     if (typeof meta?.sessionId === "string" && meta.sessionId.length > 0) {
@@ -752,7 +771,20 @@ async function runToolCall(
     } as AgentStreamEvent<AgentToolSet>);
 
     return {
-      outcome: { toolCallId, type: "result", output, durationMs },
+      outcome: {
+        toolCallId,
+        type: "result",
+        output,
+        durationMs,
+        ...(disconnectedDetail === undefined
+          ? {}
+          : {
+              interrupt: {
+                reason: "worker_disconnected",
+                detail: disconnectedDetail,
+              },
+            }),
+      },
       part: {
         type: "tool-result",
         toolCallId,
@@ -802,7 +834,22 @@ async function runToolCall(
     } as AgentStreamEvent<AgentToolSet>);
 
     return {
-      outcome: { toolCallId, type: "error", errorText, durationMs },
+      outcome: {
+        toolCallId,
+        type: "error",
+        errorText,
+        durationMs,
+        ...(error instanceof SandboxExecDisconnectedError
+          ? {
+              interrupt: {
+                reason: "worker_disconnected",
+                detail:
+                  errorText ??
+                  "Remote Computer disconnected past the grace window.",
+              },
+            }
+          : {}),
+      },
       part: {
         type: "tool-result",
         toolCallId,

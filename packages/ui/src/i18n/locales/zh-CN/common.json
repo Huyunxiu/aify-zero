@@ -173,6 +173,14 @@
       "revokeSuccess": "已吊销电脑令牌。",
       "revokeConfirmTitle": "确认吊销电脑令牌？",
       "revokeConfirmDescription": "将立即断开「{{name}}」的实时连接并使令牌失效，后续需重新配对。",
+      "protocolLabel": "协议与 Worker",
+      "versionPair": "Worker v{{worker}} / Brain v{{server}}",
+      "updateAvailable": "有可用更新",
+      "updateNow": "立即更新",
+      "updateStarted": "已触发 Worker 更新，正在平滑重启到匹配版本。",
+      "updateDraining": "已排入 Worker 更新，等待 {{count}} 个在途命令执行完成。",
+      "updateUpToDate": "Worker 已是最新匹配版本。",
+      "updateUnsupported": "当前 Worker 未运行在独立看门狗模式下，不支持自动更新。",
       "deleteComputer": "删除电脑",
       "deleteSuccess": "已删除电脑。",
       "deleteConfirmTitle": "确认删除电脑？",
@@ -484,7 +492,8 @@
     "interrupted": {
       "loop": "运行护栏检测到工具死循环，已停下等待处理。",
       "budget": "运行护栏达到等效 Token 单次预算上限。",
-      "step_fuse": "运行护栏达到单次运行兜底步数保险丝。"
+      "step_fuse": "运行护栏达到单次运行兜底步数保险丝。",
+      "worker_disconnected": "远端电脑断线超过宽限窗口，已暂停本次运行。"
     },
     "actions": {
       "continue": "继续运行"

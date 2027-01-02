@@ -2,8 +2,8 @@
  * Standalone `aify worker` CLI entrypoint.
  *
  * Supports:
- * - `aify worker join <brain-url> <pairing-code> [--name <name>] [--config-dir <dir>] [--no-start]`
- * - `aify worker start [--config-dir <dir>] [--brain-url <url>] [--token <token>]`
+ * - `aify worker join <brain-url> <pairing-code> [--name <name>] [--config-dir <dir>] [--no-start] [--no-watchdog]`
+ * - `aify worker start [--config-dir <dir>] [--brain-url <url>] [--token <token>] [--no-watchdog] [--update-interval-ms <ms>]`
  * - `aify worker status [--config-dir <dir>]`
  */
 import { realpathSync } from "node:fs";
@@ -12,17 +12,35 @@ import { resolve as resolvePath } from "node:path";
 import { readWorkerConfig, resolveWorkerConfigPath } from "./config";
 import { connectWorker, pairWorker } from "./connector";
 import { WORKER_PROTOCOL_VERSION } from "./protocol";
+import type { WorkerUpdateResult } from "./protocol";
+import {
+  computeFileSha256,
+  DEFAULT_WATCHDOG_POLL_INTERVAL_MS,
+  EXIT_CODE_REVOKED,
+  EXIT_CODE_UPDATE_READY,
+  EXIT_CODE_VERSION_MISMATCH,
+  startWorkerWatchdog,
+  WORKER_BUNDLE_SHA256_ENV,
+  WORKER_CHILD_ENV,
+  WORKER_UPDATE_INTERVAL_ENV,
+  WORKER_WATCHDOG_ENV,
+} from "./watchdog";
+import type {
+  ChildToWatchdogMessage,
+  WatchdogToChildMessage,
+} from "./watchdog";
 
 const USAGE = [
   "Usage:",
-  "  aify worker join <brain-url> <pairing-code> [--name <name>] [--config-dir <dir>] [--no-start]",
-  "  aify worker start [--config-dir <dir>] [--brain-url <url>] [--token <token>]",
+  "  aify worker join <brain-url> <pairing-code> [--name <name>] [--config-dir <dir>] [--no-start] [--no-watchdog]",
+  "  aify worker start [--config-dir <dir>] [--brain-url <url>] [--token <token>] [--no-watchdog] [--update-interval-ms <ms>]",
   "  aify worker status [--config-dir <dir>]",
   "",
   "Environment:",
-  "  AIFY_WORKER_CONFIG_DIR   Override Worker config directory (default: ~/.aify-worker)",
-  "  AIFY_BRAIN_URL           Override Brain URL for `worker start`",
-  "  AIFY_COMPUTER_TOKEN      Override Computer Token for `worker start`",
+  "  AIFY_WORKER_CONFIG_DIR         Override Worker config directory (default: ~/.aify-worker)",
+  "  AIFY_BRAIN_URL                 Override Brain URL for `worker start`",
+  "  AIFY_COMPUTER_TOKEN            Override Computer Token for `worker start`",
+  "  AIFY_WORKER_UPDATE_INTERVAL_MS Watchdog bundle update poll interval in ms",
 ].join("\n");
 
 interface ParsedArgs {
@@ -37,6 +55,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     const arg = argv[i]!;
     if (
       arg === "--no-start" ||
+      arg === "--no-watchdog" ||
       arg === "--help" ||
       arg === "-h" ||
       arg === "--version" ||
@@ -75,52 +94,202 @@ function stringFlag(
     : undefined;
 }
 
+function numberFlag(
+  flags: Record<string, string | boolean>,
+  key: string,
+  envKey?: string
+): number | undefined {
+  const raw =
+    stringFlag(flags, key) ?? (envKey ? process.env[envKey] : undefined);
+  if (raw === undefined) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function isDrainMessage(value: unknown): value is WatchdogToChildMessage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { type?: unknown }).type === "drain_for_update"
+  );
+}
+
+function resolveRunnableBundlePath(explicitBundlePath?: string): string | null {
+  if (explicitBundlePath !== undefined) {
+    return resolvePath(explicitBundlePath);
+  }
+  const currentFile = import.meta.filename;
+  if (currentFile.endsWith(".mjs") || currentFile.endsWith(".js")) {
+    try {
+      return realpathSync(currentFile);
+    } catch {
+      return resolvePath(currentFile);
+    }
+  }
+  return null;
+}
+
 async function runConnectedLoop(options: {
   readonly brainUrl: string;
   readonly token: string;
   readonly name: string;
 }): Promise<number> {
+  const watchdogManaged =
+    process.env[WORKER_WATCHDOG_ENV] === "1" &&
+    typeof process.send === "function";
+  let bundleSha256 = process.env[WORKER_BUNDLE_SHA256_ENV]?.trim();
+  if (!bundleSha256) {
+    const bundlePath = resolveRunnableBundlePath();
+    if (bundlePath !== null) {
+      bundleSha256 = await computeFileSha256(bundlePath).catch(() => undefined);
+    }
+  }
+
   let exitCode = 0;
+  let drainingForUpdate = false;
+
   const handle = connectWorker({
     brainUrl: options.brainUrl,
     token: options.token,
+    workerOptions: {
+      ...(bundleSha256 ? { bundleSha256 } : {}),
+      supportsSelfUpdate: watchdogManaged,
+      ...(watchdogManaged
+        ? {
+            onUpdateRequested: ({
+              targetSha256,
+              activeExecCount,
+            }): WorkerUpdateResult => {
+              const msg: ChildToWatchdogMessage = {
+                type: "update_requested",
+                ...(targetSha256 === undefined ? {} : { targetSha256 }),
+              };
+              process.send?.(msg);
+              return {
+                accepted: true,
+                activeExecCount,
+              };
+            },
+          }
+        : {}),
+    },
     onConnected: () => {
       process.stdout.write(
         `[worker] connected to ${options.brainUrl} as "${options.name}"\n`
       );
     },
     onDisconnected: ({ code, reason }) => {
-      process.stderr.write(
-        `[worker] disconnected (code=${String(code)}${reason ? `, reason=${reason}` : ""})\n`
-      );
+      if (!drainingForUpdate) {
+        process.stderr.write(
+          `[worker] disconnected (code=${String(code)}${reason ? `, reason=${reason}` : ""})\n`
+        );
+      }
     },
     onRevoked: () => {
-      exitCode = 2;
+      exitCode = EXIT_CODE_REVOKED;
       process.stderr.write(
         "[worker] Computer Token was revoked by the Brain. Re-pair with a new Pairing Code.\n"
       );
     },
     onVersionMismatch: (reason) => {
-      exitCode = 3;
+      exitCode = EXIT_CODE_VERSION_MISMATCH;
       process.stderr.write(
         `[worker] Protocol version mismatch (${reason || "incompatible major version"}). Upgrade the Worker bundle.\n`
       );
     },
   });
 
+  const onParentMessage = (message: unknown): void => {
+    if (!isDrainMessage(message) || drainingForUpdate) {
+      return;
+    }
+    drainingForUpdate = true;
+    exitCode = EXIT_CODE_UPDATE_READY;
+    process.stderr.write(
+      `[worker] update ready (${message.targetSha256.slice(0, 12)}); draining ${String(handle.runtime.activeExecCount)} active command(s)\n`
+    );
+    void handle.drainAndStop();
+  };
+
   const shutdown = (): void => {
     void handle.stop();
   };
+
+  process.on("message", onParentMessage);
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
 
   try {
     await handle.done;
   } finally {
+    process.off("message", onParentMessage);
     process.off("SIGINT", shutdown);
     process.off("SIGTERM", shutdown);
   }
   return exitCode;
+}
+
+async function runSupervisedOrDirect(options: {
+  readonly brainUrl: string;
+  readonly token: string;
+  readonly name: string;
+  readonly configDir?: string;
+  readonly flags: Record<string, string | boolean>;
+}): Promise<number> {
+  const isChild = process.env[WORKER_CHILD_ENV] === "1";
+  const disableWatchdog = options.flags["--no-watchdog"] === true;
+  const bundlePath = resolveRunnableBundlePath(
+    stringFlag(options.flags, "--bundle-path")
+  );
+
+  if (isChild || disableWatchdog || bundlePath === null) {
+    return await runConnectedLoop({
+      brainUrl: options.brainUrl,
+      token: options.token,
+      name: options.name,
+    });
+  }
+
+  const pollIntervalMs =
+    numberFlag(
+      options.flags,
+      "--update-interval-ms",
+      WORKER_UPDATE_INTERVAL_ENV
+    ) ?? DEFAULT_WATCHDOG_POLL_INTERVAL_MS;
+
+  const childArgs = [
+    "worker",
+    "start",
+    ...(options.configDir === undefined
+      ? []
+      : ["--config-dir", options.configDir]),
+    "--brain-url",
+    options.brainUrl,
+    "--token",
+    options.token,
+  ];
+
+  const watchdog = startWorkerWatchdog({
+    brainUrl: options.brainUrl,
+    bundlePath,
+    childArgs,
+    pollIntervalMs,
+  });
+
+  const shutdown = (): void => {
+    void watchdog.stop();
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+
+  try {
+    return await watchdog.done;
+  } finally {
+    process.off("SIGINT", shutdown);
+    process.off("SIGTERM", shutdown);
+  }
 }
 
 /** Run the `aify worker` CLI with explicit argv and return a process exit code. */
@@ -172,10 +341,12 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
       return 0;
     }
 
-    return await runConnectedLoop({
+    return await runSupervisedOrDirect({
       brainUrl: paired.brainUrl,
       token: paired.token,
       name: paired.name,
+      ...(configDir === undefined ? {} : { configDir }),
+      flags,
     });
   }
 
@@ -198,7 +369,13 @@ export async function runWorkerCli(argv: readonly string[]): Promise<number> {
       return 1;
     }
 
-    return await runConnectedLoop({ brainUrl, token, name });
+    return await runSupervisedOrDirect({
+      brainUrl,
+      token,
+      name,
+      ...(configDir === undefined ? {} : { configDir }),
+      flags,
+    });
   }
 
   if (subcommand === "status") {

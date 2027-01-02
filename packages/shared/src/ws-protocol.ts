@@ -100,6 +100,7 @@ export const OUTBOX_INTERRUPTED_REASONS = [
   "loop",
   "budget",
   "step_fuse",
+  "worker_disconnected",
 ] as const;
 
 export type OutboxWaitReviewReason =

@@ -9,8 +9,8 @@ import {
 } from "./protocol";
 import { createWebSocketTransport } from "./transport";
 import type { WebSocketLike } from "./transport";
-import { createWorkerCore, probeWorkerCapabilities } from "./worker-core";
-import type { WorkerCoreOptions } from "./worker-core";
+import { createWorkerRuntime, probeWorkerCapabilities } from "./worker-core";
+import type { WorkerCoreOptions, WorkerRuntime } from "./worker-core";
 
 /** Reverse WebSocket endpoint path exposed by the Brain server. */
 export const WORKER_WEBSOCKET_PATH = "/api/worker-ws";
@@ -132,8 +132,12 @@ export interface ConnectWorkerOptions {
 }
 
 export interface ConnectedWorkerHandle {
-  /** Stop the Worker loop and close any open socket cleanly. */
+  /** Shared runtime holding in-flight commands across transient disconnects. */
+  readonly runtime: WorkerRuntime;
+  /** Stop the Worker loop immediately and close any open socket cleanly. */
   stop(): Promise<void>;
+  /** Wait for all in-flight commands to finish, then stop cleanly (used by watchdog updates). */
+  drainAndStop(timeoutMs?: number): Promise<boolean>;
   /** Resolves once the Worker connection loop has terminated permanently. */
   readonly done: Promise<void>;
 }
@@ -165,7 +169,8 @@ function waitDelay(ms: number, signal: AbortSignal): Promise<boolean> {
 
 /**
  * Maintain an outbound Reverse WebSocket connection to the Brain and serve
- * `WorkerCore` requests over it, reconnecting automatically on transient drops.
+ * `WorkerRuntime` requests over it, keeping in-flight commands alive across
+ * transient drops so reconnections resume via `exec.resume`.
  */
 export function connectWorker(
   options: ConnectWorkerOptions
@@ -174,12 +179,16 @@ export function connectWorker(
   const initialRetryMs = options.initialRetryMs ?? 500;
   const maxRetryMs = options.maxRetryMs ?? 15_000;
   const internalAbort = new AbortController();
+  const ownsRuntime = options.workerOptions?.runtime === undefined;
+  const runtime =
+    options.workerOptions?.runtime ??
+    createWorkerRuntime(options.workerOptions);
   let activeSocket: WebSocket | undefined;
 
-  const abortFromCaller = (): void => {
+  const abortFromCaller = (reason = "worker stopping"): void => {
     internalAbort.abort();
     try {
-      activeSocket?.close(1000, "worker stopping");
+      activeSocket?.close(1000, reason);
     } catch {
       // Ignore close errors on shutdown.
     }
@@ -188,7 +197,11 @@ export function connectWorker(
   if (options.signal?.aborted) {
     internalAbort.abort();
   } else {
-    options.signal?.addEventListener("abort", abortFromCaller, { once: true });
+    options.signal?.addEventListener(
+      "abort",
+      () => abortFromCaller("worker stopping"),
+      { once: true }
+    );
   }
 
   const runOnce = async (): Promise<{
@@ -199,7 +212,7 @@ export function connectWorker(
     await new Promise((resolve) => {
       let opened = false;
       let settled = false;
-      let coreClose: (() => Promise<void>) | undefined;
+      let detachConnection: (() => Promise<void>) | undefined;
 
       const ws = new WebSocket(wsUrl, ["bearer", options.token]);
       ws.binaryType = "arraybuffer";
@@ -216,8 +229,8 @@ export function connectWorker(
         const finalize = (): void => {
           resolve({ code, reason, opened });
         };
-        if (coreClose !== undefined) {
-          void coreClose().finally(finalize);
+        if (detachConnection !== undefined) {
+          void detachConnection().finally(finalize);
         } else {
           finalize();
         }
@@ -228,8 +241,8 @@ export function connectWorker(
         const transport = createWebSocketTransport(
           ws as unknown as WebSocketLike
         );
-        const core = createWorkerCore(transport, options.workerOptions);
-        coreClose = () => core.close();
+        const conn = runtime.attach(transport);
+        detachConnection = () => conn.close();
         options.onConnected?.();
       });
 
@@ -277,15 +290,24 @@ export function connectWorker(
         retryMs = Math.min(maxRetryMs, retryMs * 2);
       }
     } finally {
-      options.signal?.removeEventListener("abort", abortFromCaller);
+      if (ownsRuntime) {
+        await runtime.shutdown();
+      }
     }
   })();
 
   return {
+    runtime,
     done,
     async stop(): Promise<void> {
-      abortFromCaller();
+      abortFromCaller("worker stopping");
       await done;
+    },
+    async drainAndStop(timeoutMs = 0): Promise<boolean> {
+      const drained = await runtime.waitForIdle(timeoutMs);
+      abortFromCaller("updating worker bundle");
+      await done;
+      return drained;
     },
   };
 }

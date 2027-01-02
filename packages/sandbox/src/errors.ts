@@ -60,3 +60,34 @@ export class SandboxOperationUnsupportedError extends Error {
     this.options = properties.options;
   }
 }
+
+/**
+ * Raised when a remote Worker command stays disconnected past its grace window
+ * (or the Worker restarted and lost the command process), so the caller can
+ * settle the command as disconnected and pause the active Run cleanly.
+ */
+export class SandboxExecDisconnectedError extends Error {
+  readonly code = "SANDBOX_EXEC_DISCONNECTED";
+  readonly execId: string;
+  readonly graceMs: number;
+  readonly receivedBytes: number;
+  readonly reason: string | undefined;
+
+  constructor(properties: {
+    readonly execId: string;
+    readonly graceMs: number;
+    readonly receivedBytes: number;
+    readonly reason?: string;
+  }) {
+    const detail =
+      properties.reason !== undefined && properties.reason.trim().length > 0
+        ? properties.reason.trim()
+        : `Worker remained disconnected past the ${String(Math.round(properties.graceMs / 1000))}s grace window.`;
+    super(`Remote command interrupted: ${detail}`);
+    this.name = "SandboxExecDisconnectedError";
+    this.execId = properties.execId;
+    this.graceMs = properties.graceMs;
+    this.receivedBytes = properties.receivedBytes;
+    this.reason = properties.reason;
+  }
+}

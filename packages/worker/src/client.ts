@@ -1,12 +1,14 @@
 /**
  * Brain-side RPC client wrapping a `WorkerTransport` as a `SandboxAdapter` and
- * `RemoteComputerClient`-compatible execution seam.
+ * `RemoteComputerClient`-compatible execution seam, with disconnect-resilient
+ * byte-offset `exec.resume` support.
  */
 import { randomUUID } from "node:crypto";
 import { posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  SandboxExecDisconnectedError,
   SandboxOperationUnsupportedError,
   SandboxPathDeniedError,
 } from "@workspace/sandbox";
@@ -39,14 +41,18 @@ import {
   FRAME_RPC_RES,
   FRAME_STREAM_DATA,
   FRAME_STREAM_END,
+  WorkerProtocolVersionError,
 } from "./protocol";
 import type {
+  ExecResumeResult,
+  ExecStatusResult,
   StreamChannel,
   WorkerHelloResult,
   WorkerIsolationTier,
   WorkerOs,
   WorkerRpcErrorPayload,
   WorkerTransport,
+  WorkerUpdateResult,
 } from "./protocol";
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
@@ -62,8 +68,28 @@ interface PendingRpc {
 }
 
 interface StreamCallbacks {
-  readonly onData: (channel: StreamChannel, payload: Uint8Array) => void;
+  readonly onData: (
+    channel: StreamChannel,
+    payload: Uint8Array,
+    offset?: number
+  ) => void;
   readonly onEnd: (result?: unknown, error?: WorkerRpcErrorPayload) => void;
+}
+
+interface ActiveClientExec {
+  readonly execId: string;
+  readonly startedAt: number;
+  readonly onData?: (channel: "stdout" | "stderr", chunk: Buffer) => void;
+  readonly signal?: AbortSignal;
+  readonly onAbort: () => void;
+  readonly resolve: (result: ExecResult) => void;
+  readonly reject: (error: Error) => void;
+  startedOnWorker: boolean;
+  receivedBytes: number;
+  settled: boolean;
+  waitingForReconnect: boolean;
+  disconnectDeadline?: number;
+  graceTimer?: ReturnType<typeof setTimeout>;
 }
 
 function deserializeError(payload?: WorkerRpcErrorPayload): Error {
@@ -100,6 +126,136 @@ function deserializeError(payload?: WorkerRpcErrorPayload): Error {
     error.code = payload.code;
   }
   return error;
+}
+
+const noop = (): void => undefined;
+
+function deliverExecData(
+  exec: ActiveClientExec,
+  channel: StreamChannel,
+  payload: Uint8Array,
+  offset?: number
+): void {
+  if (exec.settled || (channel !== "stdout" && channel !== "stderr")) {
+    return;
+  }
+  if (offset === undefined) {
+    exec.receivedBytes += payload.byteLength;
+    if (payload.byteLength > 0) {
+      exec.onData?.(channel, Buffer.from(payload));
+    }
+    return;
+  }
+  const chunkEnd = offset + payload.byteLength;
+  if (chunkEnd <= exec.receivedBytes) {
+    // Exact duplicate already delivered prior to reconnect.
+    return;
+  }
+  if (offset < exec.receivedBytes) {
+    const sliceOffset = exec.receivedBytes - offset;
+    const tail = payload.subarray(sliceOffset);
+    exec.receivedBytes = chunkEnd;
+    if (tail.byteLength > 0) {
+      exec.onData?.(channel, Buffer.from(tail));
+    }
+    return;
+  }
+  exec.receivedBytes = chunkEnd;
+  if (payload.byteLength > 0) {
+    exec.onData?.(channel, Buffer.from(payload));
+  }
+}
+
+function isUnknownSandboxHandleError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error as NodeJS.ErrnoException).code === "UNKNOWN_SANDBOX_HANDLE"
+  );
+}
+
+/**
+ * Perform a single standalone `worker.hello` handshake on a fresh transport
+ * before attaching it to an existing `WorkerClient`.
+ *
+ * Preserves `WorkerProtocolVersionError` when the wire major version byte is
+ * incompatible so callers can mark the Computer `version_mismatch`.
+ */
+export async function handshakeWorkerTransport(
+  transport: WorkerTransport,
+  timeoutMs = 15_000
+): Promise<WorkerHelloResult> {
+  return await new Promise<WorkerHelloResult>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      offFrame();
+      offClose();
+    };
+
+    const finishResolve = (hello: WorkerHelloResult): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve(hello);
+    };
+
+    const finishReject = (error: Error): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+
+    const offFrame = transport.onFrame((rawFrame) => {
+      let decoded;
+      try {
+        decoded = decodeWorkerFrame(rawFrame);
+      } catch (error) {
+        if (error instanceof WorkerProtocolVersionError) {
+          finishReject(error);
+        }
+        return;
+      }
+      if (decoded.type !== FRAME_RPC_RES || decoded.header.id !== 0) {
+        return;
+      }
+      if (decoded.header.ok) {
+        finishResolve(decoded.header.result as WorkerHelloResult);
+      } else {
+        finishReject(deserializeError(decoded.header.error));
+      }
+    });
+
+    const offClose = transport.onClose((reason) => {
+      finishReject(
+        new Error(reason ?? "Worker transport closed during handshake.")
+      );
+    });
+
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        finishReject(new Error("Worker handshake timed out."));
+      }, timeoutMs);
+      timer.unref();
+    }
+
+    try {
+      transport.send(
+        encodeWorkerFrame(FRAME_RPC_REQ, { id: 0, method: "worker.hello" })
+      );
+    } catch (error) {
+      finishReject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
 }
 
 /**
@@ -150,39 +306,152 @@ function resolveRemoteSandboxPath(
     : posix.resolve(context.cwd, normalized);
 }
 
+export interface WorkerClientOptions {
+  /**
+   * Grace window (ms) to keep in-flight commands waiting for transport
+   * reconnection and `exec.resume` before settling them as disconnected.
+   * Defaults to `0` (fail immediately on transport close).
+   */
+  readonly disconnectGraceMs?: number;
+}
+
 export interface WorkerClient {
   readonly isClosed: boolean;
+  readonly isPermanentlyClosed: boolean;
+  hasWaitingExecs(): boolean;
   hello(): Promise<WorkerHelloResult>;
   ping(): Promise<{ readonly ok: boolean; readonly now: number }>;
   validateDir(path: string): Promise<ValidateDirResult>;
+  execStatus(execId: string): Promise<ExecStatusResult>;
+  triggerUpdate(targetSha256?: string): Promise<WorkerUpdateResult>;
   resolveAdapter(
     tier: WorkerIsolationTier,
     image: string | undefined
   ): SandboxAdapter;
+  /** Rebind this client to a newly verified transport and resume waiting execs. */
+  attachTransport(nextTransport: WorkerTransport): void;
+  /** Immediately settle any waiting disconnected execs (for revocation or version mismatch). */
+  failWaitingExecs(reason?: string): void;
   onClose(listener: (reason?: string) => void): () => void;
   close(code?: number, reason?: string): void;
 }
 
 /** Create a Brain-side RPC client over any `WorkerTransport`. */
-export function createWorkerClient(transport: WorkerTransport): WorkerClient {
+export function createWorkerClient(
+  initialTransport: WorkerTransport,
+  options: WorkerClientOptions = {}
+): WorkerClient {
+  const disconnectGraceMs = Math.max(0, options.disconnectGraceMs ?? 0);
+  let currentTransport = initialTransport;
   let nextRpcId = 1;
-  let closed = false;
+  let transportConnected = true;
+  let permanentlyClosed = false;
   let closeReason = "Worker transport closed.";
   const pending = new Map<number, PendingRpc>();
   const streams = new Map<string, StreamCallbacks>();
+  const activeExecs = new Map<string, ActiveClientExec>();
+  const pendingKills = new Set<string>();
   const closeListeners = new Set<(reason?: string) => void>();
+  let offFrame: () => void = noop;
+  let offClose: () => void = noop;
 
-  const failAll = (reason?: string): void => {
-    if (closed) {
+  const cleanupExec = (exec: ActiveClientExec): void => {
+    if (exec.graceTimer !== undefined) {
+      clearTimeout(exec.graceTimer);
+      exec.graceTimer = undefined;
+    }
+    exec.signal?.removeEventListener("abort", exec.onAbort);
+    activeExecs.delete(exec.execId);
+  };
+
+  const settleExecSuccess = (
+    exec: ActiveClientExec,
+    result: ExecResult
+  ): void => {
+    if (exec.settled) {
       return;
     }
-    closed = true;
+    exec.settled = true;
+    cleanupExec(exec);
+    exec.resolve(result);
+  };
+
+  const settleExecFailure = (exec: ActiveClientExec, error: Error): void => {
+    if (exec.settled) {
+      return;
+    }
+    exec.settled = true;
+    cleanupExec(exec);
+    exec.reject(error);
+  };
+
+  const failAllWaitingExecs = (reason?: string): void => {
+    const detail = reason ?? closeReason;
+    const snapshot = [...activeExecs.values()];
+    for (const exec of snapshot) {
+      if (exec.startedOnWorker) {
+        settleExecFailure(
+          exec,
+          new SandboxExecDisconnectedError({
+            execId: exec.execId,
+            graceMs: disconnectGraceMs,
+            receivedBytes: exec.receivedBytes,
+            reason: detail,
+          })
+        );
+      } else {
+        settleExecFailure(exec, new Error(detail));
+      }
+    }
+    pendingKills.clear();
+  };
+
+  const armExecGraceTimer = (exec: ActiveClientExec, reason: string): void => {
+    if (exec.settled) {
+      return;
+    }
+    if (exec.graceTimer !== undefined) {
+      clearTimeout(exec.graceTimer);
+      exec.graceTimer = undefined;
+    }
+    const deadline = exec.disconnectDeadline ?? Date.now() + disconnectGraceMs;
+    exec.disconnectDeadline = deadline;
+    const remainingMs = Math.max(0, deadline - Date.now());
+    exec.graceTimer = setTimeout(() => {
+      exec.graceTimer = undefined;
+      if (exec.settled || !exec.waitingForReconnect) {
+        return;
+      }
+      settleExecFailure(
+        exec,
+        new SandboxExecDisconnectedError({
+          execId: exec.execId,
+          graceMs: disconnectGraceMs,
+          receivedBytes: exec.receivedBytes,
+          reason,
+        })
+      );
+    }, remainingMs);
+    exec.graceTimer.unref();
+  };
+
+  const handleTransportDisconnect = (
+    reason?: string,
+    permanent = false
+  ): void => {
+    if (permanent) {
+      permanentlyClosed = true;
+    }
+    const alreadyDisconnected = !transportConnected;
+    transportConnected = false;
     closeReason = reason ?? "Worker transport closed.";
     const error = new Error(closeReason);
+
     for (const entry of pending.values()) {
       entry.reject(error);
     }
     pending.clear();
+
     for (const stream of streams.values()) {
       stream.onEnd(undefined, {
         message: closeReason,
@@ -190,68 +459,124 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       });
     }
     streams.clear();
-    for (const listener of closeListeners) {
-      listener(closeReason);
+
+    if (permanentlyClosed || disconnectGraceMs <= 0) {
+      failAllWaitingExecs(closeReason);
+    } else {
+      const execSnapshot = [...activeExecs.values()];
+      for (const exec of execSnapshot) {
+        if (!exec.startedOnWorker) {
+          settleExecFailure(exec, error);
+          continue;
+        }
+        exec.waitingForReconnect = true;
+        armExecGraceTimer(exec, closeReason);
+      }
+    }
+
+    if (!alreadyDisconnected || permanent) {
+      const listenerSnapshot = [...closeListeners];
+      for (const listener of listenerSnapshot) {
+        listener(closeReason);
+      }
     }
   };
 
-  const offFrame = transport.onFrame((rawFrame) => {
-    let decoded;
-    try {
-      decoded = decodeWorkerFrame(rawFrame);
-    } catch {
-      return;
-    }
+  const bindTransport = (transport: WorkerTransport): void => {
+    offFrame();
+    offClose();
+    currentTransport = transport;
+    transportConnected = true;
 
-    if (decoded.type === FRAME_RPC_RES) {
-      const entry = pending.get(decoded.header.id);
-      if (entry === undefined) {
+    offFrame = transport.onFrame((rawFrame) => {
+      if (currentTransport !== transport) {
         return;
       }
-      pending.delete(decoded.header.id);
-      if (decoded.header.ok) {
-        entry.resolve({
-          result: decoded.header.result,
-          payload: decoded.payload,
-        });
-      } else {
-        entry.reject(deserializeError(decoded.header.error));
+      let decoded;
+      try {
+        decoded = decodeWorkerFrame(rawFrame);
+      } catch {
+        return;
       }
-      return;
-    }
 
-    if (decoded.type === FRAME_STREAM_DATA) {
-      const stream = streams.get(decoded.header.streamId);
-      stream?.onData(decoded.header.channel, decoded.payload);
-      return;
-    }
-
-    if (decoded.type === FRAME_STREAM_END) {
-      const stream = streams.get(decoded.header.streamId);
-      if (stream !== undefined) {
-        streams.delete(decoded.header.streamId);
-        stream.onEnd(decoded.header.result, decoded.header.error);
+      if (decoded.type === FRAME_RPC_RES) {
+        const entry = pending.get(decoded.header.id);
+        if (entry === undefined) {
+          return;
+        }
+        pending.delete(decoded.header.id);
+        if (decoded.header.ok) {
+          entry.resolve({
+            result: decoded.header.result,
+            payload: decoded.payload,
+          });
+        } else {
+          entry.reject(deserializeError(decoded.header.error));
+        }
+        return;
       }
-    }
-  });
 
-  const offClose = transport.onClose((reason) => {
-    failAll(reason);
-  });
+      if (decoded.type === FRAME_STREAM_DATA) {
+        const exec = activeExecs.get(decoded.header.streamId);
+        if (exec !== undefined) {
+          deliverExecData(
+            exec,
+            decoded.header.channel,
+            decoded.payload,
+            decoded.header.offset
+          );
+          return;
+        }
+        const stream = streams.get(decoded.header.streamId);
+        stream?.onData(
+          decoded.header.channel,
+          decoded.payload,
+          decoded.header.offset
+        );
+        return;
+      }
+
+      if (decoded.type === FRAME_STREAM_END) {
+        const exec = activeExecs.get(decoded.header.streamId);
+        if (exec !== undefined) {
+          if (decoded.header.error !== undefined) {
+            settleExecFailure(exec, deserializeError(decoded.header.error));
+          } else {
+            settleExecSuccess(exec, decoded.header.result as ExecResult);
+          }
+          return;
+        }
+        const stream = streams.get(decoded.header.streamId);
+        if (stream !== undefined) {
+          streams.delete(decoded.header.streamId);
+          stream.onEnd(decoded.header.result, decoded.header.error);
+        }
+      }
+    });
+
+    offClose = transport.onClose((reason) => {
+      if (currentTransport !== transport) {
+        return;
+      }
+      handleTransportDisconnect(reason, false);
+    });
+  };
+
+  bindTransport(initialTransport);
 
   const call = (
     method: string,
     params?: unknown,
     payload?: Uint8Array
   ): Promise<{ readonly result: unknown; readonly payload: Uint8Array }> => {
-    if (closed) {
+    if (!transportConnected || permanentlyClosed) {
       return Promise.reject(new Error(closeReason));
     }
     const id = nextRpcId++;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
       try {
-        transport.send(
+        currentTransport.send(
           encodeWorkerFrame(FRAME_RPC_REQ, { id, method, params }, payload)
         );
       } catch (error) {
@@ -261,23 +586,136 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
     });
   };
 
+  const resumeOneExec = (exec: ActiveClientExec): void => {
+    void call("exec.resume", {
+      execId: exec.execId,
+      fromByte: exec.receivedBytes,
+    })
+      .then(({ result }) => {
+        if (exec.settled) {
+          return;
+        }
+        const resumeResult = result as ExecResumeResult;
+        if (!resumeResult.found) {
+          settleExecFailure(
+            exec,
+            new SandboxExecDisconnectedError({
+              execId: exec.execId,
+              graceMs: disconnectGraceMs,
+              receivedBytes: exec.receivedBytes,
+              reason:
+                "Worker restarted or no longer tracks this command after reconnect.",
+            })
+          );
+          return;
+        }
+        if (exec.graceTimer !== undefined) {
+          clearTimeout(exec.graceTimer);
+          exec.graceTimer = undefined;
+        }
+        exec.waitingForReconnect = false;
+        exec.disconnectDeadline = undefined;
+      })
+      .catch((error: unknown) => {
+        if (exec.settled) {
+          return;
+        }
+        // If the transport dropped again mid-resume, keep waiting until the
+        // original disconnect deadline rather than failing early.
+        if (!transportConnected && disconnectGraceMs > 0) {
+          exec.waitingForReconnect = true;
+          armExecGraceTimer(
+            exec,
+            error instanceof Error ? error.message : closeReason
+          );
+          return;
+        }
+        settleExecFailure(
+          exec,
+          new SandboxExecDisconnectedError({
+            execId: exec.execId,
+            graceMs: disconnectGraceMs,
+            receivedBytes: exec.receivedBytes,
+            reason:
+              error instanceof Error ? error.message : "exec.resume failed.",
+          })
+        );
+      });
+  };
+
+  const resumeWaitingExecs = (): void => {
+    if (pendingKills.size > 0) {
+      const kills = [...pendingKills];
+      pendingKills.clear();
+      for (const execId of kills) {
+        void call("exec.kill", { execId }).catch(() => undefined);
+      }
+    }
+
+    const execSnapshot = [...activeExecs.values()];
+    for (const exec of execSnapshot) {
+      if (!exec.waitingForReconnect || exec.settled) {
+        continue;
+      }
+      resumeOneExec(exec);
+    }
+  };
+
   const createRemoteSandbox = (meta: {
     readonly handleId: string;
     readonly description: SandboxDescription;
     readonly homeDir: string;
     readonly os: WorkerOs;
-  }): Sandbox => {
-    const { handleId, description, homeDir, os } = meta;
+    readonly tier: WorkerIsolationTier;
+    readonly image: string | undefined;
+    readonly acquireInput: AcquireSandboxInput;
+  }): {
+    readonly sandbox: Sandbox;
+    readonly getHandleId: () => string;
+  } => {
+    let activeHandleId = meta.handleId;
+    const { description, homeDir, os, tier, image, acquireInput } = meta;
+
+    const reacquireHandle = async (): Promise<string> => {
+      const { result } = await call("sandbox.acquire", {
+        tier,
+        ...(image === undefined ? {} : { image }),
+        input: acquireInput,
+      });
+      const acquired = result as { handleId: string };
+      activeHandleId = acquired.handleId;
+      return activeHandleId;
+    };
+
+    const callWithHandle = async (
+      method: string,
+      params: Record<string, unknown>,
+      payload?: Uint8Array
+    ): Promise<{ readonly result: unknown; readonly payload: Uint8Array }> => {
+      try {
+        return await call(
+          method,
+          { ...params, handleId: activeHandleId },
+          payload
+        );
+      } catch (error) {
+        if (!isUnknownSandboxHandleError(error)) {
+          throw error;
+        }
+        const refreshed = await reacquireHandle();
+        return await call(method, { ...params, handleId: refreshed }, payload);
+      }
+    };
 
     const runRemoteExec = async (
       params: Record<string, unknown>,
-      options: {
+      execOptions: {
         readonly stdin?: string | Uint8Array;
         readonly signal?: AbortSignal;
         readonly onData?: (channel: "stdout" | "stderr", chunk: Buffer) => void;
       }
     ): Promise<ExecResult> => {
-      if (options.signal?.aborted) {
+      if (execOptions.signal?.aborted) {
         return {
           exitCode: null,
           signal: null,
@@ -288,70 +726,83 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       }
 
       const execId = randomUUID();
+      const startedAt = performance.now();
       const stdinBytes =
-        options.stdin === undefined
+        execOptions.stdin === undefined
           ? undefined
-          : typeof options.stdin === "string"
-            ? new TextEncoder().encode(options.stdin)
-            : options.stdin;
+          : typeof execOptions.stdin === "string"
+            ? new TextEncoder().encode(execOptions.stdin)
+            : execOptions.stdin;
 
       return await new Promise<ExecResult>((resolve, reject) => {
-        let settled = false;
-        const onAbort = (): void => {
-          void call("exec.kill", { execId }).catch(() => undefined);
-        };
-        const cleanup = (): void => {
-          options.signal?.removeEventListener("abort", onAbort);
-          streams.delete(execId);
+        const exec: ActiveClientExec = {
+          execId,
+          startedAt,
+          ...(execOptions.onData === undefined
+            ? {}
+            : { onData: execOptions.onData }),
+          ...(execOptions.signal === undefined
+            ? {}
+            : { signal: execOptions.signal }),
+          onAbort: () => {
+            if (exec.settled) {
+              return;
+            }
+            if (transportConnected && !permanentlyClosed) {
+              void call("exec.kill", { execId }).catch(() => undefined);
+            } else {
+              pendingKills.add(execId);
+              settleExecSuccess(exec, {
+                exitCode: null,
+                signal: null,
+                timedOut: false,
+                aborted: true,
+                durationMs: Math.round(performance.now() - startedAt),
+              });
+            }
+          },
+          resolve,
+          reject,
+          startedOnWorker: false,
+          receivedBytes: 0,
+          settled: false,
+          waitingForReconnect: false,
         };
 
-        streams.set(execId, {
-          onData(channel, chunk) {
-            if (channel === "stdout" || channel === "stderr") {
-              options.onData?.(channel, Buffer.from(chunk));
-            }
-          },
-          onEnd(result, error) {
-            if (settled) {
-              return;
-            }
-            settled = true;
-            cleanup();
-            if (error !== undefined) {
-              reject(deserializeError(error));
-              return;
-            }
-            resolve(result as ExecResult);
-          },
+        activeExecs.set(execId, exec);
+        execOptions.signal?.addEventListener("abort", exec.onAbort, {
+          once: true,
         });
 
-        options.signal?.addEventListener("abort", onAbort, { once: true });
-
-        void call(
+        void callWithHandle(
           "exec.start",
           {
             ...params,
-            handleId,
             execId,
             hasStdin: stdinBytes !== undefined,
           },
           stdinBytes
-        ).catch((error: unknown) => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          cleanup();
-          reject(error instanceof Error ? error : new Error(String(error)));
-        });
+        )
+          .then(() => {
+            exec.startedOnWorker = true;
+          })
+          .catch((error: unknown) => {
+            if (exec.settled) {
+              return;
+            }
+            settleExecFailure(
+              exec,
+              error instanceof Error ? error : new Error(String(error))
+            );
+          });
       });
     };
 
     const readByteStream = async function* readByteStream(
       targetPath: string,
-      options?: { readonly signal?: AbortSignal }
+      streamOptions?: { readonly signal?: AbortSignal }
     ): AsyncIterable<Uint8Array> {
-      if (options?.signal?.aborted) {
+      if (streamOptions?.signal?.aborted) {
         return;
       }
       const streamId = randomUUID();
@@ -388,7 +839,7 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
         },
       });
 
-      options?.signal?.addEventListener("abort", onAbort, { once: true });
+      streamOptions?.signal?.addEventListener("abort", onAbort, { once: true });
 
       const waitForNext = async (): Promise<void> => {
         await new Promise<void>((resolve) => {
@@ -397,8 +848,7 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       };
 
       try {
-        await call("fs.readByteStream", {
-          handleId,
+        await callWithHandle("fs.readByteStream", {
           streamId,
           path: targetPath,
         });
@@ -419,7 +869,7 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
           await waitForNext();
         }
       } finally {
-        options?.signal?.removeEventListener("abort", onAbort);
+        streamOptions?.signal?.removeEventListener("abort", onAbort);
         if (!state.done) {
           void call("stream.cancel", { streamId }).catch(() => undefined);
         }
@@ -449,67 +899,67 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       }
     };
 
-    return {
+    const sandbox: Sandbox = {
       describe(): SandboxDescription {
         return description;
       },
 
       async exec(
         command: string,
-        options: ExecOptions = {}
+        execOptions: ExecOptions = {}
       ): Promise<ExecResult> {
         return await runRemoteExec(
           {
             kind: "shell",
             command,
-            ...(options.shell === undefined ? {} : { shell: options.shell }),
-            ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-            ...(options.env === undefined ? {} : { env: options.env }),
-            ...(options.envMode === undefined
+            ...(execOptions.shell === undefined
               ? {}
-              : { envMode: options.envMode }),
-            ...(options.timeoutMs === undefined
+              : { shell: execOptions.shell }),
+            ...(execOptions.cwd === undefined ? {} : { cwd: execOptions.cwd }),
+            ...(execOptions.env === undefined ? {} : { env: execOptions.env }),
+            ...(execOptions.envMode === undefined
               ? {}
-              : { timeoutMs: options.timeoutMs }),
+              : { envMode: execOptions.envMode }),
+            ...(execOptions.timeoutMs === undefined
+              ? {}
+              : { timeoutMs: execOptions.timeoutMs }),
           },
-          options
+          execOptions
         );
       },
 
       async execFile(
         file: string,
         args: readonly string[] = [],
-        options: ExecFileOptions = {}
+        execOptions: ExecFileOptions = {}
       ): Promise<ExecResult> {
         return await runRemoteExec(
           {
             kind: "file",
             file,
             args: [...args],
-            ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-            ...(options.env === undefined ? {} : { env: options.env }),
-            ...(options.envMode === undefined
+            ...(execOptions.cwd === undefined ? {} : { cwd: execOptions.cwd }),
+            ...(execOptions.env === undefined ? {} : { env: execOptions.env }),
+            ...(execOptions.envMode === undefined
               ? {}
-              : { envMode: options.envMode }),
-            ...(options.timeoutMs === undefined
+              : { envMode: execOptions.envMode }),
+            ...(execOptions.timeoutMs === undefined
               ? {}
-              : { timeoutMs: options.timeoutMs }),
+              : { timeoutMs: execOptions.timeoutMs }),
           },
-          options
+          execOptions
         );
       },
 
       async readFile(targetPath: string): Promise<string> {
-        const { result } = await call("fs.readFile", {
-          handleId,
+        const { result } = await callWithHandle("fs.readFile", {
           path: targetPath,
         });
         return (result as { content: string }).content;
       },
 
       async readFileBuffer(targetPath: string): Promise<Uint8Array> {
-        const { payload } = await call("fs.readFileBuffer", {
-          handleId,
+        const { payload } = await callWithHandle("fs.readFileBuffer", {
           path: targetPath,
         });
         return new Uint8Array(payload);
@@ -520,19 +970,17 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
         content: string | Uint8Array
       ): Promise<void> {
         if (typeof content === "string") {
-          await call("fs.writeFile", {
-            handleId,
+          await callWithHandle("fs.writeFile", {
             path: targetPath,
             text: content,
           });
           return;
         }
-        await call("fs.writeFile", { handleId, path: targetPath }, content);
+        await callWithHandle("fs.writeFile", { path: targetPath }, content);
       },
 
       async stat(targetPath: string): Promise<FileStat> {
-        const { result } = await call("fs.stat", {
-          handleId,
+        const { result } = await callWithHandle("fs.stat", {
           path: targetPath,
         });
         const raw = result as {
@@ -556,8 +1004,7 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       },
 
       async readdir(targetPath: string): Promise<DirEntry[]> {
-        const { result } = await call("fs.readdir", {
-          handleId,
+        const { result } = await callWithHandle("fs.readdir", {
           path: targetPath,
         });
         return (result as { entries: DirEntry[] }).entries;
@@ -565,35 +1012,32 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
 
       async exists(
         targetPath: string,
-        options?: ExistsOptions
+        existsOptions?: ExistsOptions
       ): Promise<boolean> {
-        const { result } = await call("fs.exists", {
-          handleId,
+        const { result } = await callWithHandle("fs.exists", {
           path: targetPath,
-          ...(options === undefined ? {} : { options }),
+          ...(existsOptions === undefined ? {} : { options: existsOptions }),
         });
         return (result as { exists: boolean }).exists;
       },
 
       async mkdir(
         targetPath: string,
-        options?: { recursive?: boolean }
+        mkdirOptions?: { recursive?: boolean }
       ): Promise<void> {
-        await call("fs.mkdir", {
-          handleId,
+        await callWithHandle("fs.mkdir", {
           path: targetPath,
-          ...(options === undefined ? {} : { options }),
+          ...(mkdirOptions === undefined ? {} : { options: mkdirOptions }),
         });
       },
 
       async rm(
         targetPath: string,
-        options?: { recursive?: boolean; force?: boolean }
+        rmOptions?: { recursive?: boolean; force?: boolean }
       ): Promise<void> {
-        await call("fs.rm", {
-          handleId,
+        await callWithHandle("fs.rm", {
           path: targetPath,
-          ...(options === undefined ? {} : { options }),
+          ...(rmOptions === undefined ? {} : { options: rmOptions }),
         });
       },
 
@@ -606,8 +1050,7 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       },
 
       async realpath(targetPath: string): Promise<string> {
-        const { result } = await call("fs.realpath", {
-          handleId,
+        const { result } = await callWithHandle("fs.realpath", {
           path: targetPath,
         });
         return (result as { path: string }).path;
@@ -617,16 +1060,15 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       readTextStream,
 
       async readHead(targetPath: string, bytes: number): Promise<Uint8Array> {
-        const { payload } = await call("fs.readHead", {
-          handleId,
+        const { payload } = await callWithHandle("fs.readHead", {
           path: targetPath,
           bytes,
         });
         return new Uint8Array(payload);
       },
 
-      async glob(options: SandboxGlobOptions): Promise<SandboxGlobResult> {
-        if (options.signal?.aborted) {
+      async glob(globOptions: SandboxGlobOptions): Promise<SandboxGlobResult> {
+        if (globOptions.signal?.aborted) {
           return { paths: [], aborted: true, exitCode: null };
         }
         const cancelId = randomUUID();
@@ -635,23 +1077,26 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
             () => undefined
           );
         };
-        options.signal?.addEventListener("abort", onAbort, { once: true });
+        globOptions.signal?.addEventListener("abort", onAbort, { once: true });
         try {
-          const { result } = await call("search.glob", {
-            handleId,
+          const { result } = await callWithHandle("search.glob", {
             cancelId,
-            pattern: options.pattern,
-            ...(options.path === undefined ? {} : { path: options.path }),
-            ...(options.limit === undefined ? {} : { limit: options.limit }),
+            pattern: globOptions.pattern,
+            ...(globOptions.path === undefined
+              ? {}
+              : { path: globOptions.path }),
+            ...(globOptions.limit === undefined
+              ? {}
+              : { limit: globOptions.limit }),
           });
           return result as SandboxGlobResult;
         } finally {
-          options.signal?.removeEventListener("abort", onAbort);
+          globOptions.signal?.removeEventListener("abort", onAbort);
         }
       },
 
-      async grep(options: SandboxGrepOptions): Promise<SandboxGrepResult> {
-        if (options.signal?.aborted) {
+      async grep(grepOptions: SandboxGrepOptions): Promise<SandboxGrepResult> {
+        if (grepOptions.signal?.aborted) {
           return { output: "", aborted: true, exitCode: null };
         }
         const cancelId = randomUUID();
@@ -660,32 +1105,37 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
             () => undefined
           );
         };
-        options.signal?.addEventListener("abort", onAbort, { once: true });
+        grepOptions.signal?.addEventListener("abort", onAbort, { once: true });
         try {
-          const { result } = await call("search.grep", {
-            handleId,
+          const { result } = await callWithHandle("search.grep", {
             cancelId,
-            pattern: options.pattern,
-            ...(options.path === undefined ? {} : { path: options.path }),
-            ...(options.glob === undefined ? {} : { glob: options.glob }),
-            ...(options.ignoreCase === undefined
+            pattern: grepOptions.pattern,
+            ...(grepOptions.path === undefined
               ? {}
-              : { ignoreCase: options.ignoreCase }),
-            ...(options.literal === undefined
+              : { path: grepOptions.path }),
+            ...(grepOptions.glob === undefined
               ? {}
-              : { literal: options.literal }),
-            ...(options.context === undefined
+              : { glob: grepOptions.glob }),
+            ...(grepOptions.ignoreCase === undefined
               ? {}
-              : { context: options.context }),
-            ...(options.limit === undefined ? {} : { limit: options.limit }),
+              : { ignoreCase: grepOptions.ignoreCase }),
+            ...(grepOptions.literal === undefined
+              ? {}
+              : { literal: grepOptions.literal }),
+            ...(grepOptions.context === undefined
+              ? {}
+              : { context: grepOptions.context }),
+            ...(grepOptions.limit === undefined
+              ? {}
+              : { limit: grepOptions.limit }),
           });
           return result as SandboxGrepResult;
         } finally {
-          options.signal?.removeEventListener("abort", onAbort);
+          grepOptions.signal?.removeEventListener("abort", onAbort);
         }
       },
 
-      async openPty(options: SandboxPtyOptions): Promise<SandboxPty> {
+      async openPty(ptyOptions: SandboxPtyOptions): Promise<SandboxPty> {
         const ptyId = randomUUID();
         const dataListeners = new Set<(data: Buffer) => void>();
         const exitListeners = new Set<(event: { exitCode: number }) => void>();
@@ -720,15 +1170,18 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
 
         let pid = 0;
         try {
-          const { result } = await call("pty.open", {
-            handleId,
+          const { result } = await callWithHandle("pty.open", {
             ptyId,
-            cols: options.cols,
-            rows: options.rows,
-            ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-            ...(options.shell === undefined ? {} : { shell: options.shell }),
-            ...(options.args === undefined ? {} : { args: [...options.args] }),
-            ...(options.env === undefined ? {} : { env: options.env }),
+            cols: ptyOptions.cols,
+            rows: ptyOptions.rows,
+            ...(ptyOptions.cwd === undefined ? {} : { cwd: ptyOptions.cwd }),
+            ...(ptyOptions.shell === undefined
+              ? {}
+              : { shell: ptyOptions.shell }),
+            ...(ptyOptions.args === undefined
+              ? {}
+              : { args: [...ptyOptions.args] }),
+            ...(ptyOptions.env === undefined ? {} : { env: ptyOptions.env }),
           });
           ({ pid } = result as { pid: number });
         } catch (error) {
@@ -739,29 +1192,29 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
         return {
           pid,
           write(data: Uint8Array): void {
-            if (!exited && !closed) {
+            if (!exited && transportConnected && !permanentlyClosed) {
               void call("pty.write", { ptyId }, data).catch(() => undefined);
             }
           },
           resize(cols: number, rows: number): void {
-            if (!exited && !closed) {
+            if (!exited && transportConnected && !permanentlyClosed) {
               void call("pty.resize", { ptyId, cols, rows }).catch(
                 () => undefined
               );
             }
           },
           pause(): void {
-            if (!exited && !closed) {
+            if (!exited && transportConnected && !permanentlyClosed) {
               void call("pty.pause", { ptyId }).catch(() => undefined);
             }
           },
           resume(): void {
-            if (!exited && !closed) {
+            if (!exited && transportConnected && !permanentlyClosed) {
               void call("pty.resume", { ptyId }).catch(() => undefined);
             }
           },
           kill(): void {
-            if (!exited && !closed) {
+            if (!exited && transportConnected && !permanentlyClosed) {
               void call("pty.kill", { ptyId }).catch(() => undefined);
             }
           },
@@ -796,11 +1249,24 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
         };
       },
     };
+
+    return {
+      sandbox,
+      getHandleId: () => activeHandleId,
+    };
   };
 
   return {
     get isClosed() {
-      return closed;
+      return !transportConnected || permanentlyClosed;
+    },
+
+    get isPermanentlyClosed() {
+      return permanentlyClosed;
+    },
+
+    hasWaitingExecs(): boolean {
+      return activeExecs.size > 0;
     },
 
     async hello(): Promise<WorkerHelloResult> {
@@ -816,6 +1282,19 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
     async validateDir(targetPath: string): Promise<ValidateDirResult> {
       const { result } = await call("fs.validateDir", { path: targetPath });
       return result as ValidateDirResult;
+    },
+
+    async execStatus(execId: string): Promise<ExecStatusResult> {
+      const { result } = await call("exec.status", { execId });
+      return result as ExecStatusResult;
+    },
+
+    async triggerUpdate(targetSha256?: string): Promise<WorkerUpdateResult> {
+      const { result } = await call(
+        "worker.update",
+        targetSha256 === undefined ? {} : { targetSha256 }
+      );
+      return result as WorkerUpdateResult;
     },
 
     resolveAdapter(
@@ -837,24 +1316,29 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
             os: WorkerOs;
             physicalId?: string;
           };
-          const sandbox = createRemoteSandbox(acquired);
+          const { sandbox, getHandleId } = createRemoteSandbox({
+            ...acquired,
+            tier,
+            image,
+            acquireInput: input,
+          });
           return {
             sandbox,
             ...(acquired.physicalId === undefined
               ? {}
               : { physicalId: acquired.physicalId }),
             async dispose(): Promise<void> {
-              if (closed) {
+              if (!transportConnected || permanentlyClosed) {
                 return;
               }
               await call("sandbox.release", {
-                handleId: acquired.handleId,
+                handleId: getHandleId(),
               }).catch(() => undefined);
             },
           };
         },
         async disposePhysical(physicalId: string): Promise<void> {
-          if (closed) {
+          if (!transportConnected || permanentlyClosed) {
             return;
           }
           await call("sandbox.disposePhysical", {
@@ -866,8 +1350,18 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
       };
     },
 
+    attachTransport(nextTransport: WorkerTransport): void {
+      permanentlyClosed = false;
+      bindTransport(nextTransport);
+      resumeWaitingExecs();
+    },
+
+    failWaitingExecs(reason?: string): void {
+      failAllWaitingExecs(reason);
+    },
+
     onClose(listener: (reason?: string) => void): () => void {
-      if (closed) {
+      if (!transportConnected || permanentlyClosed) {
         queueMicrotask(() => listener(closeReason));
         return () => undefined;
       }
@@ -880,8 +1374,8 @@ export function createWorkerClient(transport: WorkerTransport): WorkerClient {
     close(code?: number, reason?: string): void {
       offFrame();
       offClose();
-      transport.close(code, reason);
-      failAll(reason);
+      currentTransport.close(code, reason);
+      handleTransportDisconnect(reason, true);
     },
   };
 }

@@ -2,24 +2,33 @@
  * Brain-side registry of live Remote Computer Worker connections.
  *
  * Tracks authenticated Reverse WebSocket (and future SSH) Worker transports,
- * negotiates `worker.hello` protocol versions, runs periodic `worker.ping`
- * heartbeats, and exposes `RemoteComputerClient` to `SandboxRegistry` and
- * `ComputerService`.
+ * negotiates `worker.hello` protocol versions and capabilities, runs periodic
+ * `worker.ping` heartbeats, preserves in-flight `exec.resume` clients across
+ * transient disconnects within the grace window, and exposes manual
+ * `worker.update` triggers for standalone watchdogs.
  */
 import { logger } from "@workspace/shared/logger";
 import {
   createWorkerClient,
+  DEFAULT_EXEC_DISCONNECT_GRACE_MS,
+  handshakeWorkerTransport,
+  negotiateWorkerHandshake,
   WORKER_PROTOCOL_VERSION,
   WORKER_WS_CLOSE_VERSION_MISMATCH,
+  WorkerProtocolVersionError,
 } from "@workspace/worker";
 import type {
   WorkerClient,
   WorkerHelloResult,
   WorkerTransport,
+  WorkerUpdateResult,
 } from "@workspace/worker";
 
 import type { ComputerRepository } from "../routers/computer/computer.repository";
-import type { RemoteComputerClient } from "../routers/computer/computer.service";
+import type {
+  RemoteComputerClient,
+  WorkerLiveRuntimeInfo,
+} from "../routers/computer/computer.service";
 
 const DEFAULT_PING_INTERVAL_MS = 20_000;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
@@ -30,8 +39,10 @@ interface ActiveWorkerEntry {
   readonly generation: number;
   readonly client: WorkerClient;
   readonly remote: RemoteComputerClient;
+  readonly hello: WorkerHelloResult;
+  readonly capabilities: ReadonlySet<string>;
+  readonly offClose: () => void;
   disconnectedNotified: boolean;
-  hello?: WorkerHelloResult;
   heartbeat?: ReturnType<typeof setInterval>;
 }
 
@@ -43,8 +54,17 @@ export interface ComputerHubOptions {
   readonly handshakeTimeoutMs?: number;
   /** Timeout for each `worker.ping` heartbeat in milliseconds; 0 disables timeout. */
   readonly pingTimeoutMs?: number;
+  /** Grace window for resuming in-flight commands after brief disconnects (default 45s). */
+  readonly disconnectGraceMs?: number;
   /** Optional callback invoked when a Computer's connection closes or is replaced (for sandbox cache eviction). */
   readonly onComputerDisconnected?: (computerId: string) => void;
+}
+
+function clearEntryHeartbeat(entry: ActiveWorkerEntry): void {
+  if (entry.heartbeat !== undefined) {
+    clearInterval(entry.heartbeat);
+    entry.heartbeat = undefined;
+  }
 }
 
 function stopEntry(
@@ -52,10 +72,8 @@ function stopEntry(
   code?: number,
   reason?: string
 ): void {
-  if (entry.heartbeat !== undefined) {
-    clearInterval(entry.heartbeat);
-    entry.heartbeat = undefined;
-  }
+  clearEntryHeartbeat(entry);
+  entry.offClose();
   entry.client.close(code, reason);
 }
 
@@ -86,12 +104,16 @@ async function withTimeout<T>(
 /** Create the Brain-side hub managing live Remote Computer Worker transports. */
 export function createComputerHub(options: ComputerHubOptions) {
   const active = new Map<string, ActiveWorkerEntry>();
+  /** Clients holding in-flight execs waiting inside their reconnect grace window. */
+  const drainingClients = new Map<string, WorkerClient>();
   const generations = new Map<string, number>();
   const statusQueues = new Map<string, Promise<void>>();
   const pingIntervalMs = options.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS;
   const handshakeTimeoutMs =
     options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
   const pingTimeoutMs = options.pingTimeoutMs ?? DEFAULT_PING_TIMEOUT_MS;
+  const disconnectGraceMs =
+    options.disconnectGraceMs ?? DEFAULT_EXEC_DISCONNECT_GRACE_MS;
 
   const bumpGeneration = (computerId: string): number => {
     const next = (generations.get(computerId) ?? 0) + 1;
@@ -105,6 +127,16 @@ export function createComputerHub(options: ComputerHubOptions) {
     }
     entry.disconnectedNotified = true;
     options.onComputerDisconnected?.(entry.computerId);
+  };
+
+  const dropDrainingClient = (computerId: string, reason: string): void => {
+    const draining = drainingClients.get(computerId);
+    if (draining === undefined) {
+      return;
+    }
+    drainingClients.delete(computerId);
+    draining.failWaitingExecs(reason);
+    draining.close(1000, reason);
   };
 
   /**
@@ -139,7 +171,8 @@ export function createComputerHub(options: ComputerHubOptions) {
 
   /**
    * Attach an authenticated Worker transport, perform `worker.hello` version
-   * negotiation, and transition the Computer row to `online` or `version_mismatch`.
+   * and capability negotiation, rebind any grace-window waiting execs via
+   * `exec.resume`, and transition the Computer row to `online` or `version_mismatch`.
    */
   const acceptWorkerConnection = async (
     computerId: string,
@@ -152,63 +185,46 @@ export function createComputerHub(options: ComputerHubOptions) {
     const previous = active.get(computerId);
     if (previous !== undefined) {
       active.delete(computerId);
+      clearEntryHeartbeat(previous);
+      previous.offClose();
       notifyDisconnected(previous);
-      stopEntry(previous, 1000, "replaced by newer worker connection");
+      if (
+        !previous.client.isPermanentlyClosed &&
+        previous.client.hasWaitingExecs()
+      ) {
+        // Keep waiting execs alive to rebind if this reconnect passes handshake.
+        drainingClients.set(computerId, previous.client);
+      } else {
+        previous.client.close(1000, "replaced by newer worker connection");
+      }
     }
-
-    const client = createWorkerClient(transport);
-    const remote: RemoteComputerClient = {
-      computerId,
-      validateDir: (path) => client.validateDir(path),
-      resolveAdapter: (tier, image) => client.resolveAdapter(tier, image),
-    };
-    const entry: ActiveWorkerEntry = {
-      computerId,
-      generation,
-      client,
-      remote,
-      disconnectedNotified: false,
-    };
-
-    let versionMismatched = false;
-
-    client.onClose(() => {
-      if (entry.heartbeat !== undefined) {
-        clearInterval(entry.heartbeat);
-        entry.heartbeat = undefined;
-      }
-      if (active.get(computerId) === entry) {
-        active.delete(computerId);
-        notifyDisconnected(entry);
-      }
-      if (!versionMismatched && generations.get(computerId) === generation) {
-        void enqueueStatusWrite(computerId, generation, {
-          status: "offline",
-        }).catch((error: unknown) => {
-          logger.warn(
-            `[computer-hub] failed to mark computer "${computerId}" offline`,
-            error
-          );
-        });
-      }
-    });
-
-    active.set(computerId, entry);
 
     let hello: WorkerHelloResult;
     try {
-      hello = await withTimeout(
-        client.hello(),
-        handshakeTimeoutMs,
-        "Worker handshake timed out."
-      );
+      hello = await handshakeWorkerTransport(transport, handshakeTimeoutMs);
     } catch (error) {
-      if (active.get(computerId) === entry) {
-        active.delete(computerId);
-        notifyDisconnected(entry);
+      if (error instanceof WorkerProtocolVersionError) {
+        dropDrainingClient(computerId, error.message);
+        transport.close(WORKER_WS_CLOSE_VERSION_MISMATCH, error.message);
+        if (generations.get(computerId) === generation) {
+          options.onComputerDisconnected?.(computerId);
+          await enqueueStatusWrite(computerId, generation, {
+            status: "version_mismatch",
+            protocolVersion: error.receivedVersion,
+            lastSeenAt: new Date(),
+          }).catch((writeError: unknown) => {
+            logger.warn(
+              `[computer-hub] failed to mark computer "${computerId}" version_mismatch`,
+              writeError
+            );
+          });
+        }
+        return { ok: false, reason: error.message };
       }
-      stopEntry(entry, 1011, "worker handshake failed");
+
+      transport.close(1011, "worker handshake failed");
       if (generations.get(computerId) === generation) {
+        options.onComputerDisconnected?.(computerId);
         await enqueueStatusWrite(computerId, generation, {
           status: "offline",
         }).catch((writeError: unknown) => {
@@ -225,28 +241,23 @@ export function createComputerHub(options: ComputerHubOptions) {
       };
     }
 
-    // Abort if superseded, disconnected, or closed while handshake was in flight.
-    if (
-      active.get(computerId) !== entry ||
-      client.isClosed ||
-      generations.get(computerId) !== generation
-    ) {
-      if (active.get(computerId) === entry) {
-        active.delete(computerId);
-        notifyDisconnected(entry);
-      }
-      stopEntry(entry, 1000, "worker connection closed during handshake");
+    // Abort if superseded or disconnected while handshake was in flight.
+    if (generations.get(computerId) !== generation) {
+      transport.close(1000, "worker connection superseded during handshake");
       return {
         ok: false,
-        reason: "Worker connection closed during handshake.",
+        reason: "Worker connection superseded during handshake.",
       };
     }
 
     const now = new Date();
-    if (hello.protocolVersion !== WORKER_PROTOCOL_VERSION) {
-      versionMismatched = true;
-      active.delete(computerId);
-      notifyDisconnected(entry);
+    const negotiation = negotiateWorkerHandshake(
+      hello,
+      WORKER_PROTOCOL_VERSION
+    );
+    if (!negotiation.compatible) {
+      dropDrainingClient(computerId, negotiation.reason);
+      options.onComputerDisconnected?.(computerId);
       await enqueueStatusWrite(computerId, generation, {
         status: "version_mismatch",
         os: hello.os,
@@ -256,18 +267,76 @@ export function createComputerHub(options: ComputerHubOptions) {
         protocolVersion: hello.protocolVersion,
         lastSeenAt: now,
       });
-      stopEntry(
-        entry,
+      transport.close(
         WORKER_WS_CLOSE_VERSION_MISMATCH,
         `protocol version ${String(hello.protocolVersion)} does not match server protocol ${String(WORKER_PROTOCOL_VERSION)}`
       );
       return {
         ok: false,
-        reason: `Protocol version mismatch: worker=${String(hello.protocolVersion)}, server=${String(WORKER_PROTOCOL_VERSION)}.`,
+        reason: negotiation.reason,
       };
     }
 
-    entry.hello = hello;
+    // Reuse a grace-window client if one has in-flight execs waiting to resume.
+    const existingDraining = drainingClients.get(computerId);
+    let client: WorkerClient;
+    if (
+      existingDraining !== undefined &&
+      !existingDraining.isPermanentlyClosed &&
+      existingDraining.hasWaitingExecs()
+    ) {
+      drainingClients.delete(computerId);
+      existingDraining.attachTransport(transport);
+      client = existingDraining;
+    } else {
+      if (existingDraining !== undefined) {
+        drainingClients.delete(computerId);
+        existingDraining.close(1000, "replaced by fresh worker connection");
+      }
+      client = createWorkerClient(transport, { disconnectGraceMs });
+    }
+
+    const remote: RemoteComputerClient = {
+      computerId,
+      validateDir: (path) => client.validateDir(path),
+      resolveAdapter: (tier, image) => client.resolveAdapter(tier, image),
+    };
+
+    const entry: ActiveWorkerEntry = {
+      computerId,
+      generation,
+      client,
+      remote,
+      hello,
+      capabilities: negotiation.capabilities,
+      disconnectedNotified: false,
+      offClose: () => undefined,
+    };
+
+    const offClose = client.onClose(() => {
+      clearEntryHeartbeat(entry);
+      if (active.get(computerId) === entry) {
+        active.delete(computerId);
+        notifyDisconnected(entry);
+        if (!client.isPermanentlyClosed && client.hasWaitingExecs()) {
+          drainingClients.set(computerId, client);
+        }
+      }
+      if (generations.get(computerId) === generation) {
+        void enqueueStatusWrite(computerId, generation, {
+          status: "offline",
+        }).catch((error: unknown) => {
+          logger.warn(
+            `[computer-hub] failed to mark computer "${computerId}" offline`,
+            error
+          );
+        });
+      }
+    });
+    (entry as { offClose: () => void }).offClose = offClose;
+
+    active.set(computerId, entry);
+
     const wroteOnline = await enqueueStatusWrite(computerId, generation, {
       status: "online",
       os: hello.os,
@@ -321,7 +390,8 @@ export function createComputerHub(options: ComputerHubOptions) {
           })
           .catch(() => {
             if (active.get(computerId) === entry) {
-              stopEntry(entry, 1011, "worker heartbeat failed");
+              // Drop only the dead transport so grace-window execs can resume on reconnect.
+              transport.close(1011, "worker heartbeat failed");
             }
           });
       }, pingIntervalMs);
@@ -334,14 +404,42 @@ export function createComputerHub(options: ComputerHubOptions) {
   /** Return the active `RemoteComputerClient` for one online Computer, if connected. */
   const getClient = (computerId: string): RemoteComputerClient | undefined => {
     const entry = active.get(computerId);
-    if (
-      entry === undefined ||
-      entry.client.isClosed ||
-      entry.hello === undefined
-    ) {
+    if (entry === undefined || entry.client.isClosed) {
       return undefined;
     }
     return entry.remote;
+  };
+
+  /** Return live Worker handshake metadata (version, bundle SHA-256, capabilities) if connected. */
+  const getWorkerRuntimeInfo = (
+    computerId: string
+  ): WorkerLiveRuntimeInfo | undefined => {
+    const entry = active.get(computerId);
+    if (entry === undefined || entry.client.isClosed) {
+      return undefined;
+    }
+    return {
+      workerVersion: entry.hello.workerVersion,
+      bundleSha256: entry.hello.bundleSha256 ?? null,
+      capabilities: [...entry.capabilities],
+      canSelfUpdate: entry.capabilities.has("self-update"),
+    };
+  };
+
+  /** Send a manual `worker.update` request to one connected standalone Worker. */
+  const triggerWorkerUpdate = async (
+    computerId: string,
+    targetSha256?: string
+  ): Promise<WorkerUpdateResult> => {
+    const entry = active.get(computerId);
+    if (entry === undefined || entry.client.isClosed) {
+      return {
+        accepted: false,
+        activeExecCount: 0,
+        reason: "Worker is not currently connected.",
+      };
+    }
+    return await entry.client.triggerUpdate(targetSha256);
   };
 
   /** Disconnect a live Remote Computer immediately (for token revocation or deletion). */
@@ -351,6 +449,7 @@ export function createComputerHub(options: ComputerHubOptions) {
     reason = "disconnected by server"
   ): void => {
     const disconnectGen = bumpGeneration(computerId);
+    dropDrainingClient(computerId, reason);
     const entry = active.get(computerId);
     if (entry === undefined) {
       return;
@@ -372,6 +471,10 @@ export function createComputerHub(options: ComputerHubOptions) {
 
   /** Close all live Remote Computer connections during server shutdown. */
   const closeAll = (): void => {
+    const drainingIds = [...drainingClients.keys()];
+    for (const id of drainingIds) {
+      dropDrainingClient(id, "server shutting down");
+    }
     const entries = [...active.values()];
     active.clear();
     for (const entry of entries) {
@@ -384,15 +487,13 @@ export function createComputerHub(options: ComputerHubOptions) {
   return {
     acceptWorkerConnection,
     getClient,
+    getWorkerRuntimeInfo,
+    triggerWorkerUpdate,
     disconnect,
     closeAll,
     hasConnection: (computerId: string): boolean => {
       const entry = active.get(computerId);
-      return (
-        entry !== undefined &&
-        !entry.client.isClosed &&
-        entry.hello !== undefined
-      );
+      return entry !== undefined && !entry.client.isClosed;
     },
   };
 }

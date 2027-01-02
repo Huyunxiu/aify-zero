@@ -253,4 +253,52 @@ describe(runShell, () => {
       await expect(waitForGone(grandchildPid!)).resolves.toBeTruthy();
     }
   );
+
+  test(
+    "should escalate to SIGKILL for a SIGTERM-ignoring grandchild even after the shell exits",
+    { skip: IS_WINDOWS },
+    async () => {
+      const controller = new AbortController();
+      let grandchildPid: number | undefined;
+      // The grandchild arms its SIGTERM trap, prints its PID, and closes stdio
+      // before sleeping, so the parent shell dies immediately on SIGTERM while
+      // the grandchild survives unless the process group escalates to SIGKILL.
+      const pending = run(
+        "node -e \"process.on('SIGTERM', () => {}); console.log(process.pid); setTimeout(() => {}, 30000)\" & wait",
+        {
+          timeoutMs: 10_000,
+          graceMs: 100,
+          drainIdleMs: 20,
+          signal: controller.signal,
+          onData: (channel, chunk) => {
+            if (channel === "stdout" && grandchildPid === undefined) {
+              const parsed = Number.parseInt(
+                chunk.toString("utf-8").trim(),
+                10
+              );
+              if (Number.isFinite(parsed) && parsed > 0) {
+                grandchildPid = parsed;
+                controller.abort();
+              }
+            }
+          },
+        }
+      );
+
+      const { result } = await pending;
+      expect(result.aborted).toBeTruthy();
+      expect(grandchildPid).toBeDefined();
+      try {
+        await expect(waitForGone(grandchildPid!, 1000)).resolves.toBeTruthy();
+      } finally {
+        if (grandchildPid !== undefined) {
+          try {
+            process.kill(grandchildPid, "SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        }
+      }
+    }
+  );
 });

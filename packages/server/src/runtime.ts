@@ -35,6 +35,7 @@ import {
 
 import { createAuthService } from "./auth";
 import { createComputerHub } from "./computer/hub";
+import { readWorkerBundleDigest } from "./computer/worker-dist.route";
 import { createDataPaths } from "./config";
 import { ApiError } from "./errors";
 import { createJobNoticeAdapter } from "./job-notices";
@@ -168,6 +169,10 @@ export interface CreateServerRuntimeOptions {
   readonly eventStore?: SessionEventLogBackend;
   /** Overrides `AIFY_EVENT_COMPRESS_IDLE_DAYS`; 0 disables cold compression. */
   readonly compressIdleDays?: number;
+  /** Overrides remote Worker command disconnect grace window (default 45s). */
+  readonly workerDisconnectGraceMs?: number;
+  /** Explicit compiled Worker bundle path (used by tests overriding bundle hash). */
+  readonly workerBundlePath?: string;
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly skillHomeDir?: string;
   /** Host application version for Plugin `minHostVersion` checks. */
@@ -380,6 +385,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const computerSandboxEvict: { evict?: (computerId: string) => void } = {};
   const computerHub = createComputerHub({
     computers: computerRepo,
+    ...(options.workerDisconnectGraceMs === undefined
+      ? {}
+      : { disconnectGraceMs: options.workerDisconnectGraceMs }),
     onComputerDisconnected: (computerId) => {
       computerSandboxEvict.evict?.(computerId);
     },
@@ -427,6 +435,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       ? {}
       : { probeLocal: options.probeLocalComputer }),
     resolveRemoteComputer: resolveActiveRemoteComputer,
+    getWorkerRuntimeInfo: (computerId) =>
+      computerHub.getWorkerRuntimeInfo(computerId),
+    getServerBundleSha256: () =>
+      readWorkerBundleDigest(env, options.workerBundlePath),
+    triggerWorkerUpdate: (computerId, targetSha256) =>
+      computerHub.triggerWorkerUpdate(computerId, targetSha256),
     onDisconnectComputer: (computerId, code, reason) => {
       computerHub.disconnect(computerId, code, reason);
       sandboxes.evictByComputer(computerId);

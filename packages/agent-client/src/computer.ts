@@ -71,6 +71,16 @@ export type ComputerSummary = {
   supportedIsolationTiers: IsolationTier[];
   defaultIsolationTier: IsolationTier;
   protocolVersion: number | null;
+  /** Brain's required Worker protocol major version (for `version_mismatch` display). */
+  serverProtocolVersion: number;
+  /** Connected Worker's reported version string, when online. */
+  workerVersion: string | null;
+  /** Connected Worker's reported bundle SHA-256, when online. */
+  bundleSha256: string | null;
+  /** True when the Worker is online, watchdog-managed, and accepts `worker.update`. */
+  canSelfUpdate: boolean;
+  /** True when the Brain serves a newer Worker bundle SHA-256 than the connected Worker. */
+  updateAvailable: boolean;
   lastSeenAt: number | null;
   createdAt: number;
   updatedAt: number;
